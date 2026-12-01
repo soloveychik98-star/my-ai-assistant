@@ -102,7 +102,7 @@ def get_gigachat_token():
             "Content-Type": "application/x-www-form-urlencoded",
             "Accept": "application/json",
             "RqUID": "d785f26e-2ad0-4023-b5cd-96fd1da24e97",
-            "Authorization": "Basic " + credentials
+            "Authorization": "Basic " + GIGACHAT_AUTH_KEY
         },
         data={"scope": "GIGACHAT_API_PERS"},
         verify=False,
@@ -121,7 +121,26 @@ def call_gigachat_with_tools(messages, max_tool_rounds=3):
     """
     try:
         # Получаем токен
-        token = get_gigachat_token()
+        token = def get_gigachat_token():
+    """Получает access token через OAuth."""
+    # Authorization Key уже содержит client_id:client_secret в Base64
+    # Поэтому передаём его напрямую
+    response = requests.post(
+        "https://ngw.devices.sberbank.ru:9443/api/v2/oauth",
+        headers={
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Accept": "application/json",
+            "RqUID": "d785f26e-2ad0-4023-b5cd-96fd1da24e97",
+            "Authorization": "Basic " + GIGACHAT_AUTH_KEY  # ✅ ИСПРАВЛЕНО
+        },
+        data={"scope": "GIGACHAT_API_PERS"},
+        verify=False,
+        timeout=15
+    )
+    if response.status_code == 200:
+        return response.json()["access_token"]
+    else:
+        raise Exception(f"Ошибка получения токена: {response.status_code} - {response.text}")
 
         # Рабочая копия сообщений
         working_messages = list(messages)
