@@ -4,6 +4,8 @@ import json
 import math
 import base64
 import io
+import tempfile
+import os
 from datetime import datetime
 import warnings
 
@@ -11,6 +13,88 @@ warnings.filterwarnings('ignore')
 
 # ===== БАЗОВЫЕ НАСТРОЙКИ =====
 st.set_page_config(page_title="Мой ИИ Ассистент Pro", page_icon="🤖", layout="wide")
+
+# ===== КАСТОМНЫЙ CSS ДЛЯ ИКОНОК В ЧАТЕ =====
+st.markdown("""
+<style>
+/* Скрываем стандартные иконки слева */
+.stChatMessage .stChatAvatar {
+    display: none !important;
+}
+
+/* Стили для сообщений */
+.stChatMessage {
+    padding: 12px 16px !important;
+    margin: 8px 0 !important;
+    border-radius: 12px !important;
+    border: 1px solid #e0e0e0 !important;
+}
+
+/* Сообщение пользователя — справа, синий фон */
+.stChatMessage[data-testid="stChatMessage"]:nth-child(even) {
+    background-color: #f0f7ff !important;
+    border-color: #d0e3ff !important;
+}
+
+/* Сообщение ассистента — слева, белый фон */
+.stChatMessage[data-testid="stChatMessage"]:nth-child(odd) {
+    background-color: #ffffff !important;
+    border-color: #e8e8e8 !important;
+}
+
+/* Иконки внутри сообщений */
+.msg-icon {
+    display: inline-block;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    text-align: center;
+    line-height: 32px;
+    font-size: 18px;
+    margin-right: 10px;
+    vertical-align: middle;
+    flex-shrink: 0;
+}
+
+.msg-icon-user {
+    background-color: #4a90e2;
+    color: white;
+}
+
+.msg-icon-assistant {
+    background-color: #ff6b35;
+    color: white;
+}
+
+.msg-content {
+    display: inline-block;
+    vertical-align: middle;
+    max-width: calc(100% - 50px);
+}
+
+.msg-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+}
+
+/* Сайдбар */
+section[data-testid="stSidebar"] {
+    background-color: #f8f9fa;
+}
+
+/* Кнопки */
+.stButton>button {
+    border-radius: 8px;
+}
+
+/* Поле ввода */
+.stChatInput {
+    border-radius: 12px;
+}
+</style>
+""", unsafe_allow_html=True)
+
 st.title("🤖 Мой ИИ Ассистент Pro")
 
 # Ключ GigaChat
@@ -80,6 +164,42 @@ FUNCTION_MAP = {
     "get_current_time": get_current_time
 }
 
+# ===== РАСПОЗНАВАНИЕ РЕЧИ ЧЕРЕЗ GOOGLE (без API ключа) =====
+def transcribe_audio_google(audio_bytes: bytes) -> str:
+    """
+    Распознаёт голос через Google Web Speech API (бесплатно, без ключа).
+    Использует библиотеку speech_recognition.
+    """
+    try:
+        import speech_recognition as sr
+        
+        recognizer = sr.Recognizer()
+        
+        # Сохраняем аудио во временный файл WAV
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+            tmp.write(audio_bytes)
+            tmp_path = tmp.name
+        
+        try:
+            with sr.AudioFile(tmp_path) as source:
+                audio_data = recognizer.record(source)
+            
+            # Распознаём через Google (бесплатно)
+            text = recognizer.recognize_google(audio_data, language="ru-RU")
+            return text
+        finally:
+            os.unlink(tmp_path)
+    
+    except ImportError:
+        return "❌ Голосовой ввод недоступен. Установите: pip install SpeechRecognition pydub"
+    except sr.UnknownValueError:
+        return "⚠️ Не удалось распознать речь. Попробуйте говорить чётче."
+    except sr.RequestError as e:
+        return f"⚠️ Ошибка сервиса распознавания: {e}. Проверьте интернет."
+    except Exception as e:
+        return f"Ошибка распознавания: {e}"
+
+
 # ===== ИЗВЛЕЧЕНИЕ ТЕКСТА ИЗ ФАЙЛОВ =====
 def extract_text_from_file(uploaded_file) -> str:
     """Извлекает текст из PDF, DOCX, TXT, CSV, JSON, XLSX."""
@@ -134,17 +254,11 @@ def extract_text_from_file(uploaded_file) -> str:
 
 # ===== АНАЛИЗ ИЗОБРАЖЕНИЙ =====
 def analyze_image(image_bytes: bytes, question: str) -> str:
-    """
-    Анализирует изображение через GigaChat Max (vision) или Pollinations Vision.
-    """
+    """Анализирует изображение через GigaChat Max (vision)."""
     try:
-        # Получаем токен
         token = get_gigachat_token()
-        
-        # Конвертируем в base64
         img_base64 = base64.b64encode(image_bytes).decode("utf-8")
         
-        # GigaChat Max поддерживает vision через content-массив
         url = "https://gigachat.devices.sberbank.ru/api/v1/chat/completions"
         headers = {
             "Content-Type": "application/json",
@@ -173,71 +287,10 @@ def analyze_image(image_bytes: bytes, question: str) -> str:
             data = response.json()
             return data["choices"][0]["message"]["content"]
         else:
-            # Fallback: Pollinations Vision
-            return analyze_image_pollinations(image_bytes, question)
+            return f"⚠️ Vision API недоступен (код {response.status_code}). Опишите фото текстом."
     
     except Exception as e:
         return f"Ошибка анализа изображения: {e}"
-
-
-def analyze_image_pollinations(image_bytes: bytes, question: str) -> str:
-    """Запасной вариант через Pollinations Vision."""
-    try:
-        img_base64 = base64.b64encode(image_bytes).decode("utf-8")
-        url = "https://text.pollinations.ai/openai"
-        payload = {
-            "model": "openai",
-            "messages": [
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": question},
-                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{img_base64}"}}
-                    ]
-                }
-            ]
-        }
-        response = requests.post(url, json=payload, timeout=60)
-        if response.status_code == 200:
-            return response.json()["choices"][0]["message"]["content"]
-        return f"Ошибка vision: {response.status_code}"
-    except Exception as e:
-        return f"Ошибка Pollinations Vision: {e}"
-
-
-# ===== РАСПОЗНАВАНИЕ РЕЧИ (Whisper через Hugging Face) =====
-def transcribe_audio(audio_bytes: bytes) -> str:
-    """
-    Распознаёт голос через бесплатный Whisper API.
-    """
-    try:
-        # Используем Hugging Face Inference API (бесплатно, без ключа для публичных моделей)
-        url = "https://api-inference.huggingface.co/models/openai/whisper-large-v3"
-        headers = {"Content-Type": "audio/wav"}
-        response = requests.post(url, data=audio_bytes, headers=headers, timeout=60)
-        
-        if response.status_code == 200:
-            data = response.json()
-            if isinstance(data, list):
-                return data[0].get("text", "")
-            return data.get("text", "")
-        else:
-            # Fallback: локальный whisper если установлен
-            try:
-                import whisper
-                import tempfile
-                with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
-                    f.write(audio_bytes)
-                    fname = f.name
-                model = whisper.load_model("base")
-                result = model.transcribe(fname)
-                return result["text"]
-            except ImportError:
-                return "❌ Голосовой ввод недоступен. Установите: pip install openai-whisper"
-            except Exception as e:
-                return f"Ошибка распознавания: {e}"
-    except Exception as e:
-        return f"Ошибка Whisper API: {e}"
 
 
 # ===== ИНИЦИАЛИЗАЦИЯ СЕССИИ =====
@@ -349,9 +402,33 @@ def call_gigachat_with_tools(messages, max_tool_rounds=3):
         return "❌ Ошибка GigaChat: " + str(e)
 
 
+# ===== ФУНКЦИЯ ОТОБРАЖЕНИЯ СООБЩЕНИЯ С ИКОНКОЙ =====
+def display_chat_message(role: str, content: str, image=None):
+    """Отображает сообщение с встроенной иконкой (как в ChatGPT)."""
+    if role == "user":
+        icon = "👤"
+        icon_class = "msg-icon-user"
+    else:
+        icon = "🤖"
+        icon_class = "msg-icon-assistant"
+    
+    # Создаём контейнер с иконкой и текстом
+    col_icon, col_content = st.columns([0.05, 0.95])
+    
+    with col_icon:
+        st.markdown(f'<div class="msg-icon {icon_class}">{icon}</div>', unsafe_allow_html=True)
+    
+    with col_content:
+        if content:
+            st.markdown(content)
+        if image:
+            st.image(image, use_container_width=True)
+
+
 # ===== САЙДБАР: МУЛЬТИМОДАЛЬНЫЕ ВВОДЫ =====
 with st.sidebar:
     st.header("🎤 Голосовой ввод")
+    st.caption("Нажмите и говорите. Распознавание через Google (бесплатно).")
     audio_input = st.audio_input("Запиши голосовое сообщение")
     
     st.header("📷 Загрузить фото")
@@ -369,14 +446,22 @@ with st.sidebar:
     )
     if file_input:
         st.success(f"✅ Файл загружен: {file_input.name}")
+    
+    st.divider()
+    
+    if st.button("🗑️ Очистить историю", use_container_width=True):
+        st.session_state.messages = [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "assistant", "content": "История очищена. Чем помочь?"}
+        ]
+        st.rerun()
 
-# ===== ОТОБРАЖЕНИЕ ИСТОРИИ =====
+# ===== ОТОБРАЖЕНИЕ ИСТОРИИ С НОВЫМИ ИКОНКАМИ =====
 for message in st.session_state.messages:
     if message["role"] not in ["system", "function"]:
-        with st.chat_message(message["role"]):
-            content = message.get("content", "")
-            if content:
-                st.markdown(content)
+        content = message.get("content", "")
+        image = message.get("image", None)
+        display_chat_message(message["role"], content, image)
 
 # ===== ОБРАБОТКА ВВОДА =====
 user_input = st.chat_input("Напиши вопрос, или используй голос/фото/файл слева...")
@@ -386,15 +471,18 @@ final_prompt = ""
 attached_image_bytes = None
 attached_file_text = None
 
-# 1. Голос
+# 1. Голос (только если есть аудио)
 if audio_input:
     audio_bytes = audio_input.getvalue()
-    transcribed = transcribe_audio(audio_bytes)
-    if transcribed:
-        st.info(f"🎤 Распознано: **{transcribed}**")
-        final_prompt += transcribed + "\n"
-    else:
-        st.warning("⚠️ Не удалось распознать голос")
+    # Проверяем, что аудио не пустое (минимум 1 КБ)
+    if len(audio_bytes) > 1000:
+        transcribed = transcribe_audio_google(audio_bytes)
+        if transcribed and not transcribed.startswith("❌") and not transcribed.startswith("⚠️"):
+            final_prompt += transcribed + "\n"
+            st.info(f"🎤 Распознано: **{transcribed}**")
+        else:
+            st.warning(transcribed)
+    # Если аудио пустое — игнорируем (не показываем ошибку)
 
 # 2. Фото
 if image_input:
@@ -423,28 +511,25 @@ if final_prompt:
     
     st.session_state.messages.append({"role": "user", "content": display_msg})
     
-    with st.chat_message("user"):
-        st.markdown(display_msg)
-        if image_input:
-            st.image(image_input, use_container_width=True)
+    # Отображаем сообщение пользователя с иконкой
+    display_chat_message("user", display_msg, image_input)
     
     # Генерируем ответ
-    with st.chat_message("assistant"):
-        with st.spinner("🤔 Думаю..."):
-            # Если есть фото — используем vision
-            if attached_image_bytes and "изображени" in final_prompt.lower() or "фото" in final_prompt.lower() or "что на этом" in final_prompt.lower():
-                answer = analyze_image(attached_image_bytes, final_prompt)
-            # Если есть файл — включаем его в контекст
-            elif attached_file_text:
-                enriched_prompt = f"Вот содержимое файла пользователя:\n{attached_file_text}\n\nВопрос/запрос: {final_prompt}"
-                st.session_state.messages[-1]["content"] = enriched_prompt
-                answer = call_gigachat_with_tools(st.session_state.messages)
-                st.session_state.messages[-1]["content"] = display_msg
-            else:
-                answer = call_gigachat_with_tools(st.session_state.messages)
-        
-        st.markdown(answer)
-        st.session_state.messages.append({"role": "assistant", "content": answer})
+    with st.spinner("🤖 Думаю..."):
+        # Если есть фото — используем vision
+        if attached_image_bytes and ("изображени" in final_prompt.lower() or 
+                                      "фото" in final_prompt.lower() or 
+                                      "что на этом" in final_prompt.lower()):
+            answer = analyze_image(attached_image_bytes, final_prompt)
+        # Если есть файл — включаем его в контекст
+        elif attached_file_text:
+            enriched_prompt = f"Вот содержимое файла пользователя:\n{attached_file_text}\n\nВопрос/запрос: {final_prompt}"
+            st.session_state.messages[-1]["content"] = enriched_prompt
+            answer = call_gigachat_with_tools(st.session_state.messages)
+            st.session_state.messages[-1]["content"] = display_msg
+        else:
+            answer = call_gigachat_with_tools(st.session_state.messages)
     
-    # Очищаем поля после отправки
-    st.rerun()
+    # Отображаем ответ ассистента с иконкой
+    display_chat_message("assistant", answer)
+    st.session_state.messages.append({"role": "assistant", "content": answer})
