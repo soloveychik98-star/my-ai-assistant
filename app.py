@@ -6,6 +6,7 @@ import io
 import os
 import time
 import uuid
+import htmp
 import re
 import tempfile
 import warnings
@@ -887,7 +888,7 @@ def render_message(role, content, attachment=None, tools=None, welcome=False):
             f'<div class="msg-row user"><div class="bubble">{body}{chip}</div></div>',
             unsafe_allow_html=True,
         )
-        else:
+    else:
         chip = f'<div class="file-chip">Файл · {html.escape(attachment)}</div>' if attachment else ""
         chips = []
         for t in (tools or []):
