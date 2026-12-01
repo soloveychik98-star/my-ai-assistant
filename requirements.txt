@@ -1,7 +1,6 @@
-streamlit>=1.30
+streamlit>=1.40
 requests
 SpeechRecognition
-pydub
 pypdf
 python-docx
 pandas
