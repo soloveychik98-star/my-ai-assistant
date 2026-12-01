@@ -816,16 +816,13 @@ def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
                 else:
                     result = f"Функция '{name}' не найдена"
                 tools_used.append(name)
-
-                # ✅ ID вызова функции — новые версии GigaChat требуют его
                 state_id = message.get("functions_state_id") or fc.get("id")
-
                 assistant_msg = {
                     "role": "assistant",
-                    "content": message.get("content") or "",  # ✅ строка вместо None
+                    "content": message.get("content") or "",
                     "function_call": {"name": name, "arguments": args},
                 }
-                                function_msg = {
+                function_msg = {
                     "role": "function",
                     "name": name,
                     "content": json.dumps({"result": str(result)}, ensure_ascii=False),
@@ -833,7 +830,6 @@ def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
                 if state_id:
                     assistant_msg["functions_state_id"] = state_id
                     function_msg["function_call_id"] = state_id
-
                 api_messages.append(assistant_msg)
                 api_messages.append(function_msg)
                 continue
