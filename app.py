@@ -23,25 +23,14 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# ============================== ДИЗАЙН-СИСТЕМА ==============================
+# ============================== ДИЗАЙН ==============================
 st.markdown("""
 <style>
 :root {
-    --paper: #faf9f7;
-    --surface: #ffffff;
-    --ink: #1c1b22;
-    --muted: #6f6c7a;
-    --line: #e9e6f2;
-    --violet: #6d5efc;
-    --purple: #a855f7;
-    --magenta: #c026d3;
-    --amber: #f59e0b;
-    --teal: #14b8a6;
-    --danger: #dc2626;
-    --success: #16a34a;
+    --paper: #faf9f7; --surface: #ffffff; --ink: #1c1b22; --muted: #6f6c7a;
+    --line: #e9e6f2; --violet: #6d5efc; --purple: #a855f7; --magenta: #c026d3;
+    --amber: #f59e0b; --danger: #dc2626; --success: #16a34a;
 }
-
-/* ---------- Полотно ---------- */
 .stApp {
     background:
         radial-gradient(900px 600px at 12% -8%, rgba(109,94,252,.14), transparent 60%),
@@ -50,28 +39,13 @@ st.markdown("""
         var(--paper) !important;
     background-attachment: fixed !important;
 }
-.stApp::after {
-    content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0; opacity: .05;
-    background-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='160'%20height='160'%3E%3Cfilter%20id='n'%3E%3CfeTurbulence%20type='fractalNoise'%20baseFrequency='0.9'%20numOctaves='2'/%3E%3C/filter%3E%3Crect%20width='160'%20height='160'%20filter='url(%23n)'%20opacity='0.5'/%3E%3C/svg%3E");
-}
 header[data-testid="stHeader"] { background: transparent !important; }
-[data-testid="stToolbar"] { display: none !important; }
-[data-testid="stDecoration"] { display: none !important; }
+[data-testid="stToolbar"], [data-testid="stDecoration"] { display: none !important; }
 footer { display: none !important; }
-
-[data-testid="stSidebarCollapsedControl"] button {
-    background: var(--surface) !important; border: 1px solid var(--line) !important;
-    border-radius: 12px !important; color: var(--ink) !important;
-    box-shadow: 0 2px 10px rgba(28,27,34,.08);
-}
-
 .block-container { max-width: 880px; padding-top: .4rem; padding-bottom: 190px !important; }
 
-/* ---------- Скроллбары ---------- */
 ::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: #d9d4ea; border-radius: 8px; border: 2px solid transparent; background-clip: content-box; }
-::-webkit-scrollbar-thumb:hover { background: #b9b1dc; border: 2px solid transparent; background-clip: content-box; }
 * { scrollbar-width: thin; scrollbar-color: #d9d4ea transparent; }
 
 /* ---------- Сайдбар ---------- */
@@ -81,22 +55,17 @@ section[data-testid="stSidebar"] {
     min-width: 290px !important; max-width: 290px !important;
 }
 section[data-testid="stSidebar"] hr { border-color: var(--line) !important; margin: 12px 6px !important; }
-.sidebar-title {
-    font-size: 11px; color: var(--muted); text-transform: uppercase;
-    letter-spacing: .6px; font-weight: 700; margin: 14px 6px 6px 6px;
-}
+.sidebar-title { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; font-weight: 700; margin: 14px 6px 6px 6px; }
 .side-logo { display: flex; align-items: center; gap: 10px; padding: 6px 6px 10px 6px; }
-.side-logo .name { font-size: 17px; font-weight: 700; color: var(--ink); letter-spacing: -.2px; }
+.side-logo .name { font-size: 17px; font-weight: 700; color: var(--ink); }
 
 .st-key-new_chat button {
     width: 100%; border: none !important; border-radius: 14px !important;
     background: linear-gradient(135deg, #17161c 0%, #3b2f63 100%) !important;
     color: #fff !important; padding: 11px 14px !important; font-weight: 600 !important;
-    box-shadow: 0 6px 16px rgba(59,47,99,.28); transition: transform .15s ease, box-shadow .15s ease;
+    box-shadow: 0 6px 16px rgba(59,47,99,.28);
 }
-.st-key-new_chat button:hover { transform: translateY(-1px); box-shadow: 0 10px 22px rgba(59,47,99,.34); }
-.st-key-new_chat button p { font-size: 14px !important; }
-
+.st-key-new_chat button:hover { transform: translateY(-1px); }
 .st-key-chat_search [data-testid="stTextInputRootElement"] {
     background: #ffffffb0 !important; border: 1px solid var(--line) !important; border-radius: 12px !important;
 }
@@ -107,20 +76,14 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
     background: transparent !important; border: none !important; color: #3c3a46 !important;
     border-radius: 10px !important; text-align: left !important; justify-content: flex-start !important;
     padding: 8px 10px !important; font-size: 13px !important; width: 100%;
-    transition: background .15s ease;
 }
 [class*="st-key-chatrow_"] .stButton button:hover { background: #e9e6f2 !important; }
-[class*="st-key-chatrow_"] .stButton button p {
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
-}
+[class*="st-key-chatrow_"] .stButton button p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 [class*="st-key-chatrow_active_"] .stButton button {
     background: #ece9ff !important; color: #4f46e5 !important; font-weight: 600 !important;
     box-shadow: inset 3px 0 0 var(--violet);
 }
-[class*="st-key-del_"] button {
-    opacity: 0; padding: 4px 6px !important; min-height: 0 !important;
-    color: var(--muted) !important; font-size: 12px !important;
-}
+[class*="st-key-del_"] button { opacity: 0; padding: 4px 6px !important; min-height: 0 !important; color: var(--muted) !important; font-size: 12px !important; }
 [class*="st-key-chatrow_"]:hover [class*="st-key-del_"] button { opacity: 1; }
 [class*="st-key-del_"] button:hover { color: var(--danger) !important; background: #fde8e8 !important; }
 @media (hover: none) { [class*="st-key-del_"] button { opacity: .7; } }
@@ -129,7 +92,6 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
     width: 100%; background: #fff7ed !important; border: 1px dashed var(--amber) !important;
     color: #92400e !important; border-radius: 10px !important; font-size: 12px !important; padding: 7px !important;
 }
-
 .side-ghost button, section[data-testid="stSidebar"] .stDownloadButton button {
     background: transparent !important; border: none !important; color: #3c3a46 !important;
     border-radius: 10px !important; text-align: left !important; justify-content: flex-start !important;
@@ -138,15 +100,11 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .side-ghost button:hover, section[data-testid="stSidebar"] .stDownloadButton button:hover { background: #e9e6f2 !important; }
 .st-key-clear_chat button:hover { color: var(--danger) !important; background: #fde8e8 !important; }
 
-.user-card {
-    display: flex; align-items: center; gap: 10px; padding: 10px;
-    background: #ffffffb0; border: 1px solid var(--line); border-radius: 14px;
-}
+.user-card { display: flex; align-items: center; gap: 10px; padding: 10px; background: #ffffffb0; border: 1px solid var(--line); border-radius: 14px; }
 .user-avatar {
     width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0;
     background: linear-gradient(135deg, var(--violet), var(--magenta));
-    color: #fff; display: flex; align-items: center; justify-content: center;
-    font-size: 14px; font-weight: 700;
+    color: #fff; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700;
 }
 .user-card .uname { font-size: 14px; font-weight: 600; color: var(--ink); line-height: 1.1; }
 .user-card .usub { font-size: 11px; color: var(--muted); }
@@ -155,10 +113,10 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .top-nav {
     display: flex; align-items: center; gap: 14px; padding: 12px 4px;
     border-bottom: 1px solid var(--line);
-    background: color-mix(in srgb, var(--paper) 82%, transparent);
-    backdrop-filter: blur(8px); position: sticky; top: 0; z-index: 60;
+    background: rgba(250,249,247,.85); backdrop-filter: blur(8px);
+    position: sticky; top: 0; z-index: 60;
 }
-.nav-logo { display: flex; align-items: center; gap: 9px; font-size: 18px; font-weight: 700; color: var(--ink); letter-spacing: -.3px; }
+.nav-logo { display: flex; align-items: center; gap: 9px; font-size: 18px; font-weight: 700; color: var(--ink); }
 .nav-pill {
     padding: 6px 14px; border-radius: 999px; font-size: 13px; font-weight: 600;
     background: linear-gradient(135deg, rgba(109,94,252,.14), rgba(192,38,211,.12));
@@ -173,7 +131,6 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .msg-row.user { justify-content: flex-end; }
 .msg-row.assistant { justify-content: flex-start; align-items: flex-start; gap: 10px; }
 .msg-row.welcome { justify-content: center; padding: 34px 0 10px 0; }
-
 .ai-avatar {
     width: 30px; height: 30px; border-radius: 50%; flex-shrink: 0; margin-top: 4px;
     background: linear-gradient(135deg, var(--violet), var(--purple) 55%, var(--magenta));
@@ -183,39 +140,26 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .bubble { max-width: 78%; padding: 13px 17px; border-radius: 18px; font-size: 15px; line-height: 1.6; overflow-wrap: anywhere; }
 .user .bubble {
     background: linear-gradient(135deg, var(--violet) 0%, var(--purple) 60%, var(--magenta) 100%);
-    color: #fff; border-bottom-right-radius: 6px;
-    box-shadow: 0 8px 22px rgba(109,94,252,.28);
+    color: #fff; border-bottom-right-radius: 6px; box-shadow: 0 8px 22px rgba(109,94,252,.28);
 }
 .assistant .bubble {
     background: var(--surface); color: var(--ink);
     border: 1px solid var(--line); border-bottom-left-radius: 6px;
     box-shadow: 0 2px 10px rgba(28,27,34,.05);
 }
-.sender { font-size: 11px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; margin-bottom: 5px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.sender { font-size: 11px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; margin-bottom: 5px; color: var(--muted); }
 .bubble p { margin: .35em 0; }
-.bubble h1, .bubble h2, .bubble h3 { margin: .7em 0 .35em; letter-spacing: -.2px; }
+.bubble h1, .bubble h2, .bubble h3 { margin: .7em 0 .35em; }
 .bubble ul, .bubble ol { margin: .4em 0; padding-left: 1.3em; }
 .bubble li { margin: .25em 0; }
 .bubble code { background: #f1eefc; color: #4f46e5; padding: 2px 6px; border-radius: 5px; font-size: 13px; }
 .user .bubble code { background: rgba(255,255,255,.22); color: #fff; }
 .bubble pre { background: #17161c; color: #e6e4f0; padding: 14px 16px; border-radius: 12px; overflow-x: auto; margin: .6em 0; }
 .bubble pre code { background: transparent; color: inherit; padding: 0; }
-.bubble a { color: var(--violet); }
-.user .bubble a { color: #fff; text-decoration: underline; }
-
-.file-chip {
-    display: inline-flex; align-items: center; gap: 6px; margin-top: 9px;
-    padding: 4px 11px; border-radius: 999px; font-size: 12px; font-weight: 600;
-    background: rgba(255,255,255,.2);
-}
+.file-chip { display: inline-flex; margin-top: 9px; padding: 4px 11px; border-radius: 999px; font-size: 12px; font-weight: 600; background: rgba(255,255,255,.2); }
 .assistant .file-chip { background: #f1eefc; color: #4f46e5; }
-.tool-chip {
-    display: inline-flex; margin: 8px 6px 0 0; padding: 3px 10px; border-radius: 999px;
-    font-size: 11px; font-weight: 700; letter-spacing: .3px;
-    background: rgba(20,184,166,.12); color: #0f766e; border: 1px solid rgba(20,184,166,.3);
-}
+.tool-chip { display: inline-flex; margin: 8px 6px 0 0; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; background: rgba(20,184,166,.12); color: #0f766e; border: 1px solid rgba(20,184,166,.3); }
 
-/* Приветствие */
 .welcome-wrap { text-align: center; }
 .welcome-hi {
     font-size: 34px; font-weight: 800; letter-spacing: -.6px; line-height: 1.15;
@@ -223,19 +167,14 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
     -webkit-background-clip: text; background-clip: text; color: transparent;
 }
 .welcome-sub { color: var(--muted); font-size: 15px; margin-top: 8px; }
-
 [class*="st-key-sug_"] button {
     width: 100%; text-align: left !important; justify-content: flex-start !important;
     background: var(--surface) !important; border: 1px solid var(--line) !important;
     border-radius: 16px !important; padding: 14px 16px 14px 40px !important;
     min-height: 66px; white-space: normal !important; position: relative;
-    box-shadow: 0 2px 8px rgba(28,27,34,.04);
-    transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease;
+    box-shadow: 0 2px 8px rgba(28,27,34,.04); transition: transform .16s ease, box-shadow .16s ease;
 }
-[class*="st-key-sug_"] button:hover {
-    transform: translateY(-2px); border-color: rgba(109,94,252,.45) !important;
-    box-shadow: 0 10px 24px rgba(109,94,252,.14);
-}
+[class*="st-key-sug_"] button:hover { transform: translateY(-2px); border-color: rgba(109,94,252,.45) !important; box-shadow: 0 10px 24px rgba(109,94,252,.14); }
 [class*="st-key-sug_"] button::before {
     content: ""; position: absolute; left: 16px; top: 50%; transform: translateY(-50%);
     width: 10px; height: 10px; border-radius: 3px;
@@ -243,12 +182,11 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 }
 [class*="st-key-sug_"] button p { font-size: 13.5px !important; color: var(--ink); line-height: 1.35; }
 
-/* Печатает… */
 .typing { display: inline-flex; gap: 5px; padding: 4px 2px; }
 .typing span { width: 7px; height: 7px; border-radius: 50%; background: #8b87a0; animation: blink 1.2s infinite; }
 .typing span:nth-child(2) { animation-delay: .18s; }
 .typing span:nth-child(3) { animation-delay: .36s; }
-@keyframes blink { 0%, 70%, 100% { opacity: .25; transform: translateY(0); } 35% { opacity: 1; transform: translateY(-3px); } }
+@keyframes blink { 0%, 70%, 100% { opacity: .25; } 35% { opacity: 1; transform: translateY(-3px); } }
 
 /* ---------- Композер ---------- */
 .st-key-composer {
@@ -257,75 +195,97 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
     background: var(--surface); border: 1px solid var(--line); border-radius: 26px;
     padding: 10px 12px; z-index: 1000;
     box-shadow: 0 10px 34px rgba(28,27,34,.12), 0 2px 8px rgba(28,27,34,.06);
-    transition: border-color .15s ease, box-shadow .15s ease;
 }
-.st-key-composer:focus-within {
-    border-color: rgba(109,94,252,.55);
-    box-shadow: 0 14px 40px rgba(109,94,252,.18), 0 2px 8px rgba(28,27,34,.06);
-}
-@media (min-width: 992px) {
-    .st-key-composer { left: calc(50% + 145px); width: min(760px, calc(100vw - 360px)); }
-}
-.st-key-composer [data-testid="stHorizontalBlock"] { gap: 6px; align-items: center; }
+.st-key-composer:focus-within { border-color: rgba(109,94,252,.55); box-shadow: 0 14px 40px rgba(109,94,252,.18); }
+@media (min-width: 992px) { .st-key-composer { left: calc(50% + 145px); width: min(760px, calc(100vw - 360px)); } }
+
+.st-key-composer > div > [data-testid="stHorizontalBlock"] { gap: 6px; align-items: center; }
 .st-key-composer [data-testid="stForm"] { border: none !important; padding: 0 !important; margin: 0 !important; }
 .st-key-composer [data-testid="stTextInputRootElement"] { border: none !important; background: transparent !important; box-shadow: none !important; }
 .st-key-composer [data-testid="stTextInput"] input { font-size: 15px !important; color: var(--ink); }
 .st-key-composer [data-testid="stTextInput"] input::placeholder { color: #9a97a8; }
 
-/* Прозрачный селект режима */
-.st-key-composer [data-testid="stSelectbox"] div[data-baseweb="select"] > div {
-    background: transparent !important; border: none !important; box-shadow: none !important;
-    min-height: 40px !important;
+/* Невидимая кнопка Enter внутри формы */
+.st-key-composer [data-testid="stFormSubmitButton"] {
+    position: absolute !important; width: 1px !important; height: 1px !important;
+    overflow: hidden !important; opacity: 0 !important; pointer-events: none !important;
 }
-.st-key-composer [data-testid="stSelectbox"] div[data-baseweb="select"] * { font-size: 13px !important; color: var(--muted) !important; font-weight: 600; }
-.st-key-composer [data-testid="stSelectbox"] svg { fill: var(--muted) !important; }
-div[data-baseweb="popover"] ul { background: var(--surface) !important; border-radius: 14px !important; border: 1px solid var(--line) !important; box-shadow: 0 12px 30px rgba(28,27,34,.14) !important; }
-div[data-baseweb="popover"] li { font-size: 13px !important; }
-div[data-baseweb="popover"] li:hover { background: #f1eefc !important; }
-div[data-baseweb="popover"] li[aria-selected="true"] { color: #4f46e5 !important; font-weight: 700; }
 
-/* Круглые кнопки композера */
-.st-key-composer .stButton button, .st-key-composer .stFormSubmitButton button {
+/* Круглые кнопки: плюс / микрофон / отправка — точечно, одного размера */
+.st-key-plus_wrap button, .st-key-plus_wrap_on button,
+.st-key-mic_wrap button, .st-key-mic_wrap_on button,
+.st-key-send_wrap button {
     width: 42px !important; height: 42px !important; min-height: 0 !important;
     padding: 0 !important; border-radius: 50% !important; border: none !important;
     display: flex !important; align-items: center; justify-content: center;
     transition: background .15s ease, transform .12s ease;
 }
-.st-key-composer .stButton button p, .st-key-composer .stFormSubmitButton button p { display: none !important; }
-.st-key-composer .stButton button::before, .st-key-composer .stFormSubmitButton button::before {
+.st-key-plus_wrap button p, .st-key-plus_wrap_on button p,
+.st-key-mic_wrap button p, .st-key-mic_wrap_on button p,
+.st-key-send_wrap button p { display: none !important; }
+.st-key-plus_wrap button::before, .st-key-plus_wrap_on button::before,
+.st-key-mic_wrap button::before, .st-key-mic_wrap_on button::before,
+.st-key-send_wrap button::before {
     content: ""; width: 20px; height: 20px; background: currentColor; display: block;
     -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
     -webkit-mask-position: center; mask-position: center;
     -webkit-mask-size: contain; mask-size: contain;
 }
-.st-key-plus_wrap .stButton button, .st-key-mic_wrap .stButton button { background: #f2f0f7 !important; color: #3c3a46 !important; }
-.st-key-plus_wrap .stButton button:hover, .st-key-mic_wrap .stButton button:hover { background: #e9e6f2 !important; transform: scale(1.05); }
-.st-key-plus_wrap_on .stButton button, .st-key-mic_wrap_on .stButton button { background: #ece9ff !important; color: #4f46e5 !important; }
-.st-key-plus_wrap .stButton button::before, .st-key-plus_wrap_on .stButton button::before {
+.st-key-plus_wrap button, .st-key-plus_wrap_on button,
+.st-key-mic_wrap button, .st-key-mic_wrap_on button { background: #f2f0f7 !important; color: #3c3a46 !important; }
+.st-key-plus_wrap button:hover, .st-key-mic_wrap button:hover { background: #e9e6f2 !important; transform: scale(1.05); }
+.st-key-plus_wrap_on button, .st-key-mic_wrap_on button { background: #ece9ff !important; color: #4f46e5 !important; }
+
+.st-key-plus_wrap button::before, .st-key-plus_wrap_on button::before {
     -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.6'%20stroke-linecap='round'%3E%3Cpath%20d='M12%205v14M5%2012h14'/%3E%3C/svg%3E");
     mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.6'%20stroke-linecap='round'%3E%3Cpath%20d='M12%205v14M5%2012h14'/%3E%3C/svg%3E");
 }
-.st-key-mic_wrap .stButton button::before, .st-key-mic_wrap_on .stButton button::before {
+.st-key-mic_wrap button::before, .st-key-mic_wrap_on button::before {
     -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%202a3%203%200%200%201%203%203v6a3%203%200%200%201-6%200V5a3%203%200%200%201%203-3z'/%3E%3Cpath%20d='M19%2010v1a7%207%200%200%201-14%200v-1'/%3E%3Cpath%20d='M12%2018v4'/%3E%3C/svg%3E");
     mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%202a3%203%200%200%201%203%203v6a3%203%200%200%201-6%200V5a3%203%200%200%201%203-3z'/%3E%3Cpath%20d='M19%2010v1a7%207%200%200%201-14%200v-1'/%3E%3Cpath%20d='M12%2018v4'/%3E%3C/svg%3E");
 }
-.st-key-composer .stFormSubmitButton button { background: #17161c !important; color: #fff !important; box-shadow: 0 6px 16px rgba(23,22,28,.3); }
-.st-key-composer .stFormSubmitButton button:hover { background: #2c2a36 !important; transform: scale(1.06); }
-.st-key-composer .stFormSubmitButton button::before {
+.st-key-send_wrap button { background: #17161c !important; color: #fff !important; box-shadow: 0 6px 16px rgba(23,22,28,.3); }
+.st-key-send_wrap button:hover { background: #2c2a36 !important; transform: scale(1.06); }
+.st-key-send_wrap button::before {
     width: 19px; height: 19px;
     -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.7'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%2019V5'/%3E%3Cpath%20d='M5%2012l7-7%207%207'/%3E%3C/svg%3E");
     mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.7'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%2019V5'/%3E%3Cpath%20d='M5%2012l7-7%207%207'/%3E%3C/svg%3E");
 }
 
-/* Вложенные панели внутри композера */
-.st-key-attach_box, .st-key-voice_box {
-    background: #faf9ff; border: 1px solid var(--line); border-radius: 16px;
-    padding: 12px 14px; margin-bottom: 8px;
+/* Режим: только выбор, без ввода текста */
+.st-key-mode_wrap [data-testid="stPopover"] button {
+    height: 42px !important; width: 100% !important;
+    background: transparent !important; border: none !important;
+    border-radius: 999px !important; padding: 0 10px !important;
+    display: flex !important; align-items: center !important; justify-content: center !important; gap: 5px;
+    color: var(--muted) !important;
 }
+.st-key-mode_wrap [data-testid="stPopover"] button:hover { background: #f2f0f7 !important; color: var(--ink) !important; }
+.st-key-mode_wrap [data-testid="stPopover"] button p { font-size: 13px !important; font-weight: 600 !important; }
+.st-key-mode_wrap [data-testid="stPopover"] button::after {
+    content: ""; width: 12px; height: 12px; background: currentColor; flex-shrink: 0;
+    -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-size: contain; mask-size: contain;
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.6'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M6%209l6%206%206-6'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.6'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M6%209l6%206%206-6'/%3E%3C/svg%3E");
+}
+div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px solid var(--line) !important; box-shadow: 0 12px 30px rgba(28,27,34,.14) !important; }
+.st-key-mode_menu { padding: 4px; }
+.st-key-mode_menu [class*="st-key-mode_"] button {
+    width: 100%; background: transparent !important; border: none !important;
+    border-radius: 10px !important; padding: 9px 12px !important;
+    display: flex !important; align-items: center !important;
+    color: var(--ink) !important; min-height: 0 !important;
+}
+.st-key-mode_menu [class*="st-key-mode_"] button p { font-size: 13.5px !important; margin-right: auto !important; }
+.st-key-mode_menu [class*="st-key-mode_"] button:hover { background: #f1eefc !important; }
+.st-key-mode_menu [class*="st-key-mode_on_"] button { color: #4f46e5 !important; font-weight: 700 !important; background: #ece9ff !important; }
+.st-key-mode_menu [class*="st-key-mode_on_"] button::after { content: "✓"; margin-left: 10px; font-weight: 700; }
+
+/* Панели вложений */
+.st-key-attach_box, .st-key-voice_box { background: #faf9ff; border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; margin-bottom: 8px; }
 .panel-head { font-size: 12px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; display: flex; align-items: center; gap: 7px; }
 .panel-head .pdot { width: 8px; height: 8px; border-radius: 50%; }
 .st-key-attach_box [data-testid="stFileUploaderDropzone"] { background: #fff !important; border: 1.5px dashed #cfc9e8 !important; border-radius: 12px !important; }
-.st-key-attach_box [data-testid="stFileUploaderDropzone"]:hover { border-color: var(--violet) !important; }
 .st-key-voice_box [data-testid="stAudioInput"] { background: #fff; border: 1.5px dashed #cfc9e8; border-radius: 12px; padding: 6px 10px; }
 .panel-close button { background: transparent !important; border: none !important; color: var(--muted) !important; font-size: 12px !important; padding: 4px 8px !important; min-height: 0 !important; }
 .panel-close button:hover { color: var(--ink) !important; background: #e9e6f2 !important; border-radius: 8px !important; }
@@ -337,10 +297,10 @@ div[data-baseweb="popover"] li[aria-selected="true"] { color: #4f46e5 !important
     background: #f1eefc !important; border: 1px solid rgba(109,94,252,.3) !important;
     color: #4f46e5 !important; border-radius: 999px !important;
     padding: 5px 12px 5px 30px !important; min-height: 0 !important;
-    font-size: 12px !important; font-weight: 600 !important; position: relative;
-    max-width: 100%;
+    font-size: 12px !important; font-weight: 600 !important; position: relative; max-width: 100%;
+    width: auto !important; height: auto !important;
 }
-[class*="st-key-chip_"] button p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; font-size: 12px !important; }
+[class*="st-key-chip_"] button p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; font-size: 12px !important; display: block !important; }
 [class*="st-key-chip_"] button::before {
     content: ""; position: absolute; left: 11px; top: 50%; transform: translateY(-50%);
     width: 13px; height: 13px; background: currentColor;
@@ -356,7 +316,22 @@ div[data-baseweb="popover"] li[aria-selected="true"] { color: #4f46e5 !important
 }
 [class*="st-key-chip_"] button:hover { background: #fde8e8 !important; border-color: rgba(220,38,38,.35) !important; color: var(--danger) !important; }
 
-/* ---------- Карточка имени ---------- */
+/* Мобильная адаптация */
+@media (max-width: 640px) {
+    .st-key-composer { padding: 8px; }
+    .st-key-plus_wrap button, .st-key-plus_wrap_on button,
+    .st-key-mic_wrap button, .st-key-mic_wrap_on button,
+    .st-key-send_wrap button { width: 34px !important; height: 34px !important; }
+    .st-key-plus_wrap button::before, .st-key-plus_wrap_on button::before,
+    .st-key-mic_wrap button::before, .st-key-mic_wrap_on button::before,
+    .st-key-send_wrap button::before { width: 16px; height: 16px; }
+    .st-key-mode_wrap [data-testid="stPopover"] button { height: 34px !important; padding: 0 4px !important; }
+    .st-key-mode_wrap [data-testid="stPopover"] button p { font-size: 11.5px !important; }
+    .st-key-mode_wrap [data-testid="stPopover"] button::after { width: 9px; height: 9px; }
+    .bubble { max-width: 88%; }
+}
+
+/* Карточка имени */
 .st-key-name_card {
     max-width: 430px; margin: 14vh auto 0 auto; background: var(--surface);
     border: 1px solid var(--line); border-radius: 22px; padding: 38px 36px;
@@ -365,15 +340,13 @@ div[data-baseweb="popover"] li[aria-selected="true"] { color: #4f46e5 !important
 }
 .st-key-name_card [data-testid="stForm"] { border: none !important; padding: 0 !important; }
 .st-key-name_card [data-testid="stTextInputRootElement"] { border-radius: 12px !important; border: 1px solid var(--line) !important; }
+.st-key-name_card [data-testid="stFormSubmitButton"] { position: static !important; width: auto !important; height: auto !important; opacity: 1 !important; overflow: visible !important; pointer-events: auto !important; }
 .st-key-name_card .stFormSubmitButton button {
     width: 100% !important; border: none !important; border-radius: 14px !important;
     background: linear-gradient(135deg, var(--violet), var(--magenta)) !important;
     color: #fff !important; padding: 11px !important; font-weight: 700 !important;
     box-shadow: 0 8px 20px rgba(109,94,252,.3);
 }
-.st-key-name_card .stFormSubmitButton button:hover { transform: translateY(-1px); }
-
-/* Тосты */
 [data-testid="stToast"] { border-radius: 14px !important; border: 1px solid var(--line) !important; }
 </style>
 """, unsafe_allow_html=True)
@@ -711,16 +684,15 @@ def render_message(role, content, attachment=None, tools=None, welcome=False):
     else:
         chip = f'<div class="file-chip">Файл · {html.escape(attachment)}</div>' if attachment else ""
         tool_html = "".join(f'<span class="tool-chip">ƒ {html.escape(t)}</span>' for t in (tools or []))
-        markup = (
+        st.markdown(
             '<div class="msg-row assistant">'
             f'<div class="ai-avatar">{SPARKLE_SVG}</div>'
             '<div class="bubble">'
             '<div class="sender">Ассистент</div>'
-            f'\n\n{content}\n\n'
-            f'{chip}{tool_html}'
-            '</div></div>'
+            f'\n\n{content}\n\n{chip}{tool_html}'
+            '</div></div>',
+            unsafe_allow_html=True,
         )
-        st.markdown(markup, unsafe_allow_html=True)
 
 def render_typing():
     st.markdown(
@@ -775,7 +747,7 @@ if not st.session_state.username:
     with st.container(key="name_card"):
         st.markdown(
             f'<div style="display:flex;justify-content:center;margin-bottom:10px;">{LOGO_SVG}</div>'
-            '<div style="font-size:28px;font-weight:800;letter-spacing:-.5px;color:#1c1b22;">ИИ Ассистент</div>'
+            '<div style="font-size:28px;font-weight:800;color:#1c1b22;">ИИ Ассистент</div>'
             '<p style="color:#6f6c7a;margin:8px 0 18px 0;">Добро пожаловать! Как к вам обращаться?</p>',
             unsafe_allow_html=True,
         )
@@ -788,7 +760,7 @@ if not st.session_state.username:
             st.rerun()
     st.stop()
 
-# При каждом новом запуске — НОВЫЙ чат (старые доступны в сайдбаре)
+# При каждом новом запуске — новый чат; старые доступны в сайдбаре
 if not st.session_state.current_chat_id:
     cid = create_new_chat(st.session_state.username)
     st.session_state.current_chat_id = cid
@@ -938,9 +910,9 @@ if not visible and not st.session_state.pending_answer:
     r1 = st.columns(2)
     r2 = st.columns(2)
     clicked = None
-    for i, (col, text) in enumerate(zip([r1[0], r1[1], r2[0], r2[1]], suggestions)):
+    for col, text in zip([r1[0], r1[1], r2[0], r2[1]], suggestions):
         with col:
-            if st.button(text, key=f"sug_{i}", use_container_width=True):
+            if st.button(text, key=f"sug_{suggestions.index(text)}", use_container_width=True):
                 clicked = text
     if clicked:
         queue_user_message(clicked)
@@ -971,12 +943,11 @@ with st.container(key="composer"):
             with h1:
                 st.markdown('<div class="panel-head"><span class="pdot" style="background:#6d5efc;"></span>Прикрепить файл</div>', unsafe_allow_html=True)
             with h2:
-                with st.container(key="close_attach"):
-                    st.markdown('<div class="panel-close">', unsafe_allow_html=True)
-                    if st.button("Свернуть", key="close_attach_btn", use_container_width=True):
-                        st.session_state.show_attach = False
-                        st.rerun()
-                    st.markdown('</div>', unsafe_allow_html=True)
+                st.markdown('<div class="panel-close">', unsafe_allow_html=True)
+                if st.button("Свернуть", key="close_attach_btn", use_container_width=True):
+                    st.session_state.show_attach = False
+                    st.rerun()
+                st.markdown('</div>', unsafe_allow_html=True)
             up = st.file_uploader(
                 "Файл",
                 type=["txt", "md", "py", "js", "html", "css", "json", "csv", "xml",
@@ -1000,22 +971,21 @@ with st.container(key="composer"):
             with h1:
                 st.markdown('<div class="panel-head"><span class="pdot" style="background:#c026d3;"></span>Голосовое сообщение</div>', unsafe_allow_html=True)
             with h2:
-                with st.container(key="close_voice"):
-                    st.markdown('<div class="panel-close">', unsafe_allow_html=True)
-                    if st.button("Свернуть", key="close_voice_btn", use_container_width=True):
-                        st.session_state.show_voice = False
-                        st.rerun()
-                    st.markdown('</div>', unsafe_allow_html=True)
+                st.markdown('<div class="panel-close">', unsafe_allow_html=True)
+                if st.button("Свернуть", key="close_voice_btn", use_container_width=True):
+                    st.session_state.show_voice = False
+                    st.rerun()
+                st.markdown('</div>', unsafe_allow_html=True)
             if hasattr(st, "audio_input"):
                 audio = st.audio_input("Запись", key=f"audio_rec_{st.session_state.up_nonce}", label_visibility="collapsed")
             else:
                 audio = st.file_uploader("Аудио WAV", type=["wav"], key=f"audio_rec_{st.session_state.up_nonce}", label_visibility="collapsed")
             if audio is not None:
                 st.session_state.pending_audio = audio
-                st.markdown('<div class="voice-ok">● Запись готова — нажмите стрелку, я переведу голос в текст</div>', unsafe_allow_html=True)
+                st.markdown('<div class="voice-ok">● Запись готова — нажмите стрелку</div>', unsafe_allow_html=True)
             else:
                 st.session_state.pending_audio = None
-                st.markdown('<div class="voice-hint">Нажмите кнопку записи и говорите. Распознавание — русский язык.</div>', unsafe_allow_html=True)
+                st.markdown('<div class="voice-hint">Нажмите запись и говорите. Распознавание — русский язык.</div>', unsafe_allow_html=True)
 
     chips = []
     if st.session_state.pending_file is not None:
@@ -1030,26 +1000,40 @@ with st.container(key="composer"):
                 if st.button(label, key=key, help="Открепить"):
                     detach = kind
 
-    c_plus, c_form, c_mic = st.columns([0.09, 0.82, 0.09], vertical_alignment="center")
+    # Единый ряд: плюс | текст (форма) | режим | отправка | микрофон
+    c_plus, c_text, c_mode, c_send, c_mic = st.columns(
+        [0.09, 0.55, 0.18, 0.09, 0.09], vertical_alignment="center", gap="small"
+    )
+
     with c_plus:
         with st.container(key="plus_wrap_on" if st.session_state.show_attach else "plus_wrap"):
             plus_clicked = st.button("＋", key="btn_plus", help="Прикрепить файл")
-    with c_form:
+
+    with c_text:
         with st.form(key="chat_form", clear_on_submit=True, border=False):
-            c_text, c_mode, c_send = st.columns([0.62, 0.26, 0.12], vertical_alignment="center")
-            with c_text:
-                user_input = st.text_input(
-                    "Сообщение", placeholder="Задайте вопрос…",
-                    key="user_text", label_visibility="collapsed",
-                )
-            with c_mode:
-                mode_value = st.selectbox(
-                    "Режим", MODES,
-                    index=MODES.index(st.session_state.thinking_mode),
-                    key="mode_sel", label_visibility="collapsed",
-                )
-            with c_send:
-                submitted = st.form_submit_button("↑", help="Отправить")
+            user_input = st.text_input(
+                "Сообщение", placeholder="Задайте вопрос…",
+                key=f"user_text_{st.session_state.up_nonce}",
+                label_visibility="collapsed",
+            )
+            enter_submitted = st.form_submit_button("enter")  # невидимая, для Enter
+
+    with c_mode:
+        with st.container(key="mode_wrap"):
+            with st.popover(st.session_state.thinking_mode, use_container_width=True):
+                with st.container(key="mode_menu"):
+                    for i, mname in enumerate(MODES):
+                        active = mname == st.session_state.thinking_mode
+                        item_key = f"mode_on_{i}" if active else f"mode_{i}"
+                        with st.container(key=item_key):
+                            if st.button(mname, key=f"pick_mode_{i}", use_container_width=True):
+                                st.session_state.thinking_mode = mname
+                                st.rerun()
+
+    with c_send:
+        with st.container(key="send_wrap"):
+            send_clicked = st.button("↑", key="btn_send", help="Отправить")
+
     with c_mic:
         with st.container(key="mic_wrap_on" if st.session_state.show_voice else "mic_wrap"):
             mic_clicked = st.button("🎙", key="btn_mic", help="Записать голосовое")
@@ -1074,7 +1058,7 @@ if mic_clicked:
     st.session_state.show_attach = False
     st.rerun()
 
-if submitted:
+if enter_submitted or send_clicked:
     text = (user_input or "").strip()
     fname, file_text = None, None
 
@@ -1095,7 +1079,6 @@ if submitted:
     if not text and not file_text:
         st.toast("Введите сообщение, прикрепите файл или запишите голос")
     else:
-        st.session_state.thinking_mode = mode_value
         display = text if text else "Проанализируй прикреплённый файл"
         full = f"{display}\n\n[Содержимое файла {fname}]\n{file_text}" if file_text else display
         queue_user_message(display, full=full, attachment=fname)
