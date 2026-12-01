@@ -37,7 +37,7 @@ if prompt := st.chat_input("Напиши мне что-нибудь..."):
             try:
                 # Запрос к модели Mistral (она быстрая и хорошо понимает русский)
                 response = client.chat_completion(
-                    model="HuggingFaceH4/zephyr-7b-beta",
+                    model="mistralai/Mistral-7B-Instruct-v0.2",
                     messages=[{"role": "user", "content": prompt}],
                     max_tokens=500
                 )
