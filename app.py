@@ -56,8 +56,26 @@ section[data-testid="stSidebar"] {
 }
 section[data-testid="stSidebar"] hr { border-color: var(--line) !important; margin: 12px 6px !important; }
 .sidebar-title { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; font-weight: 700; margin: 14px 6px 6px 6px; }
-.side-logo { display: flex; align-items: center; gap: 10px; padding: 6px 6px 10px 6px; }
-.side-logo .name { font-size: 17px; font-weight: 700; color: var(--ink); }
+
+/* Кликабельный логотип в сайдбаре */
+.st-key-logo_side [data-testid="stHorizontalBlock"] { gap: 6px; align-items: center; }
+.st-key-logo_side_btn button {
+    background: transparent !important; border: none !important; box-shadow: none !important;
+    padding: 6px 8px !important; border-radius: 12px !important; min-height: 0 !important;
+    display: flex !important; align-items: center !important; gap: 9px !important;
+    justify-content: flex-start !important; width: 100% !important;
+    transition: background .15s ease, transform .12s ease;
+}
+.st-key-logo_side_btn button:hover { background: #ece9ff !important; transform: translateY(-1px); }
+.st-key-logo_side_btn button:active { transform: scale(.97); }
+.st-key-logo_side_btn button p { font-size: 17px !important; font-weight: 700 !important; color: var(--ink) !important; letter-spacing: -.2px; }
+.st-key-logo_side_btn button p::before {
+    content: ""; display: inline-block; width: 22px; height: 22px; margin-right: 9px; vertical-align: -5px;
+    background: linear-gradient(135deg, #6d5efc, #a855f7 55%, #c026d3);
+    -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%3E%3Cpath%20d='M12%201.5l2.6%206.9%206.9%202.6-6.9%202.6L12%2020.5l-2.6-6.9-6.9-2.6%206.9-2.6z'/%3E%3C/svg%3E") no-repeat center / contain;
+    mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%3E%3Cpath%20d='M12%201.5l2.6%206.9%206.9%202.6-6.9%202.6L12%2020.5l-2.6-6.9-6.9-2.6%206.9-2.6z'/%3E%3C/svg%3E") no-repeat center / contain;
+}
+.logo-amber-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 0 3px rgba(245,158,11,.18); }
 
 .st-key-new_chat button {
     width: 100%; border: none !important; border-radius: 14px !important;
@@ -110,19 +128,30 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .user-card .usub { font-size: 11px; color: var(--muted); }
 
 /* ---------- Верхняя панель ---------- */
-.top-nav {
-    display: flex; align-items: center; gap: 14px; padding: 12px 4px;
-    border-bottom: 1px solid var(--line);
-    background: rgba(250,249,247,.85); backdrop-filter: blur(8px);
-    position: sticky; top: 0; z-index: 60;
+.st-key-topnav { border-bottom: 1px solid var(--line); padding: 8px 0; position: sticky; top: 0; z-index: 60; background: rgba(250,249,247,.85); backdrop-filter: blur(8px); }
+.st-key-topnav [data-testid="stHorizontalBlock"] { align-items: center; gap: 10px; }
+.st-key-logo_nav_btn button {
+    background: transparent !important; border: none !important; box-shadow: none !important;
+    padding: 6px 10px !important; border-radius: 12px !important; min-height: 0 !important;
+    display: flex !important; align-items: center !important; gap: 9px !important;
+    justify-content: flex-start !important; width: auto !important;
+    transition: background .15s ease, transform .12s ease;
 }
-.nav-logo { display: flex; align-items: center; gap: 9px; font-size: 18px; font-weight: 700; color: var(--ink); }
+.st-key-logo_nav_btn button:hover { background: #ece9ff !important; transform: translateY(-1px); }
+.st-key-logo_nav_btn button:active { transform: scale(.97); }
+.st-key-logo_nav_btn button p { font-size: 18px !important; font-weight: 700 !important; color: var(--ink) !important; letter-spacing: -.3px; }
+.st-key-logo_nav_btn button p::before {
+    content: ""; display: inline-block; width: 23px; height: 23px; margin-right: 9px; vertical-align: -5px;
+    background: linear-gradient(135deg, #6d5efc, #a855f7 55%, #c026d3);
+    -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%3E%3Cpath%20d='M12%201.5l2.6%206.9%206.9%202.6-6.9%202.6L12%2020.5l-2.6-6.9-6.9-2.6%206.9-2.6z'/%3E%3C/svg%3E") no-repeat center / contain;
+    mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%3E%3Cpath%20d='M12%201.5l2.6%206.9%206.9%202.6-6.9%202.6L12%2020.5l-2.6-6.9-6.9-2.6%206.9-2.6z'/%3E%3C/svg%3E") no-repeat center / contain;
+}
 .nav-pill {
-    padding: 6px 14px; border-radius: 999px; font-size: 13px; font-weight: 600;
+    display: inline-block; padding: 6px 14px; border-radius: 999px; font-size: 13px; font-weight: 600;
     background: linear-gradient(135deg, rgba(109,94,252,.14), rgba(192,38,211,.12));
-    color: #5b4bd6; border: 1px solid rgba(109,94,252,.25);
+    color: #5b4bd6; border: 1px solid rgba(109,94,252,.25); white-space: nowrap;
 }
-.nav-model { margin-left: auto; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.nav-model { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; justify-content: flex-end; white-space: nowrap; }
 .nav-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 3px rgba(22,163,74,.15); }
 
 /* ---------- Сообщения ---------- */
@@ -205,13 +234,11 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .st-key-composer [data-testid="stTextInput"] input { font-size: 15px !important; color: var(--ink); }
 .st-key-composer [data-testid="stTextInput"] input::placeholder { color: #9a97a8; }
 
-/* Невидимая кнопка Enter внутри формы */
 .st-key-composer [data-testid="stFormSubmitButton"] {
     position: absolute !important; width: 1px !important; height: 1px !important;
     overflow: hidden !important; opacity: 0 !important; pointer-events: none !important;
 }
 
-/* Круглые кнопки: плюс / микрофон / отправка — точечно, одного размера */
 .st-key-plus_wrap button, .st-key-plus_wrap_on button,
 .st-key-mic_wrap button, .st-key-mic_wrap_on button,
 .st-key-send_wrap button {
@@ -252,7 +279,6 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
     mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.7'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%2019V5'/%3E%3Cpath%20d='M5%2012l7-7%207%207'/%3E%3C/svg%3E");
 }
 
-/* Режим: только выбор, без ввода текста */
 .st-key-mode_wrap [data-testid="stPopover"] button {
     height: 42px !important; width: 100% !important;
     background: transparent !important; border: none !important;
@@ -281,7 +307,6 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
 .st-key-mode_menu [class*="st-key-mode_on_"] button { color: #4f46e5 !important; font-weight: 700 !important; background: #ece9ff !important; }
 .st-key-mode_menu [class*="st-key-mode_on_"] button::after { content: "✓"; margin-left: 10px; font-weight: 700; }
 
-/* Панели вложений */
 .st-key-attach_box, .st-key-voice_box { background: #faf9ff; border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; margin-bottom: 8px; }
 .panel-head { font-size: 12px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; display: flex; align-items: center; gap: 7px; }
 .panel-head .pdot { width: 8px; height: 8px; border-radius: 50%; }
@@ -292,7 +317,6 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
 .voice-ok { color: var(--success); font-size: 12.5px; font-weight: 600; margin-top: 6px; }
 .voice-hint { color: var(--muted); font-size: 12px; margin-top: 6px; }
 
-/* Чипы вложений */
 [class*="st-key-chip_"] button {
     background: #f1eefc !important; border: 1px solid rgba(109,94,252,.3) !important;
     color: #4f46e5 !important; border-radius: 999px !important;
@@ -316,7 +340,6 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
 }
 [class*="st-key-chip_"] button:hover { background: #fde8e8 !important; border-color: rgba(220,38,38,.35) !important; color: var(--danger) !important; }
 
-/* Мобильная адаптация */
 @media (max-width: 640px) {
     .st-key-composer { padding: 8px; }
     .st-key-plus_wrap button, .st-key-plus_wrap_on button,
@@ -329,9 +352,9 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
     .st-key-mode_wrap [data-testid="stPopover"] button p { font-size: 11.5px !important; }
     .st-key-mode_wrap [data-testid="stPopover"] button::after { width: 9px; height: 9px; }
     .bubble { max-width: 88%; }
+    .nav-model { display: none; }
 }
 
-/* Карточка имени */
 .st-key-name_card {
     max-width: 430px; margin: 14vh auto 0 auto; background: var(--surface);
     border: 1px solid var(--line); border-radius: 22px; padding: 38px 36px;
@@ -718,6 +741,18 @@ def queue_user_message(display, full=None, attachment=None):
                 st.session_state.messages, new_title)
     st.session_state.pending_answer = True
 
+def start_fresh_chat():
+    """Новый чат по клику на логотип — без перезагрузки страницы."""
+    cid = create_new_chat(st.session_state.username)
+    st.session_state.current_chat_id = cid
+    st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+    st.session_state.pending_file = None
+    st.session_state.pending_audio = None
+    st.session_state.pending_answer = False
+    st.session_state.show_attach = False
+    st.session_state.show_voice = False
+    st.session_state.up_nonce += 1
+
 # ============================== СЕССИЯ ==============================
 if "username" not in st.session_state:
     st.session_state.username = get_last_active_user() or ""
@@ -760,7 +795,6 @@ if not st.session_state.username:
             st.rerun()
     st.stop()
 
-# При каждом новом запуске — новый чат; старые доступны в сайдбаре
 if not st.session_state.current_chat_id:
     cid = create_new_chat(st.session_state.username)
     st.session_state.current_chat_id = cid
@@ -768,19 +802,16 @@ if not st.session_state.current_chat_id:
 
 # ============================== САЙДБАР ==============================
 with st.sidebar:
-    st.markdown(
-        f'<div class="side-logo">{LOGO_SVG}<span class="name">ИИ Ассистент</span></div>',
-        unsafe_allow_html=True,
-    )
+    with st.container(key="logo_side"):
+        lc1, lc2 = st.columns([0.86, 0.14], vertical_alignment="center")
+        with lc1:
+            with st.container(key="logo_side_btn"):
+                logo_side_clicked = st.button("ИИ Ассистент", key="logo_side_click", help="Начать новый чат")
+        with lc2:
+            st.markdown('<div class="logo-amber-dot"></div>', unsafe_allow_html=True)
+
     if st.button("＋  Новый чат", key="new_chat", use_container_width=True):
-        cid = create_new_chat(st.session_state.username)
-        st.session_state.current_chat_id = cid
-        st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
-        st.session_state.pending_file = None
-        st.session_state.pending_audio = None
-        st.session_state.pending_answer = False
-        st.session_state.show_attach = False
-        st.session_state.show_voice = False
+        start_fresh_chat()
         st.rerun()
 
     st.text_input("Поиск", placeholder="Поиск в чатах…", key="chat_search", label_visibility="collapsed")
@@ -884,12 +915,15 @@ with st.sidebar:
         st.markdown('</div>', unsafe_allow_html=True)
 
 # ============================== ВЕРХНЯЯ ПАНЕЛЬ ==============================
-st.markdown(
-    f'<div class="top-nav"><div class="nav-logo">{LOGO_SVG}ИИ Ассистент</div>'
-    '<div class="nav-pill">Режим ИИ</div>'
-    '<div class="nav-model"><span class="nav-dot"></span>GigaChat · онлайн</div></div>',
-    unsafe_allow_html=True,
-)
+with st.container(key="topnav"):
+    n1, n2, n3 = st.columns([0.42, 0.22, 0.36], vertical_alignment="center")
+    with n1:
+        with st.container(key="logo_nav_btn"):
+            logo_nav_clicked = st.button("ИИ Ассистент", key="logo_nav_click", help="Начать новый чат")
+    with n2:
+        st.markdown('<span class="nav-pill">Режим ИИ</span>', unsafe_allow_html=True)
+    with n3:
+        st.markdown('<div class="nav-model"><span class="nav-dot"></span>GigaChat · онлайн</div>', unsafe_allow_html=True)
 
 # ============================== ЛЕНТА ЧАТА ==============================
 visible = [m for m in st.session_state.messages if m["role"] in ("user", "assistant")]
@@ -1000,7 +1034,6 @@ with st.container(key="composer"):
                 if st.button(label, key=key, help="Открепить"):
                     detach = kind
 
-    # Единый ряд: плюс | текст (форма) | режим | отправка | микрофон
     c_plus, c_text, c_mode, c_send, c_mic = st.columns(
         [0.09, 0.55, 0.18, 0.09, 0.09], vertical_alignment="center", gap="small"
     )
@@ -1016,7 +1049,7 @@ with st.container(key="composer"):
                 key=f"user_text_{st.session_state.up_nonce}",
                 label_visibility="collapsed",
             )
-            enter_submitted = st.form_submit_button("enter")  # невидимая, для Enter
+            enter_submitted = st.form_submit_button("enter")
 
     with c_mode:
         with st.container(key="mode_wrap"):
@@ -1039,6 +1072,11 @@ with st.container(key="composer"):
             mic_clicked = st.button("🎙", key="btn_mic", help="Записать голосовое")
 
 # ============================== ОБРАБОТКА ==============================
+if logo_nav_clicked or logo_side_clicked:
+    start_fresh_chat()
+    st.toast("Новый чат начат")
+    st.rerun()
+
 if detach == "file":
     st.session_state.pending_file = None
     st.session_state.up_nonce += 1
