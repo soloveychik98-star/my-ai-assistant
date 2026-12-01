@@ -38,19 +38,12 @@ if prompt := st.chat_input("Напиши мне что-нибудь..."):
         with st.spinner("Думаю..."):
             try:
                 # Формируем сообщения для API (включаем системный промпт)
-    api_messages = []                          # ← Добавлен отступ
-    for msg in st.session_state.messages:      # ← Добавлен отступ
-        # Pollinations поддерживает role "system"
-        api_messages.append({                  # ← Этот отступ уже был правильным
+    api_messages = []
+    for msg in st.session_state.messages:
+        api_messages.append({
             "role": msg["role"],
             "content": msg["content"]
         })
-    
-    # Здесь должен быть вызов API и остальной код внутри try
-    # response = call_api(api_messages)
-    
-except Exception as e:
-    st.error(f"Ошибка при обработке запроса: {e}")
                 
                 # Запрос к Pollinations.ai (бесплатно, без ключей)
                 response = requests.post(
