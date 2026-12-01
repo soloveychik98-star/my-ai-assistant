@@ -20,10 +20,9 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# ===== CSS В СТИЛЕ GOOGLE GEMINI =====
+# ===== CSS =====
 st.markdown("""
 <style>
-/* ===== ОБЩИЙ ФОН ===== */
 .stApp {
     background-color: #ffffff !important;
 }
@@ -36,28 +35,23 @@ footer {
     display: none !important;
 }
 
-/* ===== ТЁМНЫЙ САЙДБАР КАК У GEMINI ===== */
+/* Сайдбар */
 section[data-testid="stSidebar"] {
-    background-color: #1a1a1a !important;
-    border-right: none !important;
+    background-color: #f8f9fa !important;
+    border-right: 1px solid #e8eaed !important;
     padding: 0 !important;
-    min-width: 280px !important;
-    max-width: 280px !important;
-}
-
-section[data-testid="stSidebar"] .stMarkdown {
-    color: #ffffff !important;
+    min-width: 260px !important;
+    max-width: 260px !important;
 }
 
 section[data-testid="stSidebar"] hr {
-    border-color: #3c4043 !important;
+    border-color: #e8eaed !important;
     margin: 12px 16px !important;
 }
 
-/* Кнопка "Новый чат" — белая, скруглённая */
 section[data-testid="stSidebar"] button[kind="primary"] {
-    background-color: #ffffff !important;
-    color: #1a1a1a !important;
+    background-color: #1a73e8 !important;
+    color: #ffffff !important;
     border: none !important;
     border-radius: 24px !important;
     padding: 10px 20px !important;
@@ -65,18 +59,11 @@ section[data-testid="stSidebar"] button[kind="primary"] {
     font-weight: 500 !important;
     margin: 16px !important;
     width: calc(100% - 32px) !important;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.2) !important;
 }
 
-section[data-testid="stSidebar"] button[kind="primary"]:hover {
-    background-color: #f1f3f4 !important;
-    box-shadow: 0 2px 6px rgba(0,0,0,0.3) !important;
-}
-
-/* Кнопки в сайдбаре — прозрачные */
 section[data-testid="stSidebar"] button[kind="secondary"] {
     background-color: transparent !important;
-    color: #e8eaed !important;
+    color: #3c4043 !important;
     border: none !important;
     border-radius: 8px !important;
     padding: 8px 12px !important;
@@ -87,59 +74,85 @@ section[data-testid="stSidebar"] button[kind="secondary"] {
 }
 
 section[data-testid="stSidebar"] button[kind="secondary"]:hover {
-    background-color: #3c4043 !important;
+    background-color: #e8eaed !important;
 }
 
-/* Активный чат */
-section[data-testid="stSidebar"] button[kind="secondary"][data-baseweb="button"] {
-    background-color: transparent !important;
-}
-
-/* Заголовки разделов в сайдбаре */
 .sidebar-section-title {
     font-size: 11px;
-    color: #9aa0a6 !important;
+    color: #5f6368 !important;
     text-transform: uppercase;
     letter-spacing: 0.5px;
     margin: 16px 16px 8px 16px !important;
-    font-weight: 500;
+    font-weight: 600;
 }
 
-/* ===== СООБЩЕНИЯ БЕЗ РАМОК ===== */
+/* ===== СООБЩЕНИЯ С ПРАВИЛЬНЫМ ВЫРАВНИВАНИЕМ ===== */
 div[data-testid="stChatAvatar"] {
     display: none !important;
 }
 
-.msg-container {
+/* Контейнер для всех сообщений */
+.messages-wrapper {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 24px;
+    padding-bottom: 140px;
+    max-width: 900px;
+    margin: 0 auto;
+}
+
+/* Базовый стиль сообщения */
+.msg-box {
     display: flex;
     align-items: flex-start;
-    gap: 16px;
-    padding: 16px 24px;
-    margin: 0;
-    max-width: 100%;
+    gap: 12px;
+    padding: 16px 20px;
+    border-radius: 16px;
+    max-width: 75%;
 }
 
-.msg-user {
-    background-color: transparent !important;
-    margin-left: auto !important;
+/* Сообщение пользователя — СПРАВА */
+.msg-box-user {
+    align-self: flex-end;
     flex-direction: row-reverse;
-    max-width: 70%;
+    background-color: #1a73e8 !important;
+    color: white !important;
+    border-bottom-right-radius: 4px !important;
 }
 
-.msg-assistant {
-    background-color: transparent !important;
-    margin-right: auto !important;
-    max-width: 85%;
+.msg-box-user .msg-content {
+    color: white !important;
 }
 
-.msg-welcome {
-    background-color: transparent !important;
-    border: none !important;
-    max-width: 100% !important;
-    justify-content: center;
+.msg-box-user .msg-sender {
+    color: rgba(255,255,255,0.8) !important;
+    text-align: right;
+}
+
+/* Сообщение ассистента — СЛЕВА */
+.msg-box-assistant {
+    align-self: flex-start;
+    background-color: #f1f3f4 !important;
+    border-bottom-left-radius: 4px !important;
+}
+
+/* Приветствие — по центру */
+.msg-box-welcome {
+    align-self: center;
+    max-width: 100%;
+    background: transparent !important;
     padding: 60px 20px !important;
 }
 
+.msg-box-welcome .msg-content {
+    text-align: center;
+    font-size: 28px;
+    font-weight: 300;
+    color: #202124;
+}
+
+/* Иконка */
 .msg-icon {
     width: 32px;
     height: 32px;
@@ -153,7 +166,7 @@ div[data-testid="stChatAvatar"] {
 }
 
 .msg-icon-user {
-    background: #1a73e8;
+    background: rgba(255,255,255,0.2);
     color: white;
 }
 
@@ -162,6 +175,7 @@ div[data-testid="stChatAvatar"] {
     color: white;
 }
 
+/* Содержимое */
 .msg-content {
     flex: 1;
     font-size: 15px;
@@ -172,15 +186,18 @@ div[data-testid="stChatAvatar"] {
 .msg-content h1, .msg-content h2, .msg-content h3 {
     margin-top: 16px;
     margin-bottom: 8px;
-    color: #202124;
 }
 
 .msg-content code {
-    background-color: #f1f3f4;
+    background-color: rgba(0,0,0,0.05);
     padding: 2px 6px;
     border-radius: 4px;
     font-size: 13px;
     font-family: 'Roboto Mono', monospace;
+}
+
+.msg-box-user .msg-content code {
+    background-color: rgba(255,255,255,0.2);
 }
 
 .msg-content pre {
@@ -207,7 +224,6 @@ div[data-testid="stChatAvatar"] {
     margin: 6px 0;
 }
 
-/* Имя отправителя над сообщением */
 .msg-sender {
     font-size: 12px;
     font-weight: 600;
@@ -217,42 +233,13 @@ div[data-testid="stChatAvatar"] {
     letter-spacing: 0.5px;
 }
 
-/* Кнопки действий под сообщением */
-.msg-actions {
-    display: flex;
-    gap: 8px;
-    margin-top: 8px;
-    opacity: 0;
-    transition: opacity 0.2s;
-}
-
-.msg-container:hover .msg-actions {
-    opacity: 1;
-}
-
-.action-btn {
-    background: transparent;
-    border: none;
-    cursor: pointer;
-    font-size: 16px;
-    padding: 4px 8px;
-    border-radius: 50%;
-    color: #5f6368;
-    transition: background 0.2s;
-}
-
-.action-btn:hover {
-    background-color: #f1f3f4;
-    color: #202124;
-}
-
-/* ===== ПОЛЕ ВВОДА ПО ЦЕНТРУ ===== */
+/* ===== ПОЛЕ ВВОДА ===== */
 .chat-input-wrapper {
     position: fixed;
     bottom: 24px;
     left: 50%;
     transform: translateX(-50%);
-    width: calc(100% - 340px);
+    width: calc(100% - 320px);
     max-width: 720px;
     z-index: 1000;
 }
@@ -261,33 +248,32 @@ div[data-testid="stChatAvatar"] {
     background: white;
     border: 1px solid #dadce0;
     border-radius: 24px;
-    padding: 12px 16px;
+    padding: 8px 8px 8px 16px;
     display: flex;
     align-items: center;
     gap: 8px;
     box-shadow: 0 2px 8px rgba(0,0,0,0.08);
-    transition: box-shadow 0.2s;
 }
 
 .chat-input-box:focus-within {
     box-shadow: 0 4px 16px rgba(0,0,0,0.12);
-    border-color: #4285f4;
+    border-color: #1a73e8;
 }
 
 .input-btn {
-    width: 36px;
-    height: 36px;
+    width: 40px;
+    height: 40px;
     border-radius: 50%;
     border: none;
     background: transparent;
     cursor: pointer;
-    font-size: 18px;
     display: flex;
     align-items: center;
     justify-content: center;
     transition: background 0.2s;
     flex-shrink: 0;
     color: #5f6368;
+    font-size: 20px;
 }
 
 .input-btn:hover {
@@ -295,34 +281,74 @@ div[data-testid="stChatAvatar"] {
     color: #202124;
 }
 
-.chat-text-input {
-    flex: 1;
-    border: none !important;
-    background: transparent !important;
-    font-size: 15px !important;
-    padding: 8px 4px !important;
-    box-shadow: none !important;
-    color: #202124;
-}
-
 .send-btn {
-    width: 36px;
-    height: 36px;
+    width: 40px;
+    height: 40px;
     border-radius: 50%;
     border: none;
     background: #1a73e8;
     color: white;
     cursor: pointer;
-    font-size: 16px;
     display: flex;
     align-items: center;
     justify-content: center;
     transition: opacity 0.2s;
     flex-shrink: 0;
+    font-size: 18px;
 }
 
 .send-btn:hover {
-    opacity: 0.85;
+    opacity: 0.9;
+}
+
+/* Скрываем стандартные элементы формы */
+.stForm > div {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+}
+
+.stForm .stTextInput {
+    flex: 1;
+}
+
+.stForm .stTextInput > div {
+    padding: 0 !important;
+}
+
+.stForm .stTextInput input {
+    border: none !important;
+    background: transparent !important;
+    font-size: 15px !important;
+    box-shadow: none !important;
+}
+
+.stForm button[type="submit"] {
+    background: #1a73e8 !important;
+    color: white !important;
+    border-radius: 50% !important;
+    width: 40px !important;
+    height: 40px !important;
+    min-width: 40px !important;
+    padding: 0 !important;
+    font-size: 18px !important;
+    border: none !important;
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+}
+
+.stForm button[type="submit"] span {
+    display: none !important;
+}
+
+.stForm button[type="submit"]::before {
+    content: "↑";
+}
+
+.stTextInput > div > div > label {
+    display: none !important;
 }
 
 /* Панель прикрепления */
@@ -331,7 +357,7 @@ div[data-testid="stChatAvatar"] {
     bottom: 100px;
     left: 50%;
     transform: translateX(-50%);
-    width: calc(100% - 340px);
+    width: calc(100% - 320px);
     max-width: 720px;
     background: white;
     border: 1px solid #dadce0;
@@ -353,36 +379,6 @@ div[data-testid="stChatAvatar"] {
     font-size: 13px;
 }
 
-/* Отступ для основного контента */
-.block-container {
-    padding-bottom: 120px !important;
-}
-
-/* Скрываем стандартный chat_input */
-div[data-testid="stChatInput"] {
-    display: none !important;
-}
-
-/* Стили для кнопок form_submit */
-.stForm button[type="submit"] {
-    background: #1a73e8 !important;
-    color: white !important;
-    border-radius: 24px !important;
-    padding: 12px 24px !important;
-    font-size: 14px !important;
-    border: none !important;
-    font-weight: 500 !important;
-}
-
-.stTextInput > div > div > label {
-    display: none !important;
-}
-
-.stTextInput > div {
-    padding: 0 !important;
-}
-
-/* Аватар пользователя в сайдбаре */
 .user-avatar {
     width: 32px;
     height: 32px;
@@ -398,7 +394,6 @@ div[data-testid="stChatInput"] {
     flex-shrink: 0;
 }
 
-/* Верхняя панель навигации */
 .top-nav {
     display: flex;
     align-items: center;
@@ -411,10 +406,13 @@ div[data-testid="stChatInput"] {
 }
 
 .nav-logo {
-    font-size: 20px;
+    font-size: 18px;
     font-weight: 500;
     color: #202124;
     margin-right: 24px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
 }
 
 .nav-item {
@@ -424,17 +422,17 @@ div[data-testid="stChatInput"] {
     color: #5f6368;
     cursor: pointer;
     margin-right: 8px;
-    transition: background 0.2s;
-}
-
-.nav-item:hover {
-    background-color: #f1f3f4;
 }
 
 .nav-item.active {
     background-color: #e8f0fe;
     color: #1a73e8;
     font-weight: 500;
+}
+
+/* Скрываем стандартный chat_input */
+div[data-testid="stChatInput"] {
+    display: none !important;
 }
 </style>
 """, unsafe_allow_html=True)
@@ -796,15 +794,15 @@ def call_gigachat_with_tools(messages, max_tool_rounds=5):
 def render_message(role: str, content: str, is_welcome=False, sender_name=None):
     if is_welcome:
         html = f"""
-        <div class="msg-container msg-welcome">
-            <div class="msg-content" style="text-align: center; font-size: 28px; color: #202124; font-weight: 300;">
+        <div class="msg-box msg-box-welcome">
+            <div class="msg-content">
                 {content}
             </div>
         </div>
         """
     elif role == "user":
         html = f"""
-        <div class="msg-container msg-user">
+        <div class="msg-box msg-box-user">
             <div class="msg-icon msg-icon-user">{sender_name[0].upper() if sender_name else '👤'}</div>
             <div style="flex: 1;">
                 <div class="msg-sender">Вы</div>
@@ -814,18 +812,11 @@ def render_message(role: str, content: str, is_welcome=False, sender_name=None):
         """
     else:
         html = f"""
-        <div class="msg-container msg-assistant">
+        <div class="msg-box msg-box-assistant">
             <div class="msg-icon msg-icon-assistant">✨</div>
             <div style="flex: 1;">
                 <div class="msg-sender">ИИ Ассистент</div>
                 <div class="msg-content">{content}</div>
-                <div class="msg-actions">
-                    <button class="action-btn" title="Копировать">📋</button>
-                    <button class="action-btn" title="Поделиться">🔗</button>
-                    <button class="action-btn" title="Хороший ответ">👍</button>
-                    <button class="action-btn" title="Плохой ответ">👎</button>
-                    <button class="action-btn" title="Ещё">⋮</button>
-                </div>
             </div>
         </div>
         """
@@ -846,17 +837,15 @@ if "pending_audio" not in st.session_state:
     st.session_state.pending_audio = None
 if "show_attachments" not in st.session_state:
     st.session_state.show_attachments = False
-if "processing" not in st.session_state:
-    st.session_state.processing = False
 
 # ===== ЭКРАН ВВОДА ИМЕНИ =====
 if not st.session_state.username:
-    st.markdown('<div class="name-form-container">', unsafe_allow_html=True)
-    st.markdown('<div class="name-form-box">', unsafe_allow_html=True)
+    st.markdown('<div style="display: flex; justify-content: center; align-items: center; min-height: 70vh; padding: 20px;">', unsafe_allow_html=True)
+    st.markdown('<div style="background: white; border-radius: 20px; padding: 40px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); max-width: 450px; width: 100%; text-align: center; border: 1px solid #e5e5e5;">', unsafe_allow_html=True)
     st.markdown("<h1 style='font-size: 32px; font-weight: 300; color: #202124;'>✨ ИИ Ассистент</h1>", unsafe_allow_html=True)
     st.markdown("<p style='color: #5f6368; font-size: 16px;'>Добро пожаловать! Как к вам обращаться?</p>", unsafe_allow_html=True)
     
-    with st.form(key="name_form", clear_on_submit=False):
+    with st.form(key="name_form", clear_on_submit=True):
         name_input = st.text_input(
             "Ваше имя",
             placeholder="Например: Александр",
@@ -886,15 +875,13 @@ if not st.session_state.current_chat_id:
         st.session_state.current_chat_id = chat_id
         st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
 
-# ===== ТЁМНЫЙ САЙДБАР КАК У GEMINI =====
+# ===== САЙДБАР =====
 with st.sidebar:
-    # Логотип вверху
     st.markdown('<div style="padding: 16px; display: flex; align-items: center; gap: 8px;">', unsafe_allow_html=True)
     st.markdown('<span style="font-size: 24px;">✨</span>', unsafe_allow_html=True)
-    st.markdown('<span style="font-size: 18px; font-weight: 500; color: white;">ИИ Ассистент</span>', unsafe_allow_html=True)
+    st.markdown('<span style="font-size: 18px; font-weight: 500; color: #202124;">ИИ Ассистент</span>', unsafe_allow_html=True)
     st.markdown('</div>', unsafe_allow_html=True)
     
-    # Кнопка "Новый чат"
     if st.button("✨ Новый чат", use_container_width=True, type="primary"):
         chat_id = create_new_chat(st.session_state.username)
         st.session_state.current_chat_id = chat_id
@@ -905,17 +892,15 @@ with st.sidebar:
     
     st.markdown("<hr>", unsafe_allow_html=True)
     
-    # История чатов
     st.markdown('<div class="sidebar-section-title">История чатов</div>', unsafe_allow_html=True)
     user_chats = get_user_chats(st.session_state.username)
     
     if not user_chats:
-        st.markdown('<div style="color: #9aa0a6; font-size: 13px; padding: 8px 16px;">Нет сохранённых чатов</div>', unsafe_allow_html=True)
+        st.markdown('<div style="color: #5f6368; font-size: 13px; padding: 8px 16px;">Нет сохранённых чатов</div>', unsafe_allow_html=True)
     else:
         for chat in user_chats:
             is_active = chat["id"] == st.session_state.current_chat_id
             
-            # Чат без иконки удаления (как у Gemini)
             if st.button(
                 f"{'▸ ' if is_active else ''}{chat['title'][:30]}",
                 key=f"chat_{chat['id']}",
@@ -927,7 +912,6 @@ with st.sidebar:
                 st.session_state.pending_file = None
                 st.session_state.pending_audio = None
             
-            # Кнопка удаления отдельно (маленькая, справа)
             col1, col2 = st.columns([0.85, 0.15])
             with col2:
                 if st.button("×", key=f"del_{chat['id']}", help="Удалить чат"):
@@ -939,7 +923,6 @@ with st.sidebar:
     
     st.markdown("<hr>", unsafe_allow_html=True)
     
-    # Управление
     st.markdown('<div class="sidebar-section-title">Управление</div>', unsafe_allow_html=True)
     
     if st.button("🗑️ Очистить чат", use_container_width=True, type="secondary"):
@@ -948,7 +931,6 @@ with st.sidebar:
             st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
             st.success("✅ Чат очищен")
     
-    # Экспорт
     st.markdown('<div class="sidebar-section-title">Экспорт</div>', unsafe_allow_html=True)
     
     txt_content = export_chat_as_txt(st.session_state.username, st.session_state.current_chat_id)
@@ -975,10 +957,9 @@ with st.sidebar:
     
     st.markdown("<hr>", unsafe_allow_html=True)
     
-    # Аватар пользователя и смена имени
     st.markdown('<div style="padding: 16px; display: flex; align-items: center; gap: 12px;">', unsafe_allow_html=True)
     st.markdown(f'<div class="user-avatar">{st.session_state.username[0].upper()}</div>', unsafe_allow_html=True)
-    st.markdown(f'<div style="color: white; font-size: 14px; flex: 1;">{st.session_state.username}</div>', unsafe_allow_html=True)
+    st.markdown(f'<div style="color: #202124; font-size: 14px; flex: 1;">{st.session_state.username}</div>', unsafe_allow_html=True)
     st.markdown('</div>', unsafe_allow_html=True)
     
     if st.button("🚪 Сменить имя", use_container_width=True, type="secondary"):
@@ -989,25 +970,27 @@ with st.sidebar:
         st.session_state.pending_audio = None
         st.rerun()
 
-# ===== ВЕРХНЯЯ ПАНЕЛЬ НАВИГАЦИИ =====
+# ===== ВЕРХНЯЯ ПАНЕЛЬ =====
 st.markdown("""
 <div class="top-nav">
     <div class="nav-logo">✨ ИИ Ассистент</div>
     <div class="nav-item active">Режим ИИ</div>
-    <div class="nav-item">Все</div>
-    <div class="nav-item">Картинки</div>
 </div>
 """, unsafe_allow_html=True)
 
-# ===== ОСНОВНАЯ ОБЛАСТЬ =====
+# ===== ОСНОВНАЯ ОБЛАСТЬ С СООБЩЕНИЯМИ =====
+st.markdown('<div class="messages-wrapper">', unsafe_allow_html=True)
+
 if len([m for m in st.session_state.messages if m["role"] != "system"]) == 0:
-    render_message("assistant", f"Привет! Чем я могу тебе помочь сегодня?", is_welcome=True)
+    render_message("assistant", f"Привет, {st.session_state.username}! Чем я могу тебе помочь сегодня?", is_welcome=True)
 
 for message in st.session_state.messages:
     if message["role"] not in ["system", "function"]:
         content = message.get("content", "")
         if content:
             render_message(message["role"], content, sender_name=st.session_state.username)
+
+st.markdown('</div>', unsafe_allow_html=True)
 
 # ===== ПАНЕЛЬ ПРИКРЕПЛЕНИЯ =====
 if st.session_state.show_attachments:
@@ -1049,38 +1032,34 @@ if st.session_state.show_attachments:
     
     st.markdown('</div>', unsafe_allow_html=True)
 
-# ===== ПОЛЕ ВВОДА ПО ЦЕНТРУ =====
+# ===== ПОЛЕ ВВОДА ЧЕРЕЗ FORM (АВТОМАТИЧЕСКАЯ ОЧИСТКА) =====
 st.markdown('<div class="chat-input-wrapper">', unsafe_allow_html=True)
-st.markdown('<div class="chat-input-box">', unsafe_allow_html=True)
 
-col_input_left, col_input_center, col_input_right = st.columns([0.06, 0.88, 0.06])
+with st.form(key="chat_form", clear_on_submit=True):
+    col_input_left, col_input_center = st.columns([0.08, 0.92])
+    
+    with col_input_left:
+        attach_clicked = st.form_submit_button("📎", help="Прикрепить файл или аудио")
+    
+    with col_input_center:
+        user_input = st.text_input(
+            "Задайте вопрос",
+            placeholder="Задайте вопрос",
+            key="user_input_main",
+            label_visibility="collapsed"
+        )
+    
+    submit_clicked = st.form_submit_button("↑", help="Отправить")
 
-with col_input_left:
-    if st.button("➕", key="btn_attach", help="Прикрепить файл или аудио"):
-        st.session_state.show_attachments = not st.session_state.show_attachments
-        st.rerun()
-
-with col_input_center:
-    user_input = st.text_input(
-        "Задайте вопрос",
-        placeholder="Задайте вопрос",
-        key="user_input_main",
-        label_visibility="collapsed"
-    )
-
-with col_input_right:
-    submit = st.button("⬆️", key="btn_send", help="Отправить")
-
-st.markdown('</div>', unsafe_allow_html=True)
 st.markdown('</div>', unsafe_allow_html=True)
 
 # ===== ОБРАБОТКА ОТПРАВКИ =====
-if (user_input or submit) and not st.session_state.processing:
-    if not user_input and not st.session_state.pending_file and not st.session_state.pending_audio:
-        pass
-    else:
-        st.session_state.processing = True
-        
+if submit_clicked or attach_clicked:
+    if attach_clicked:
+        st.session_state.show_attachments = not st.session_state.show_attachments
+        st.rerun()
+    
+    if submit_clicked:
         final_text = user_input.strip() if user_input else ""
         file_content = None
         audio_transcript = None
@@ -1097,7 +1076,6 @@ if (user_input or submit) and not st.session_state.processing:
         
         if not final_text and not file_content:
             st.warning("Введите текст, загрузите файл или запишите голос")
-            st.session_state.processing = False
         else:
             display_msg = final_text or ""
             if file_content:
@@ -1134,5 +1112,4 @@ if (user_input or submit) and not st.session_state.processing:
             st.session_state.pending_file = None
             st.session_state.pending_audio = None
             st.session_state.show_attachments = False
-            st.session_state.processing = False
             st.rerun()
