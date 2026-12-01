@@ -33,17 +33,17 @@ if prompt := st.chat_input("Напиши мне что-нибудь..."):
     st.session_state.messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
         st.markdown(prompt)
-
+    
     with st.chat_message("assistant"):
         with st.spinner("Думаю..."):
             try:
                 # Формируем сообщения для API (включаем системный промпт)
-    api_messages = []
-    for msg in st.session_state.messages:
-        api_messages.append({
-            "role": msg["role"],
-            "content": msg["content"]
-        })
+                api_messages = []
+                for msg in st.session_state.messages:
+                    api_messages.append({
+                        "role": msg["role"],
+                        "content": msg["content"]
+                    })
                 
                 # Запрос к Pollinations.ai (бесплатно, без ключей)
                 response = requests.post(
@@ -59,7 +59,6 @@ if prompt := st.chat_input("Напиши мне что-нибудь..."):
                     answer = response.json()["choices"][0]["message"]["content"]
                 else:
                     answer = f"Ошибка сервера: {response.status_code}"
-                    
             except Exception as e:
                 answer = f"Ошибка: {e}"
         
