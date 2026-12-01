@@ -19,28 +19,18 @@ CHATS_FILE = Path(__file__).parent / "user_chats.json"
 st.set_page_config(
     page_title="ИИ Ассистент",
     page_icon="🤖",
-    layout="wide",
-    initial_sidebar_state="collapsed"
+    layout="wide"
 )
 
-# ===== КАСТОМНЫЙ CSS В СТИЛЕ QWEN =====
+# ===== КАСТОМНЫЙ CSS =====
 st.markdown("""
 <style>
-/* Общий фон */
-.stApp {
-    background-color: #ffffff;
-}
-
-/* Скрываем стандартный заголовок */
-header[data-testid="stHeader"] {
-    display: none;
-}
-
-/* ===== СООБЩЕНИЯ ===== */
+/* Скрываем стандартные аватары */
 div[data-testid="stChatAvatar"] {
     display: none !important;
 }
 
+/* Контейнер сообщения */
 .msg-container {
     display: flex;
     align-items: flex-start;
@@ -51,17 +41,20 @@ div[data-testid="stChatAvatar"] {
     max-width: 85%;
 }
 
+/* Пользователь — справа, голубой */
 .msg-user {
     background-color: #f0f4ff !important;
     margin-left: auto !important;
     flex-direction: row-reverse;
 }
 
+/* Ассистент — слева, серый */
 .msg-assistant {
     background-color: #f7f7f8 !important;
     margin-right: auto !important;
 }
 
+/* Приветствие — по центру */
 .msg-welcome {
     background-color: transparent !important;
     border: none !important;
@@ -70,6 +63,7 @@ div[data-testid="stChatAvatar"] {
     padding: 30px 20px !important;
 }
 
+/* Круглые иконки */
 .msg-icon {
     width: 34px;
     height: 34px;
@@ -91,6 +85,7 @@ div[data-testid="stChatAvatar"] {
     color: white;
 }
 
+/* Содержимое */
 .msg-content {
     flex: 1;
     font-size: 15px;
@@ -98,103 +93,10 @@ div[data-testid="stChatAvatar"] {
     color: #1a1a1a;
 }
 
-/* ===== КАСТОМНОЕ ПОЛЕ ВВОДА (как в Qwen) ===== */
-.chat-input-wrapper {
-    max-width: 800px;
-    margin: 20px auto 10px auto;
-    border: 1px solid #e0e0e0;
-    border-radius: 24px;
-    background-color: #ffffff;
-    box-shadow: 0 2px 12px rgba(0,0,0,0.06);
-    padding: 8px 12px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-.chat-input-wrapper:focus-within {
-    border-color: #667eea;
-    box-shadow: 0 2px 16px rgba(102, 126, 234, 0.15);
-}
-
-/* Кнопки в поле ввода */
-.input-btn {
-    width: 36px;
-    height: 36px;
-    border-radius: 50%;
-    border: none;
-    background: transparent;
-    cursor: pointer;
-    font-size: 18px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    transition: background 0.2s;
-    flex-shrink: 0;
-}
-
-.input-btn:hover {
-    background-color: #f0f0f0;
-}
-
-.input-btn.active {
-    background-color: #e8f0fe;
-    color: #1a73e8;
-}
-
-/* Текстовое поле */
-.chat-text-input {
-    flex: 1;
-    border: none !important;
-    background: transparent !important;
-    font-size: 15px !important;
-    padding: 8px 4px !important;
-    box-shadow: none !important;
-}
-
-.chat-text-input:focus {
-    box-shadow: none !important;
-    border: none !important;
-}
-
-/* Кнопка отправки */
-.send-btn {
-    width: 36px;
-    height: 36px;
-    border-radius: 50%;
-    border: none;
-    background: linear-gradient(135deg, #667eea, #764ba2);
-    color: white;
-    cursor: pointer;
-    font-size: 16px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    transition: opacity 0.2s;
-    flex-shrink: 0;
-}
-
-.send-btn:hover {
-    opacity: 0.85;
-}
-
-/* Панели загрузки */
-.upload-panel {
-    max-width: 800px;
-    margin: 0 auto;
-    padding: 16px;
-    background-color: #f9f9f9;
-    border-radius: 12px;
-    border: 1px solid #e5e5e5;
-    margin-top: 8px;
-    margin-bottom: 8px;
-}
-
-/* Сайдбар (только для имени и чатов) */
+/* Сайдбар */
 section[data-testid="stSidebar"] {
     background-color: #f9f9f9 !important;
     border-right: 1px solid #e5e5e5 !important;
-    padding: 16px 12px !important;
 }
 
 .sidebar-section-title {
@@ -206,36 +108,9 @@ section[data-testid="stSidebar"] {
     font-weight: 600;
 }
 
-/* Скрываем стандартный chat_input (если где-то остался) */
-div[data-testid="stChatInput"] {
-    display: none !important;
-}
-
 /* Скрываем footer */
 footer {
     display: none !important;
-}
-
-/* Кнопки form_submit стилизуем */
-.stForm button[type="submit"] {
-    background: linear-gradient(135deg, #667eea, #764ba2) !important;
-    color: white !important;
-    border-radius: 50% !important;
-    width: 36px !important;
-    height: 36px !important;
-    min-width: 36px !important;
-    padding: 0 !important;
-    font-size: 16px !important;
-    border: none !important;
-}
-
-/* Убираем label у text_input */
-.stTextInput > div > div > label {
-    display: none !important;
-}
-
-.stTextInput > div {
-    padding: 0 !important;
 }
 </style>
 """, unsafe_allow_html=True)
@@ -256,7 +131,6 @@ SYSTEM_PROMPT = """
 5. АДАПТИВНОСТЬ: подстраивай стиль под запрос пользователя.
 6. ОБРАЩЕНИЕ: обращайся к пользователю по имени, если оно известно.
 7. ИНСТРУМЕНТЫ: если задача требует точных вычислений или получения времени — используй доступные функции.
-8. МУЛЬТИМОДАЛЬНОСТЬ: если пользователь прислал фото или файл — внимательно изучи содержимое и ответь по существу.
 """
 
 # ===== ОПИСАНИЕ ФУНКЦИЙ =====
@@ -453,107 +327,8 @@ def call_gigachat_with_tools(messages, max_tool_rounds=3):
         return "❌ Ошибка GigaChat: " + str(e)
 
 
-# ===== АНАЛИЗ ИЗОБРАЖЕНИЙ =====
-def analyze_image(image_bytes: bytes, question: str) -> str:
-    try:
-        token = get_gigachat_token()
-        img_base64 = base64.b64encode(image_bytes).decode("utf-8")
-        url = "https://gigachat.devices.sberbank.ru/api/v1/chat/completions"
-        headers = {
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-            "Authorization": "Bearer " + token,
-            "RqUID": RQ_UID
-        }
-        payload = {
-            "model": "GigaChat-Max",
-            "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": question},
-                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{img_base64}"}}
-                    ]
-                }
-            ],
-            "temperature": 0.7
-        }
-        response = requests.post(url, json=payload, headers=headers, verify=False, timeout=90)
-        if response.status_code == 200:
-            return response.json()["choices"][0]["message"]["content"]
-        return f"⚠️ Vision API недоступен (код {response.status_code})."
-    except Exception as e:
-        return f"Ошибка анализа изображения: {e}"
-
-
-# ===== ИЗВЛЕЧЕНИЕ ТЕКСТА ИЗ ФАЙЛОВ =====
-def extract_text_from_file(uploaded_file) -> str:
-    try:
-        name = uploaded_file.name.lower()
-        content_bytes = uploaded_file.getvalue()
-        if name.endswith(".pdf"):
-            try:
-                from pypdf import PdfReader
-                reader = PdfReader(io.BytesIO(content_bytes))
-                text = "\n".join(page.extract_text() or "" for page in reader.pages)
-                return f"[PDF, {len(reader.pages)} стр.]:\n{text[:5000]}"
-            except ImportError:
-                return "PDF: установите pypdf"
-        elif name.endswith(".docx"):
-            try:
-                from docx import Document
-                doc = Document(io.BytesIO(content_bytes))
-                text = "\n".join(p.text for p in doc.paragraphs)
-                return f"[DOCX]:\n{text[:5000]}"
-            except ImportError:
-                return "DOCX: установите python-docx"
-        elif name.endswith((".txt", ".md", ".py", ".js", ".html", ".css")):
-            text = content_bytes.decode("utf-8", errors="ignore")
-            return f"[Файл {uploaded_file.name}]:\n{text[:5000]}"
-        elif name.endswith(".csv"):
-            text = content_bytes.decode("utf-8", errors="ignore")
-            return f"[CSV]:\n{text[:3000]}"
-        elif name.endswith(".json"):
-            text = content_bytes.decode("utf-8", errors="ignore")
-            return f"[JSON]:\n{text[:3000]}"
-        elif name.endswith((".xlsx", ".xls")):
-            try:
-                import pandas as pd
-                df = pd.read_excel(io.BytesIO(content_bytes))
-                return f"[Excel, {len(df)} строк]:\n{df.head(20).to_string()}"
-            except ImportError:
-                return "XLSX: установите pandas и openpyxl"
-        else:
-            return f"[Неподдерживаемый формат: {uploaded_file.name}]"
-    except Exception as e:
-        return f"Ошибка чтения файла: {e}"
-
-
-# ===== РАСПОЗНАВАНИЕ РЕЧИ =====
-def transcribe_audio_google(audio_bytes: bytes) -> str:
-    try:
-        import speech_recognition as sr
-        recognizer = sr.Recognizer()
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
-            tmp.write(audio_bytes)
-            tmp_path = tmp.name
-        try:
-            with sr.AudioFile(tmp_path) as source:
-                audio_data = recognizer.record(source)
-            return recognizer.recognize_google(audio_data, language="ru-RU")
-        finally:
-            os.unlink(tmp_path)
-    except ImportError:
-        return "❌ Установите: pip install SpeechRecognition pydub"
-    except sr.UnknownValueError:
-        return "⚠️ Не удалось распознать речь"
-    except Exception as e:
-        return f"Ошибка распознавания: {e}"
-
-
 # ===== ОТОБРАЖЕНИЕ СООБЩЕНИЯ =====
-def render_message(role: str, content: str, is_welcome=False, image=None):
+def render_message(role: str, content: str, is_welcome=False):
     if is_welcome:
         html = f"""
         <div class="msg-container msg-welcome">
@@ -562,21 +337,21 @@ def render_message(role: str, content: str, is_welcome=False, image=None):
             </div>
         </div>
         """
-        st.markdown(html, unsafe_allow_html=True)
-    else:
-        if role == "user":
-            icon, css_class, icon_css = "👤", "msg-user", "msg-icon-user"
-        else:
-            icon, css_class, icon_css = "🤖", "msg-assistant", "msg-icon-assistant"
+    elif role == "user":
         html = f"""
-        <div class="msg-container {css_class}">
-            <div class="msg-icon {icon_css}">{icon}</div>
+        <div class="msg-container msg-user">
+            <div class="msg-icon msg-icon-user">👤</div>
             <div class="msg-content">{content}</div>
         </div>
         """
-        st.markdown(html, unsafe_allow_html=True)
-        if image:
-            st.image(image, use_container_width=True)
+    else:
+        html = f"""
+        <div class="msg-container msg-assistant">
+            <div class="msg-icon msg-icon-assistant">🤖</div>
+            <div class="msg-content">{content}</div>
+        </div>
+        """
+    st.markdown(html, unsafe_allow_html=True)
 
 
 # ===== ИНИЦИАЛИЗАЦИЯ СЕССИИ =====
@@ -586,18 +361,8 @@ if "current_chat_id" not in st.session_state:
     st.session_state.current_chat_id = None
 if "messages" not in st.session_state:
     st.session_state.messages = []
-if "show_upload_panel" not in st.session_state:
-    st.session_state.show_upload_panel = False
-if "show_voice_panel" not in st.session_state:
-    st.session_state.show_voice_panel = False
-if "pending_file" not in st.session_state:
-    st.session_state.pending_file = None
-if "pending_image" not in st.session_state:
-    st.session_state.pending_image = None
-if "pending_audio" not in st.session_state:
-    st.session_state.pending_audio = None
 
-# ===== САЙДБАР (только имя + список чатов) =====
+# ===== САЙДБАР =====
 with st.sidebar:
     st.markdown('<div class="sidebar-section-title">👤 Профиль</div>', unsafe_allow_html=True)
     username = st.text_input(
@@ -607,18 +372,18 @@ with st.sidebar:
         key="username_input",
         label_visibility="collapsed"
     )
-    if username != st.session_state.username:
+    
+    # Обновляем имя только если оно изменилось
+    if username.strip() and username.strip() != st.session_state.username:
         st.session_state.username = username.strip()
         st.session_state.current_chat_id = None
         st.session_state.messages = []
-        st.rerun()
 
     if st.session_state.username:
         if st.button("➕ Новый чат", use_container_width=True):
             chat_id = create_new_chat(st.session_state.username)
             st.session_state.current_chat_id = chat_id
             st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
-            st.rerun()
 
         st.markdown('<div class="sidebar-section-title">💬 Мои чаты</div>', unsafe_allow_html=True)
         user_chats = get_user_chats(st.session_state.username)
@@ -634,21 +399,19 @@ with st.sidebar:
                     if st.button(f"{chat['title']}", key=f"chat_{chat['id']}", use_container_width=True, type=btn_type):
                         st.session_state.current_chat_id = chat["id"]
                         st.session_state.messages = chat["messages"]
-                        st.rerun()
                 with col2:
                     if st.button("🗑️", key=f"del_{chat['id']}"):
                         delete_user_chat(st.session_state.username, chat["id"])
                         if st.session_state.current_chat_id == chat["id"]:
                             st.session_state.current_chat_id = None
                             st.session_state.messages = []
-                        st.rerun()
 
 # ===== ОСНОВНАЯ ОБЛАСТЬ =====
 if not st.session_state.username:
     render_message("assistant", "Введите имя в панели слева, чтобы начать работу.")
     st.stop()
 
-# Если нет текущего чата — создаём
+# Если нет текущего чата — создаём или берём последний
 if not st.session_state.current_chat_id:
     user_chats = get_user_chats(st.session_state.username)
     if user_chats:
@@ -669,144 +432,30 @@ for message in st.session_state.messages:
         if content:
             render_message(message["role"], content)
 
-# ===== КАСТОМНОЕ ПОЛЕ ВВОДА (как в Qwen) =====
-st.markdown("<div class='chat-input-wrapper'>", unsafe_allow_html=True)
+# ===== ПОЛЕ ВВОДА (стандартное, надёжное) =====
+user_input = st.chat_input(f"Спросить ИИ-ассистента...")
 
-col_plus, col_input, col_mic, col_send = st.columns([0.05, 0.82, 0.05, 0.08])
-
-with col_plus:
-    if st.button("➕", key="btn_plus", help="Загрузить файл или фото"):
-        st.session_state.show_upload_panel = not st.session_state.show_upload_panel
-        st.session_state.show_voice_panel = False
-        st.rerun()
-
-with col_input:
-    user_text = st.text_input(
-        "Ваш вопрос",
-        placeholder=f"Спросить ИИ-ассистента...",
-        key="user_input",
-        label_visibility="collapsed"
+if user_input:
+    # Добавляем сообщение пользователя
+    st.session_state.messages.append({"role": "user", "content": user_input})
+    render_message("user", user_input)
+    
+    # Генерируем ответ
+    with st.spinner("🤖 Думаю..."):
+        answer = call_gigachat_with_tools(st.session_state.messages)
+    
+    render_message("assistant", answer)
+    st.session_state.messages.append({"role": "assistant", "content": answer})
+    
+    # Сохраняем чат
+    new_title = None
+    user_msgs = [m for m in st.session_state.messages if m["role"] == "user"]
+    if len(user_msgs) == 1:
+        new_title = user_input[:40] + ("..." if len(user_input) > 40 else "")
+    
+    update_chat(
+        st.session_state.username,
+        st.session_state.current_chat_id,
+        st.session_state.messages,
+        new_title=new_title
     )
-
-with col_mic:
-    if st.button("🎤", key="btn_mic", help="Голосовой ввод"):
-        st.session_state.show_voice_panel = not st.session_state.show_voice_panel
-        st.session_state.show_upload_panel = False
-        st.rerun()
-
-with col_send:
-    submit = st.button("⬆️", key="btn_send", help="Отправить")
-
-st.markdown("</div>", unsafe_allow_html=True)
-
-# ===== ПАНЕЛЬ ЗАГРУЗКИ ФАЙЛОВ =====
-if st.session_state.show_upload_panel:
-    st.markdown("<div class='upload-panel'>", unsafe_allow_html=True)
-    col_f1, col_f2 = st.columns(2)
-    with col_f1:
-        uploaded_file = st.file_uploader(
-            "📄 Документ",
-            type=["pdf", "docx", "txt", "md", "csv", "json", "xlsx", "xls", "py", "js"],
-            key="file_uploader"
-        )
-        if uploaded_file:
-            st.session_state.pending_file = uploaded_file
-            st.success(f"✅ {uploaded_file.name}")
-    with col_f2:
-        uploaded_image = st.file_uploader(
-            "📷 Фото",
-            type=["jpg", "jpeg", "png"],
-            key="image_uploader"
-        )
-        if uploaded_image:
-            st.session_state.pending_image = uploaded_image
-            st.image(uploaded_image, caption="Предпросмотр", use_container_width=True)
-    if st.button("❌ Закрыть панель"):
-        st.session_state.show_upload_panel = False
-        st.rerun()
-    st.markdown("</div>", unsafe_allow_html=True)
-
-# ===== ПАНЕЛЬ ГОЛОСОВОГО ВВОДА =====
-if st.session_state.show_voice_panel:
-    st.markdown("<div class='upload-panel'>", unsafe_allow_html=True)
-    st.markdown("🎤 **Голосовой ввод** — нажмите и говорите")
-    audio = st.audio_input("Запись", key="audio_input")
-    if audio:
-        st.session_state.pending_audio = audio
-        st.success("✅ Аудиозапись готова. Нажмите ⬆️ для отправки.")
-    if st.button("❌ Закрыть панель", key="close_voice"):
-        st.session_state.show_voice_panel = False
-        st.session_state.pending_audio = None
-        st.rerun()
-    st.markdown("</div>", unsafe_allow_html=True)
-
-# ===== ОБРАБОТКА ОТПРАВКИ =====
-if submit:
-    # Собираем итоговый текст
-    final_text = user_text.strip()
-
-    # Если есть аудио — распознаём
-    if st.session_state.pending_audio and not final_text:
-        audio_bytes = st.session_state.pending_audio.getvalue()
-        if len(audio_bytes) > 1000:
-            transcribed = transcribe_audio_google(audio_bytes)
-            if transcribed and not transcribed.startswith("❌") and not transcribed.startswith("⚠️"):
-                final_text = transcribed
-                st.info(f"🎤 Распознано: **{transcribed}**")
-
-    # Если есть файл — извлекаем текст
-    file_content = None
-    if st.session_state.pending_file:
-        file_content = extract_text_from_file(st.session_state.pending_file)
-
-    # Если есть фото — показываем
-    image_bytes = None
-    if st.session_state.pending_image:
-        image_bytes = st.session_state.pending_image.getvalue()
-
-    # Если ничего нет — выходим
-    if not final_text and not file_content and not image_bytes:
-        st.warning("Введите текст, загрузите файл/фото или запишите голос")
-    else:
-        # Формируем отображаемое сообщение
-        display_msg = final_text or "Анализировать прикреплённые материалы"
-        if image_bytes:
-            display_msg += "\n\n📷 [Приложено фото]"
-        if file_content:
-            display_msg += f"\n\n📄 [Приложен файл: {st.session_state.pending_file.name}]"
-
-        # Добавляем в историю
-        st.session_state.messages.append({"role": "user", "content": display_msg})
-        render_message("user", display_msg, image=st.session_state.pending_image)
-
-        # Генерируем ответ
-        with st.spinner("🤖 Думаю..."):
-            if image_bytes:
-                question = final_text or "Опиши, что на этом изображении"
-                answer = analyze_image(image_bytes, question)
-            elif file_content:
-                enriched = f"Содержимое файла:\n{file_content}\n\nЗапрос: {final_text or 'Проанализируй содержимое'}"
-                temp_messages = list(st.session_state.messages)
-                temp_messages[-1]["content"] = enriched
-                answer = call_gigachat_with_tools(temp_messages)
-            else:
-                answer = call_gigachat_with_tools(st.session_state.messages)
-
-        render_message("assistant", answer)
-        st.session_state.messages.append({"role": "assistant", "content": answer})
-
-        # Сохраняем чат
-        update_chat(
-            st.session_state.username,
-            st.session_state.current_chat_id,
-            st.session_state.messages,
-            new_title=(final_text[:40] + "...") if final_text and len(st.session_state.messages) <= 3 else None
-        )
-
-        # Очищаем временные данные
-        st.session_state.pending_file = None
-        st.session_state.pending_image = None
-        st.session_state.pending_audio = None
-        st.session_state.show_upload_panel = False
-        st.session_state.show_voice_panel = False
-        st.rerun()
