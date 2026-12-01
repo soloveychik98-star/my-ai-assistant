@@ -2,6 +2,7 @@ import streamlit as st
 import requests
 import json
 import math
+import io
 from datetime import datetime
 from pathlib import Path
 import warnings
@@ -89,7 +90,7 @@ div[data-testid="stChatAvatar"] {
     color: #1a1a1a;
 }
 
-/* ===== ФОРМА ВВОДА ИМЕНИ (по центру) ===== */
+/* ===== ФОРМА ВВОДА ИМЕНИ ===== */
 .name-form-container {
     display: flex;
     justify-content: center;
@@ -134,6 +135,23 @@ section[data-testid="stSidebar"] {
     font-weight: 600;
 }
 
+/* Индикатор загруженного файла */
+.file-indicator {
+    background-color: #e8f5e9;
+    border: 1px solid #81c784;
+    border-radius: 8px;
+    padding: 10px 14px;
+    margin: 8px 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+}
+
+.file-indicator-icon {
+    font-size: 18px;
+}
+
 /* Скрываем footer */
 footer {
     display: none !important;
@@ -157,6 +175,7 @@ SYSTEM_PROMPT = """
 5. АДАПТИВНОСТЬ: подстраивай стиль под запрос пользователя.
 6. ОБРАЩЕНИЕ: обращайся к пользователю по имени, если оно известно.
 7. ИНСТРУМЕНТЫ: если задача требует точных вычислений или получения времени — используй доступные функции.
+8. РАБОТА С ФАЙЛАМИ: если пользователь прикрепил файл, внимательно изучи его содержимое и ответь по существу. Цитируй фрагменты файла, когда это уместно.
 """
 
 # ===== ОПИСАНИЕ ФУНКЦИЙ =====
@@ -207,6 +226,87 @@ FUNCTION_MAP = {
     "calculate": calculate,
     "get_current_time": get_current_time
 }
+
+# ===== ИЗВЛЕЧЕНИЕ ТЕКСТА ИЗ ФАЙЛОВ =====
+def extract_text_from_file(uploaded_file) -> str:
+    """
+    Извлекает текст из различных форматов файлов.
+    Возвращает строку с содержимым или сообщение об ошибке.
+    """
+    try:
+        name = uploaded_file.name.lower()
+        content_bytes = uploaded_file.getvalue()
+        file_size_mb = len(content_bytes) / (1024 * 1024)
+        
+        # Проверка размера
+        if file_size_mb > 10:
+            return f"⚠️ Файл слишком большой ({file_size_mb:.1f} МБ). Максимум 10 МБ."
+        
+        # Текстовые форматы (не требуют библиотек)
+        if name.endswith((".txt", ".md", ".py", ".js", ".html", ".css", ".json", ".csv", ".xml", ".yaml", ".yml", ".log")):
+            try:
+                text = content_bytes.decode("utf-8", errors="ignore")
+                # Ограничиваем размер
+                if len(text) > 15000:
+                    text = text[:15000] + f"\n\n... [файл обрезан, показано первые 15000 символов из {len(text)}] ..."
+                return f"[Файл: {uploaded_file.name} ({file_size_mb:.2f} МБ)]\n\n{text}"
+            except Exception as e:
+                return f"Ошибка чтения текстового файла: {e}"
+        
+        # PDF
+        elif name.endswith(".pdf"):
+            try:
+                from pypdf import PdfReader
+                reader = PdfReader(io.BytesIO(content_bytes))
+                num_pages = len(reader.pages)
+                text_parts = []
+                # Читаем первые 20 страниц или весь документ, если меньше
+                pages_to_read = min(num_pages, 20)
+                for i in range(pages_to_read):
+                    page_text = reader.pages[i].extract_text() or ""
+                    text_parts.append(page_text)
+                text = "\n\n".join(text_parts)
+                if len(text) > 15000:
+                    text = text[:15000] + f"\n\n... [PDF обрезан, показано первые {pages_to_read} стр. из {num_pages}] ..."
+                return f"[PDF: {uploaded_file.name}, {num_pages} стр., {file_size_mb:.2f} МБ]\n\n{text}"
+            except ImportError:
+                return "⚠️ Для чтения PDF установите библиотеку: `pip install pypdf`"
+            except Exception as e:
+                return f"Ошибка чтения PDF: {e}"
+        
+        # DOCX
+        elif name.endswith(".docx"):
+            try:
+                from docx import Document
+                doc = Document(io.BytesIO(content_bytes))
+                text = "\n".join(p.text for p in doc.paragraphs if p.text.strip())
+                if len(text) > 15000:
+                    text = text[:15000] + "\n\n... [документ обрезан] ..."
+                return f"[DOCX: {uploaded_file.name}, {file_size_mb:.2f} МБ]\n\n{text}"
+            except ImportError:
+                return "⚠️ Для чтения DOCX установите: `pip install python-docx`"
+            except Exception as e:
+                return f"Ошибка чтения DOCX: {e}"
+        
+        # Excel
+        elif name.endswith((".xlsx", ".xls")):
+            try:
+                import pandas as pd
+                df = pd.read_excel(io.BytesIO(content_bytes))
+                rows, cols = df.shape
+                text = df.head(50).to_string()
+                return f"[Excel: {uploaded_file.name}, {rows} строк × {cols} колонок, {file_size_mb:.2f} МБ]\n\nКолонки: {list(df.columns)}\n\nПервые 50 строк:\n{text}"
+            except ImportError:
+                return "⚠️ Для чтения Excel установите: `pip install pandas openpyxl`"
+            except Exception as e:
+                return f"Ошибка чтения Excel: {e}"
+        
+        else:
+            return f"⚠️ Неподдерживаемый формат: .{name.split('.')[-1]}. Поддерживаются: TXT, MD, PDF, DOCX, CSV, JSON, XLSX, PY, JS, HTML, CSS, XML, YAML, LOG"
+    
+    except Exception as e:
+        return f"Ошибка обработки файла: {e}"
+
 
 # ===== ХРАНЕНИЕ ЧАТОВ =====
 def load_user_chats():
@@ -266,7 +366,6 @@ def delete_user_chat(username: str, chat_id: str):
 
 
 def clear_chat_messages(username: str, chat_id: str):
-    """Очищает сообщения чата, но оставляет его."""
     all_chats = load_user_chats()
     if username in all_chats:
         for chat in all_chats[username]:
@@ -278,14 +377,12 @@ def clear_chat_messages(username: str, chat_id: str):
 
 
 def export_chat_as_txt(username: str, chat_id: str) -> str:
-    """Экспортирует чат в текстовый формат."""
     all_chats = load_user_chats()
     if username not in all_chats:
         return ""
     chat = next((c for c in all_chats[username] if c["id"] == chat_id), None)
     if not chat:
         return ""
-    
     lines = [f"Чат: {chat['title']}", f"Дата создания: {chat['created_at']}", "=" * 50, ""]
     for msg in chat["messages"]:
         if msg["role"] == "user":
@@ -293,12 +390,10 @@ def export_chat_as_txt(username: str, chat_id: str) -> str:
         elif msg["role"] == "assistant":
             lines.append(f"🤖 Ассистент: {msg.get('content', '')}")
         lines.append("")
-    
     return "\n".join(lines)
 
 
 def export_chat_as_json(username: str, chat_id: str) -> str:
-    """Экспортирует чат в JSON."""
     all_chats = load_user_chats()
     if username not in all_chats:
         return "{}"
@@ -430,15 +525,16 @@ if "current_chat_id" not in st.session_state:
     st.session_state.current_chat_id = None
 if "messages" not in st.session_state:
     st.session_state.messages = []
+if "pending_file" not in st.session_state:
+    st.session_state.pending_file = None
 
-# ===== ЭКРАН ВВОДА ИМЕНИ (если имя не введено) =====
+# ===== ЭКРАН ВВОДА ИМЕНИ =====
 if not st.session_state.username:
     st.markdown('<div class="name-form-container">', unsafe_allow_html=True)
     st.markdown('<div class="name-form-box">', unsafe_allow_html=True)
     st.markdown("<h1>🤖 ИИ Ассистент</h1>", unsafe_allow_html=True)
     st.markdown("<p>Добро пожаловать! Как к вам обращаться?</p>", unsafe_allow_html=True)
     
-    # Форма ввода имени
     with st.form(key="name_form", clear_on_submit=False):
         name_input = st.text_input(
             "Ваше имя",
@@ -449,7 +545,6 @@ if not st.session_state.username:
         
         if submitted and name_input.strip():
             st.session_state.username = name_input.strip()
-            # Создаём первый чат
             chat_id = create_new_chat(st.session_state.username)
             st.session_state.current_chat_id = chat_id
             st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
@@ -459,9 +554,7 @@ if not st.session_state.username:
     st.markdown('</div>', unsafe_allow_html=True)
     st.stop()
 
-# ===== ЕСЛИ ИМЯ ВВЕДЕНО — ПОКАЗЫВАЕМ ЧАТ =====
-
-# Если нет текущего чата — создаём или берём последний
+# ===== ЕСЛИ ИМЯ ВВЕДЕНО =====
 if not st.session_state.current_chat_id:
     user_chats = get_user_chats(st.session_state.username)
     if user_chats:
@@ -472,28 +565,64 @@ if not st.session_state.current_chat_id:
         st.session_state.current_chat_id = chat_id
         st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
 
-# ===== САЙДБАР (только управление чатами) =====
+# ===== САЙДБАР =====
 with st.sidebar:
-    # Информация о пользователе
     st.markdown(f'<div class="sidebar-section-title">👤 {st.session_state.username}</div>', unsafe_allow_html=True)
     
-    # Кнопки управления текущим чатом (Шаг Д)
+    # ===== ЗАГРУЗКА ФАЙЛА (ШАГ А) =====
+    st.markdown('<div class="sidebar-section-title">📎 Прикрепить файл</div>', unsafe_allow_html=True)
+    
+    uploaded_file = st.file_uploader(
+        "Выберите файл",
+        type=["txt", "md", "py", "js", "html", "css", "json", "csv", "xml", "yaml", "yml", "log",
+              "pdf", "docx", "xlsx", "xls"],
+        help="Максимум 10 МБ. Поддерживаются текстовые файлы, PDF, Word, Excel.",
+        key="file_uploader_main"
+    )
+    
+    if uploaded_file:
+        file_size_mb = len(uploaded_file.getvalue()) / (1024 * 1024)
+        if file_size_mb > 10:
+            st.error(f"❌ Файл слишком большой ({file_size_mb:.1f} МБ). Максимум 10 МБ.")
+            uploaded_file = None
+        else:
+            st.session_state.pending_file = uploaded_file
+            # Показываем индикатор загруженного файла
+            st.markdown(f"""
+            <div class="file-indicator">
+                <span class="file-indicator-icon">📄</span>
+                <div>
+                    <b>{uploaded_file.name}</b><br>
+                    <span style="color: #666; font-size: 11px;">{file_size_mb:.2f} МБ</span>
+                </div>
+            </div>
+            """, unsafe_allow_html=True)
+            
+            # Кнопка открепить
+            if st.button("✖️ Открепить файл", use_container_width=True):
+                st.session_state.pending_file = None
+                st.rerun()
+    else:
+        st.session_state.pending_file = None
+    
+    # ===== УПРАВЛЕНИЕ ЧАТОМ =====
     st.markdown('<div class="sidebar-section-title">⚙️ Управление чатом</div>', unsafe_allow_html=True)
     
     if st.button("➕ Новый чат", use_container_width=True):
         chat_id = create_new_chat(st.session_state.username)
         st.session_state.current_chat_id = chat_id
         st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+        st.session_state.pending_file = None
         st.rerun()
     
-    if st.button("🗑️ Очистить сообщения", use_container_width=True, help="Удалить все сообщения в текущем чате"):
+    if st.button("🗑️ Очистить сообщения", use_container_width=True):
         if st.session_state.current_chat_id:
             clear_chat_messages(st.session_state.username, st.session_state.current_chat_id)
             st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
             st.success("✅ Чат очищен")
             st.rerun()
     
-    # Экспорт чата
+    # ===== ЭКСПОРТ =====
     st.markdown('<div class="sidebar-section-title">📥 Экспорт</div>', unsafe_allow_html=True)
     
     txt_content = export_chat_as_txt(st.session_state.username, st.session_state.current_chat_id)
@@ -516,15 +645,16 @@ with st.sidebar:
             use_container_width=True
         )
     
-    # Смена пользователя
+    # ===== СМЕНА ПОЛЬЗОВАТЕЛЯ =====
     st.markdown('<div class="sidebar-section-title">🔄 Пользователь</div>', unsafe_allow_html=True)
     if st.button("🚪 Сменить пользователя", use_container_width=True):
         st.session_state.username = ""
         st.session_state.current_chat_id = None
         st.session_state.messages = []
+        st.session_state.pending_file = None
         st.rerun()
     
-    # Список чатов
+    # ===== СПИСОК ЧАТОВ =====
     st.markdown('<div class="sidebar-section-title">💬 Мои чаты</div>', unsafe_allow_html=True)
     user_chats = get_user_chats(st.session_state.username)
     
@@ -539,9 +669,10 @@ with st.sidebar:
                 if st.button(f"{chat['title']}", key=f"chat_{chat['id']}", use_container_width=True, type=btn_type):
                     st.session_state.current_chat_id = chat["id"]
                     st.session_state.messages = chat["messages"]
+                    st.session_state.pending_file = None
                     st.rerun()
             with col2:
-                if st.button("🗑️", key=f"del_{chat['id']}", help="Удалить чат"):
+                if st.button("🗑️", key=f"del_{chat['id']}"):
                     delete_user_chat(st.session_state.username, chat["id"])
                     if st.session_state.current_chat_id == chat["id"]:
                         st.session_state.current_chat_id = None
@@ -549,8 +680,6 @@ with st.sidebar:
                     st.rerun()
 
 # ===== ОСНОВНАЯ ОБЛАСТЬ =====
-
-# Отображаем историю
 if len([m for m in st.session_state.messages if m["role"] != "system"]) == 0:
     render_message("assistant", f"Здравствуйте, {st.session_state.username}! Что вас интересует?", is_welcome=True)
 
@@ -563,25 +692,52 @@ for message in st.session_state.messages:
 # ===== ПОЛЕ ВВОДА =====
 user_input = st.chat_input(f"Спросить ИИ-ассистента...")
 
-if user_input:
-    st.session_state.messages.append({"role": "user", "content": user_input})
-    render_message("user", user_input)
+if user_input or st.session_state.pending_file:
+    # Формируем итоговый текст
+    final_text = user_input.strip() if user_input else ""
+    file_content = None
     
-    with st.spinner("🤖 Думаю..."):
-        answer = call_gigachat_with_tools(st.session_state.messages)
+    # Если есть файл — извлекаем текст
+    if st.session_state.pending_file:
+        file_content = extract_text_from_file(st.session_state.pending_file)
     
-    render_message("assistant", answer)
-    st.session_state.messages.append({"role": "assistant", "content": answer})
-    
-    # Сохраняем чат
-    new_title = None
-    user_msgs = [m for m in st.session_state.messages if m["role"] == "user"]
-    if len(user_msgs) == 1:
-        new_title = user_input[:40] + ("..." if len(user_input) > 40 else "")
-    
-    update_chat(
-        st.session_state.username,
-        st.session_state.current_chat_id,
-        st.session_state.messages,
-        new_title=new_title
-    )
+    # Если ничего нет — выходим
+    if not final_text and not file_content:
+        st.warning("Введите текст или прикрепите файл")
+    else:
+        # Формируем отображаемое сообщение
+        display_msg = final_text
+        if file_content:
+            if display_msg:
+                display_msg += f"\n\n📎 **Прикреплённый файл:** {st.session_state.pending_file.name}\n\n---\n{file_content}"
+            else:
+                display_msg = f"📎 **Анализ файла:** {st.session_state.pending_file.name}\n\n---\n{file_content}\n\n---\nПроанализируй содержимое этого файла."
+        
+        # Добавляем в историю
+        st.session_state.messages.append({"role": "user", "content": display_msg})
+        render_message("user", display_msg)
+        
+        # Генерируем ответ
+        with st.spinner("🤖 Думаю..."):
+            answer = call_gigachat_with_tools(st.session_state.messages)
+        
+        render_message("assistant", answer)
+        st.session_state.messages.append({"role": "assistant", "content": answer})
+        
+        # Сохраняем чат
+        new_title = None
+        user_msgs = [m for m in st.session_state.messages if m["role"] == "user"]
+        if len(user_msgs) == 1:
+            title_text = final_text if final_text else f"Файл: {st.session_state.pending_file.name}"
+            new_title = title_text[:40] + ("..." if len(title_text) > 40 else "")
+        
+        update_chat(
+            st.session_state.username,
+            st.session_state.current_chat_id,
+            st.session_state.messages,
+            new_title=new_title
+        )
+        
+        # Очищаем файл после отправки
+        st.session_state.pending_file = None
+        st.rerun()
