@@ -6,7 +6,7 @@ st.set_page_config(page_title="Мой ИИ Ассистент", page_icon="🤖"
 st.title("🤖 Мой ИИ Ассистент")
 
 # Получаем токен из секретов Streamlit
-hf_token = os.environ.get("HF_TOKEN")
+hf_token = st.secrets.get("HF_TOKEN")
 
 if not hf_token:
     st.error("⚠️ Токен HF_TOKEN не найден! Проверь настройки секретов в Streamlit.")
