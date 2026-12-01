@@ -783,7 +783,7 @@ def call_api(token, messages, functions=None, temperature=0.7):
         return resp.json()
     if resp.status_code in (401, 403):
         st.session_state.pop("gc_token", None)
-    raise Exception(f"REST API error: {resp.status_code}")
+    raise Exception(f"REST API error: {resp.status_code} — {resp.text[:300]}")
 
 def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
     tools_used = []
@@ -804,7 +804,10 @@ def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
             if fc:
                 name = fc.get("name", "")
                 raw = fc.get("arguments", "{}")
-                args = json.loads(raw) if isinstance(raw, str) else (raw or {})
+                try:
+                    args = json.loads(raw) if isinstance(raw, str) else (raw or {})
+                except Exception:
+                    args = {}
                 if name in FUNCTION_MAP:
                     try:
                         result = FUNCTION_MAP[name](**args)
@@ -813,8 +816,26 @@ def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
                 else:
                     result = f"Функция '{name}' не найдена"
                 tools_used.append(name)
-                api_messages.append({"role": "assistant", "content": None, "function_call": fc})
-                api_messages.append({"role": "function", "name": name, "content": result})
+
+                # ✅ ID вызова функции — новые версии GigaChat требуют его
+                state_id = message.get("functions_state_id") or fc.get("id")
+
+                assistant_msg = {
+                    "role": "assistant",
+                    "content": message.get("content") or "",  # ✅ строка вместо None
+                    "function_call": {"name": name, "arguments": args},
+                }
+                function_msg = {
+                    "role": "function",
+                    "name": name,
+                    "content": str(result),
+                }
+                if state_id:
+                    assistant_msg["functions_state_id"] = state_id
+                    function_msg["function_call_id"] = state_id
+
+                api_messages.append(assistant_msg)
+                api_messages.append(function_msg)
                 continue
             last_text = message.get("content", "")
             break
