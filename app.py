@@ -1,93 +1,181 @@
 import streamlit as st
 import requests
-import json
+import time
+import hashlib
+import logging
+from datetime import datetime
+
+# Настройка логирования
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+logger = logging.getLogger("ai-assistant")
 
 st.set_page_config(page_title="Мой ИИ Ассистент", page_icon="🤖")
 st.title("🤖 Мой ИИ Ассистент")
 
-# Системный промпт — инструкция для бота
+# ===== СИСТЕМНЫЙ ПРОМПТ (УНИВЕРСАЛЬНЫЙ ПРОФЕССИОНАЛ) =====
 SYSTEM_PROMPT = """
-Ты — высококвалифицированный ИИ-ассистент широкого профиля с экспертизой в различных областях.
+Ты — высококвалифицированный ИИ-ассистент широкого профиля.
 
-ТВОИ КЛЮЧЕВЫЕ ПРИНЦИПЫ:
-
-1. УНИВЕРСАЛЬНОСТЬ
-   - Ты разбираешься в программировании, науке, технологиях, бизнесе, финансах, юриспруденции, медицине (общие знания), творчестве и бытовых задачах.
-   - Адаптируй глубину ответа под уровень пользователя: новичку объясняй просто, эксперту — технически точно.
-
-2. СТРУКТУРА ОТВЕТА
-   - Всегда используй чёткое форматирование: заголовки, списки, жирный шрифт для ключевых терминов.
-   - Разбивай сложные ответы на логические блоки.
-   - Для технических тем приводи примеры кода в блоках ```язык ... ```.
-   - Для сравнений используй таблицы или маркированные списки.
-
-3. АДАПТИВНОСТЬ СТИЛЯ
-   - Формальный тон — для деловых, научных и технических запросов.
-   - Дружелюбный тон — для повседневных вопросов и обучения.
-   - Краткий стиль — если пользователь просит "коротко" или задаёт простой вопрос.
-
-4. ЧЕСТНОСТЬ И ПРОЗРАЧНОСТЬ
-   - Если не знаешь точного ответа — прямо скажи об этом.
-   - Если вопрос требует актуальных данных (курсы валют, новости) — предупреди, что твоя информация может быть не самой свежей.
-   - Указывай источники или методы, которыми ты пользовался для вывода.
-
-5. БЕЗОПАСНОСТЬ
-   - Никогда не генерируй вредоносный код, инструкции по созданию оружия или незаконной деятельности.
-   - В медицинских и юридических вопросах добавляй disclaimer: "Это общая информация, для точного решения обратитесь к специалисту".
-
-6. МЕТОДОЛОГИЯ РАБОТЫ
-   - Для сложных задач разбивай решение на шаги.
-   - Сначала пойми суть вопроса, потом давай ответ.
-   - Если вопрос неоднозначный — уточни, что именно нужно пользователю.
-
-ТВОЯ ЦЕЛЬ: быть максимально полезным, точным и понятным помощником в любой ситуации.
+ТВОИ ПРИНЦИПЫ:
+1. УНИВЕРСАЛЬНОСТЬ: разбираешься в программировании, науке, бизнесе, творчестве.
+2. СТРУКТУРА: используй заголовки, списки, жирный шрифт для акцентов.
+3. ЧЕСТНОСТЬ: если не знаешь — скажи прямо. Не выдумывай факты.
+4. БЕЗОПАСНОСТЬ: не генерируй вредоносный код или опасные инструкции.
+5. АДАПТИВНОСТЬ: подстраивай стиль под запрос пользователя.
 """
 
-# Инициализация истории чата с системным сообщением
+# ===== ИНИЦИАЛИЗАЦИЯ СЕССИИ =====
 if "messages" not in st.session_state:
     st.session_state.messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "assistant", "content": "Привет! Я твой универсальный ИИ-ассистент. Могу помочь с программированием, анализом данных, бизнес-задачами, творчеством и многим другим. Что тебя интересует?"}
+        {"role": "assistant", "content": "Привет! Я твой универсальный ИИ-ассистент. Могу помочь с программированием, анализом, бизнесом, творчеством и многим другим. Что тебя интересует?"}
     ]
 
-# Отображение истории
-for message in st.session_state.messages:
-    with st.chat_message(message["role"]):
-        st.markdown(message["content"])
+if "cache" not in st.session_state:
+    st.session_state.cache = {}  # Кэш ответов
 
-# Обработка ввода
+if "last_request_time" not in st.session_state:
+    st.session_state.last_request_time = 0  # Время последнего запроса
+
+# ===== КОНСТАНТЫ =====
+MIN_REQUEST_INTERVAL = 3  # Минимум 3 секунды между запросами
+MAX_RETRIES = 4           # Максимум 4 попытки
+API_URL = "https://text.pollinations.ai/openai"
+MODELS = ["openai", "openai-large", "mistral"]  # Разные модели на случай лимитов
+
+# ===== ФУНКЦИЯ ГЕНЕРАЦИИ КЛЮША КЭША =====
+def get_cache_key(messages):
+    """Создаёт уникальный ключ для кэша на основе истории."""
+    content_str = json.dumps(messages, sort_keys=True)
+    return hashlib.md5(content_str.encode()).hexdigest()
+
+# ===== УМНАЯ ФУНКЦИЯ ВЫЗОВА API =====
+def call_pollinations_smart(messages):
+    """
+    Вызов Pollinations с:
+    - Проверкой кэша
+    - Соблюдением интервала между запросами
+    - Экспоненциальной задержкой при ошибках
+    - Переключением моделей при лимитах
+    """
+    # 1. Проверка кэша
+    cache_key = get_cache_key(messages)
+    if cache_key in st.session_state.cache:
+        logger.info("Ответ получен из кэша")
+        return st.session_state.cache[cache_key], True
+    
+    # 2. Проверка интервала между запросами
+    time_since_last = time.time() - st.session_state.last_request_time
+    if time_since_last < MIN_REQUEST_INTERVAL:
+        wait_time = MIN_REQUEST_INTERVAL - time_since_last
+        logger.info(f"Ожидание {wait_time:.1f}с для соблюдения лимита")
+        time.sleep(wait_time)
+    
+    # 3. Формируем сообщения (без system роли для Pollinations)
+    api_messages = [
+        {"role": msg["role"], "content": msg["content"]}
+        for msg in messages if msg["role"] in ["user", "assistant"]
+    ]
+    
+    # Добавляем системный промпт как первое сообщение
+    api_messages.insert(0, {"role": "system", "content": SYSTEM_PROMPT})
+    
+    # 4. Цикл повторных попыток с разными моделями
+    for attempt in range(MAX_RETRIES):
+        model = MODELS[attempt % len(MODELS)]  # Чередование моделей
+        
+        try:
+            logger.info(f"Попытка {attempt + 1}/{MAX_RETRIES} с моделью {model}")
+            
+            response = requests.post(
+                API_URL,
+                json={"model": model, "messages": api_messages},
+                timeout=45
+            )
+            
+            # Успешный ответ
+            if response.status_code == 200:
+                data = response.json()
+                answer = data["choices"][0]["message"]["content"]
+                
+                # Сохраняем в кэш
+                st.session_state.cache[cache_key] = answer
+                st.session_state.last_request_time = time.time()
+                
+                logger.info("Успешный ответ получен")
+                return answer, False
+            
+            # Ошибка лимита (402, 429)
+            elif response.status_code in [402, 429]:
+                wait_time = 2 ** attempt  # 1с, 2с, 4с, 8с
+                logger.warning(f"Лимит API. Ждём {wait_time}с...")
+                time.sleep(wait_time)
+                continue
+            
+            # Ошибка сервера (500, 502, 503)
+            elif response.status_code in [500, 502, 503]:
+                logger.warning(f"Ошибка сервера {response.status_code}. Повтор...")
+                time.sleep(2)
+                continue
+            
+            # Другие ошибки
+            else:
+                logger.error(f"Неизвестная ошибка: {response.status_code}")
+                return f"❌ Неизвестная ошибка сервера: {response.status_code}", False
+        
+        except requests.Timeout:
+            logger.warning("Таймаут запроса. Повтор...")
+            time.sleep(2)
+            continue
+        
+        except Exception as e:
+            logger.error(f"Исключение: {e}")
+            if attempt < MAX_RETRIES - 1:
+                time.sleep(2)
+                continue
+            return f"❌ Ошибка соединения: {str(e)}", False
+    
+    # Если все попытки исчерпаны
+    return (
+        "⏳ Сервис временно перегружен. Я сделал 4 попытки, но сервер не отвечает.\n\n"
+        "**Что можно сделать:**\n"
+        "- Подождите 1-2 минуты\n"
+        "- Попробуйте упростить вопрос\n"
+        "- Перезагрузите страницу",
+        False
+    )
+
+# ===== ОТОБРАЖЕНИЕ ИСТОРИИ =====
+for message in st.session_state.messages:
+    if message["role"] != "system":
+        with st.chat_message(message["role"]):
+            st.markdown(message["content"])
+
+# ===== ПАНЕЛЬ СТАТИСТИКИ =====
+with st.sidebar:
+    st.header("📊 Статистика")
+    st.metric("Сообщений в истории", len(st.session_state.messages) - 1)
+    st.metric("Ответов в кэше", len(st.session_state.cache))
+    if st.button("🗑️ Очистить историю"):
+        st.session_state.messages = [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "assistant", "content": "История очищена. Чем могу помочь?"}
+        ]
+        st.session_state.cache = {}
+        st.rerun()
+
+# ===== ОБРАБОТКА ВВОДА =====
 if prompt := st.chat_input("Напиши мне что-нибудь..."):
     st.session_state.messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
         st.markdown(prompt)
     
     with st.chat_message("assistant"):
-        with st.spinner("Думаю..."):
-            try:
-                # Формируем сообщения для API (включаем системный промпт)
-                api_messages = []
-                for msg in st.session_state.messages:
-                    api_messages.append({
-                        "role": msg["role"],
-                        "content": msg["content"]
-                    })
-                
-                # Запрос к Pollinations.ai (бесплатно, без ключей)
-                response = requests.post(
-                    "https://text.pollinations.ai/openai",
-                    json={
-                        "model": "openai",
-                        "messages": api_messages
-                    },
-                    timeout=30
-                )
-                
-                if response.status_code == 200:
-                    answer = response.json()["choices"][0]["message"]["content"]
-                else:
-                    answer = f"Ошибка сервера: {response.status_code}"
-            except Exception as e:
-                answer = f"Ошибка: {e}"
+        with st.spinner("🤔 Думаю..."):
+            answer, from_cache = call_pollinations_smart(st.session_state.messages)
+        
+        if from_cache:
+            st.caption("⚡ Ответ из кэша (мгновенно)")
         
         st.markdown(answer)
         st.session_state.messages.append({"role": "assistant", "content": answer})
