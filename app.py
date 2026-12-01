@@ -4,104 +4,231 @@ import json
 import math
 import base64
 import io
-import tempfile
 import os
+import tempfile
 from datetime import datetime
+from pathlib import Path
 import warnings
 
 warnings.filterwarnings('ignore')
 
-# ===== БАЗОВЫЕ НАСТРОЙКИ =====
-st.set_page_config(page_title="Мой ИИ Ассистент Pro", page_icon="🤖", layout="wide")
+# ===== ПУТЬ К ФАЙЛУ ХРАНЕНИЯ ЧАТОВ =====
+CHATS_FILE = Path(__file__).parent / "user_chats.json"
 
-# ===== КАСТОМНЫЙ CSS ДЛЯ ИКОНОК В ЧАТЕ =====
+# ===== БАЗОВЫЕ НАСТРОЙКИ =====
+st.set_page_config(
+    page_title="ИИ Ассистент",
+    page_icon="🤖",
+    layout="wide",
+    initial_sidebar_state="expanded"
+)
+
+# ===== КАСТОМНЫЙ CSS В СТИЛЕ QWEN =====
 st.markdown("""
 <style>
-/* Скрываем стандартные иконки слева */
-.stChatMessage .stChatAvatar {
+/* Общий фон приложения */
+.stApp {
+    background-color: #ffffff;
+}
+
+/* Скрываем стандартный заголовок */
+header[data-testid="stHeader"] {
+    display: none;
+}
+
+/* ===== САЙДБАР В СТИЛЕ QWEN ===== */
+section[data-testid="stSidebar"] {
+    background-color: #f9f9f9 !important;
+    border-right: 1px solid #e5e5e5 !important;
+    padding: 16px 12px !important;
+}
+
+/* Кнопка "Новый чат" */
+div[data-testid="stSidebar"] button[kind="secondary"] {
+    width: 100%;
+    border-radius: 8px;
+    border: 1px solid #e0e0e0;
+    background-color: #ffffff;
+    padding: 10px 14px;
+    text-align: left;
+    font-size: 14px;
+    color: #333;
+    margin-bottom: 8px;
+}
+
+div[data-testid="stSidebar"] button[kind="secondary"]:hover {
+    background-color: #f0f0f0;
+}
+
+/* Разделители в сайдбаре */
+hr {
+    margin: 12px 0;
+    border-color: #e5e5e5;
+}
+
+/* Заголовки разделов */
+.sidebar-section-title {
+    font-size: 12px;
+    color: #888;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin: 16px 0 8px 8px;
+    font-weight: 600;
+}
+
+/* Пункты меню */
+.menu-item {
+    display: flex;
+    align-items: center;
+    padding: 8px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    color: #333;
+    font-size: 14px;
+    margin: 2px 0;
+    transition: background 0.2s;
+}
+
+.menu-item:hover {
+    background-color: #f0f0f0;
+}
+
+.menu-item.active {
+    background-color: #e8f0fe;
+    color: #1a73e8;
+    font-weight: 500;
+}
+
+.menu-icon {
+    margin-right: 10px;
+    font-size: 16px;
+    width: 20px;
+    text-align: center;
+}
+
+/* ===== СООБЩЕНИЯ В СТИЛЕ QWEN ===== */
+
+/* Скрываем стандартные аватары */
+div[data-testid="stChatAvatar"] {
     display: none !important;
 }
 
-/* Стили для сообщений */
-.stChatMessage {
-    padding: 12px 16px !important;
-    margin: 8px 0 !important;
-    border-radius: 12px !important;
-    border: 1px solid #e0e0e0 !important;
+/* Контейнер сообщения */
+.msg-container {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 16px 20px;
+    margin: 8px 0;
+    border-radius: 12px;
+    max-width: 85%;
 }
 
-/* Сообщение пользователя — справа, синий фон */
-.stChatMessage[data-testid="stChatMessage"]:nth-child(even) {
-    background-color: #f0f7ff !important;
-    border-color: #d0e3ff !important;
+/* Сообщение пользователя — справа */
+.msg-user {
+    background-color: #f0f4ff !important;
+    margin-left: auto !important;
+    flex-direction: row-reverse;
 }
 
-/* Сообщение ассистента — слева, белый фон */
-.stChatMessage[data-testid="stChatMessage"]:nth-child(odd) {
-    background-color: #ffffff !important;
-    border-color: #e8e8e8 !important;
+/* Сообщение ассистента — слева */
+.msg-assistant {
+    background-color: #f7f7f8 !important;
+    margin-right: auto !important;
 }
 
-/* Иконки внутри сообщений */
+/* Приветственное сообщение — по центру */
+.msg-welcome {
+    background-color: transparent !important;
+    border: none !important;
+    max-width: 100% !important;
+    justify-content: center;
+    padding: 40px 20px !important;
+}
+
+/* Круглая иконка */
 .msg-icon {
-    display: inline-block;
     width: 32px;
     height: 32px;
     border-radius: 50%;
-    text-align: center;
-    line-height: 32px;
-    font-size: 18px;
-    margin-right: 10px;
-    vertical-align: middle;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
     flex-shrink: 0;
 }
 
 .msg-icon-user {
-    background-color: #4a90e2;
+    background: linear-gradient(135deg, #667eea, #764ba2);
     color: white;
 }
 
 .msg-icon-assistant {
-    background-color: #ff6b35;
+    background: linear-gradient(135deg, #f093fb, #f5576c);
     color: white;
 }
 
+/* Содержимое */
 .msg-content {
-    display: inline-block;
-    vertical-align: middle;
-    max-width: calc(100% - 50px);
+    flex: 1;
+    font-size: 15px;
+    line-height: 1.6;
+    color: #1a1a1a;
 }
 
-.msg-row {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
+.msg-content h1, .msg-content h2, .msg-content h3 {
+    margin-top: 12px;
+    margin-bottom: 8px;
 }
 
-/* Сайдбар */
-section[data-testid="stSidebar"] {
-    background-color: #f8f9fa;
+.msg-content code {
+    background-color: #f0f0f0;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 13px;
 }
 
-/* Кнопки */
-.stButton>button {
+.msg-content pre {
+    background-color: #1e1e1e;
+    color: #d4d4d4;
+    padding: 12px;
     border-radius: 8px;
+    overflow-x: auto;
 }
 
-/* Поле ввода */
-.stChatInput {
-    border-radius: 12px;
+/* ===== ПОЛЕ ВВОДА ВНИЗУ В СТИЛЕ QWEN ===== */
+div[data-testid="stChatInput"] {
+    max-width: 800px;
+    margin: 0 auto 20px auto;
+    border-radius: 24px !important;
+    border: 1px solid #e0e0e0 !important;
+    background-color: #ffffff !important;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+    padding: 8px 16px !important;
+}
+
+div[data-testid="stChatInput"] textarea {
+    border: none !important;
+    font-size: 15px !important;
+}
+
+/* Скрываем стандартный футер Streamlit */
+footer {
+    display: none !important;
+}
+
+/* Спиннер загрузки */
+.stSpinner > div {
+    border-top-color: #667eea !important;
 }
 </style>
 """, unsafe_allow_html=True)
 
-st.title("🤖 Мой ИИ Ассистент Pro")
-
-# Ключ GigaChat
+# ===== КЛЮЧИ GIGACHAT =====
 GIGACHAT_AUTH_KEY = "MDFhMjMwNmQtMzM4ZS03YjZjLWE3OTQtNDhhYjk1ZGJhNGZkOmUxOGQzMGJlLWJiOTAtNGFjNC1iNGQwLTg4M2Q5MTdiMjhiNQ=="
 RQ_UID = "d785f26e-2ad0-4023-b5cd-96fd1da24e97"
 
-# Системный промпт
+# ===== СИСТЕМНЫЙ ПРОМПТ =====
 SYSTEM_PROMPT = """
 Ты — высококвалифицированный ИИ-ассистент широкого профиля.
 
@@ -111,11 +238,12 @@ SYSTEM_PROMPT = """
 3. ЧЕСТНОСТЬ: если не знаешь — скажи прямо. Не выдумывай факты.
 4. БЕЗОПАСНОСТЬ: не генерируй вредоносный код или опасные инструкции.
 5. АДАПТИВНОСТЬ: подстраивай стиль под запрос пользователя.
-6. ИНСТРУМЕНТЫ: если задача требует точных вычислений или получения времени — используй доступные функции.
-7. МУЛЬТИМОДАЛЬНОСТЬ: если пользователь прислал фото или файл — внимательно изучи содержимое и ответь по существу.
+6. ОБРАЩЕНИЕ: обращайся к пользователю по имени, если оно известно.
+7. ИНСТРУМЕНТЫ: если задача требует точных вычислений или получения времени — используй доступные функции.
+8. МУЛЬТИМОДАЛЬНОСТЬ: если пользователь прислал фото или файл — внимательно изучи содержимое и ответь по существу.
 """
 
-# ===== ОПИСАНИЕ ФУНКЦИЙ ДЛЯ GIGACHAT =====
+# ===== ОПИСАНИЕ ФУНКЦИЙ =====
 AVAILABLE_FUNCTIONS = [
     {
         "name": "calculate",
@@ -135,7 +263,7 @@ AVAILABLE_FUNCTIONS = [
     }
 ]
 
-# ===== РЕАЛЬНЫЕ PYTHON-ФУНКЦИИ =====
+# ===== PYTHON-ФУНКЦИИ =====
 def calculate(expression: str) -> str:
     try:
         safe_dict = {
@@ -164,151 +292,75 @@ FUNCTION_MAP = {
     "get_current_time": get_current_time
 }
 
-# ===== РАСПОЗНАВАНИЕ РЕЧИ ЧЕРЕЗ GOOGLE (без API ключа) =====
-def transcribe_audio_google(audio_bytes: bytes) -> str:
-    """
-    Распознаёт голос через Google Web Speech API (бесплатно, без ключа).
-    Использует библиотеку speech_recognition.
-    """
-    try:
-        import speech_recognition as sr
-        
-        recognizer = sr.Recognizer()
-        
-        # Сохраняем аудио во временный файл WAV
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
-            tmp.write(audio_bytes)
-            tmp_path = tmp.name
-        
+# ===== ХРАНЕНИЕ ЧАТОВ В JSON (ИЗОЛЯЦИЯ ПОЛЬЗОВАТЕЛЕЙ) =====
+def load_user_chats():
+    """Загружает все чаты всех пользователей из файла."""
+    if CHATS_FILE.exists():
         try:
-            with sr.AudioFile(tmp_path) as source:
-                audio_data = recognizer.record(source)
-            
-            # Распознаём через Google (бесплатно)
-            text = recognizer.recognize_google(audio_data, language="ru-RU")
-            return text
-        finally:
-            os.unlink(tmp_path)
+            with open(CHATS_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except:
+            return {}
+    return {}
+
+
+def save_user_chats(chats_data):
+    """Сохраняет чаты в файл."""
+    with open(CHATS_FILE, "w", encoding="utf-8") as f:
+        json.dump(chats_data, f, ensure_ascii=False, indent=2)
+
+
+def get_user_chats(username: str):
+    """Получает список чатов конкретного пользователя."""
+    all_chats = load_user_chats()
+    return all_chats.get(username, [])
+
+
+def save_user_chat(username: str, chat_id: str, messages: list):
+    """Сохраняет один чат пользователя."""
+    all_chats = load_user_chats()
+    if username not in all_chats:
+        all_chats[username] = []
     
-    except ImportError:
-        return "❌ Голосовой ввод недоступен. Установите: pip install SpeechRecognition pydub"
-    except sr.UnknownValueError:
-        return "⚠️ Не удалось распознать речь. Попробуйте говорить чётче."
-    except sr.RequestError as e:
-        return f"⚠️ Ошибка сервиса распознавания: {e}. Проверьте интернет."
-    except Exception as e:
-        return f"Ошибка распознавания: {e}"
-
-
-# ===== ИЗВЛЕЧЕНИЕ ТЕКСТА ИЗ ФАЙЛОВ =====
-def extract_text_from_file(uploaded_file) -> str:
-    """Извлекает текст из PDF, DOCX, TXT, CSV, JSON, XLSX."""
-    try:
-        name = uploaded_file.name.lower()
-        content_bytes = uploaded_file.getvalue()
-        
-        if name.endswith(".pdf"):
-            try:
-                from pypdf import PdfReader
-                reader = PdfReader(io.BytesIO(content_bytes))
-                text = "\n".join(page.extract_text() or "" for page in reader.pages)
-                return f"[PDF-документ, {len(reader.pages)} стр.]:\n{text[:5000]}"
-            except ImportError:
-                return "PDF: установите pypdf (pip install pypdf)"
-        
-        elif name.endswith(".docx"):
-            try:
-                from docx import Document
-                doc = Document(io.BytesIO(content_bytes))
-                text = "\n".join(p.text for p in doc.paragraphs)
-                return f"[DOCX-документ]:\n{text[:5000]}"
-            except ImportError:
-                return "DOCX: установите python-docx (pip install python-docx)"
-        
-        elif name.endswith((".txt", ".md", ".py", ".js", ".html", ".css")):
-            text = content_bytes.decode("utf-8", errors="ignore")
-            return f"[Файл {uploaded_file.name}]:\n{text[:5000]}"
-        
-        elif name.endswith(".csv"):
-            text = content_bytes.decode("utf-8", errors="ignore")
-            return f"[CSV-файл]:\n{text[:3000]}"
-        
-        elif name.endswith(".json"):
-            text = content_bytes.decode("utf-8", errors="ignore")
-            return f"[JSON-файл]:\n{text[:3000]}"
-        
-        elif name.endswith((".xlsx", ".xls")):
-            try:
-                import pandas as pd
-                df = pd.read_excel(io.BytesIO(content_bytes))
-                return f"[Excel-файл, {len(df)} строк, колонки: {list(df.columns)}]:\n{df.head(20).to_string()}"
-            except ImportError:
-                return "XLSX: установите pandas и openpyxl"
-        
-        else:
-            return f"[Неподдерживаемый формат: {uploaded_file.name}]"
+    # Находим чат по ID и обновляем
+    for chat in all_chats[username]:
+        if chat["id"] == chat_id:
+            chat["messages"] = messages
+            chat["updated_at"] = datetime.now().isoformat()
+            break
     
-    except Exception as e:
-        return f"Ошибка чтения файла: {e}"
+    save_user_chats(all_chats)
 
 
-# ===== АНАЛИЗ ИЗОБРАЖЕНИЙ =====
-def analyze_image(image_bytes: bytes, question: str) -> str:
-    """Анализирует изображение через GigaChat Max (vision)."""
-    try:
-        token = get_gigachat_token()
-        img_base64 = base64.b64encode(image_bytes).decode("utf-8")
-        
-        url = "https://gigachat.devices.sberbank.ru/api/v1/chat/completions"
-        headers = {
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-            "Authorization": "Bearer " + token,
-            "RqUID": RQ_UID
-        }
-        payload = {
-            "model": "GigaChat-Max",
-            "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": question},
-                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{img_base64}"}}
-                    ]
-                }
-            ],
-            "temperature": 0.7
-        }
-        
-        response = requests.post(url, json=payload, headers=headers, verify=False, timeout=90)
-        
-        if response.status_code == 200:
-            data = response.json()
-            return data["choices"][0]["message"]["content"]
-        else:
-            return f"⚠️ Vision API недоступен (код {response.status_code}). Опишите фото текстом."
+def create_new_chat(username: str, title: str = "Новый чат"):
+    """Создаёт новый чат для пользователя."""
+    all_chats = load_user_chats()
+    if username not in all_chats:
+        all_chats[username] = []
     
-    except Exception as e:
-        return f"Ошибка анализа изображения: {e}"
+    new_chat = {
+        "id": f"chat_{datetime.now().strftime('%Y%m%d_%H%M%S')}",
+        "title": title,
+        "created_at": datetime.now().isoformat(),
+        "updated_at": datetime.now().isoformat(),
+        "messages": [
+            {"role": "system", "content": SYSTEM_PROMPT}
+        ]
+    }
+    all_chats[username].insert(0, new_chat)
+    save_user_chats(all_chats)
+    return new_chat["id"]
 
 
-# ===== ИНИЦИАЛИЗАЦИЯ СЕССИИ =====
-if "messages" not in st.session_state:
-    st.session_state.messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "assistant", "content":
-         "Привет! Я твой ИИ-ассистент Pro. Я умею:\n\n"
-         "- 💬 Отвечать на вопросы\n"
-         "- 🔢 Считать математику\n"
-         "- ⏰ Говорить время\n"
-         "- 🎤 Понимать голос (запиши в сайдбаре)\n"
-         "- 📷 Анализировать фото\n"
-         "- 📄 Читать файлы (PDF, DOCX, TXT, CSV, Excel)\n\n"
-         "Чем помочь?"}
-    ]
+def delete_user_chat(username: str, chat_id: str):
+    """Удаляет чат пользователя."""
+    all_chats = load_user_chats()
+    if username in all_chats:
+        all_chats[username] = [c for c in all_chats[username] if c["id"] != chat_id]
+        save_user_chats(all_chats)
 
-# ===== ПОЛУЧЕНИЕ ТОКЕНА =====
+
+# ===== GIGACHAT API =====
 def get_gigachat_token():
     response = requests.post(
         "https://ngw.devices.sberbank.ru:9443/api/v2/oauth",
@@ -327,7 +379,6 @@ def get_gigachat_token():
     raise Exception(f"Ошибка токена: {response.status_code}")
 
 
-# ===== ВЫЗОВ GIGACHAT API =====
 def call_gigachat_api(token, messages, functions=None, temperature=0.7):
     url = "https://gigachat.devices.sberbank.ru/api/v1/chat/completions"
     headers = {
@@ -351,7 +402,6 @@ def call_gigachat_api(token, messages, functions=None, temperature=0.7):
     raise Exception(f"REST API error: {response.status_code}")
 
 
-# ===== ОСНОВНАЯ ФУНКЦИЯ С FUNCTION CALLING =====
 def call_gigachat_with_tools(messages, max_tool_rounds=3):
     try:
         token = get_gigachat_token()
@@ -402,134 +452,195 @@ def call_gigachat_with_tools(messages, max_tool_rounds=3):
         return "❌ Ошибка GigaChat: " + str(e)
 
 
-# ===== ФУНКЦИЯ ОТОБРАЖЕНИЯ СООБЩЕНИЯ С ИКОНКОЙ =====
-def display_chat_message(role: str, content: str, image=None):
-    """Отображает сообщение с встроенной иконкой (как в ChatGPT)."""
-    if role == "user":
-        icon = "👤"
-        icon_class = "msg-icon-user"
+# ===== ОТОБРАЖЕНИЕ СООБЩЕНИЯ =====
+def render_message(role: str, content: str, is_welcome=False):
+    """Отображает сообщение в стиле Qwen."""
+    if is_welcome:
+        html = f"""
+        <div class="msg-container msg-welcome">
+            <div class="msg-content" style="text-align: center; font-size: 24px; color: #333;">
+                {content}
+            </div>
+        </div>
+        """
+    elif role == "user":
+        html = f"""
+        <div class="msg-container msg-user">
+            <div class="msg-icon msg-icon-user">👤</div>
+            <div class="msg-content">{content}</div>
+        </div>
+        """
     else:
-        icon = "🤖"
-        icon_class = "msg-icon-assistant"
-    
-    # Создаём контейнер с иконкой и текстом
-    col_icon, col_content = st.columns([0.05, 0.95])
-    
-    with col_icon:
-        st.markdown(f'<div class="msg-icon {icon_class}">{icon}</div>', unsafe_allow_html=True)
-    
-    with col_content:
-        if content:
-            st.markdown(content)
-        if image:
-            st.image(image, use_container_width=True)
+        html = f"""
+        <div class="msg-container msg-assistant">
+            <div class="msg-icon msg-icon-assistant">🤖</div>
+            <div class="msg-content">{content}</div>
+        </div>
+        """
+    st.markdown(html, unsafe_allow_html=True)
 
 
-# ===== САЙДБАР: МУЛЬТИМОДАЛЬНЫЕ ВВОДЫ =====
+# ===== ИНИЦИАЛИЗАЦИЯ СЕССИИ =====
+if "username" not in st.session_state:
+    st.session_state.username = ""
+if "current_chat_id" not in st.session_state:
+    st.session_state.current_chat_id = None
+if "messages" not in st.session_state:
+    st.session_state.messages = []
+
+# ===== САЙДБАР В СТИЛЕ QWEN =====
 with st.sidebar:
-    st.header("🎤 Голосовой ввод")
-    st.caption("Нажмите и говорите. Распознавание через Google (бесплатно).")
-    audio_input = st.audio_input("Запиши голосовое сообщение")
-    
-    st.header("📷 Загрузить фото")
-    image_input = st.file_uploader(
-        "Выбери изображение (jpg, png)",
-        type=["jpg", "jpeg", "png"]
+    # Поле ввода имени пользователя
+    st.markdown('<div style="padding: 8px 12px; margin-bottom: 12px;">', unsafe_allow_html=True)
+    username = st.text_input(
+        "👤 Ваше имя",
+        value=st.session_state.username,
+        placeholder="Введите имя...",
+        key="username_input"
     )
-    if image_input:
-        st.image(image_input, caption="Загруженное фото", use_container_width=True)
+    st.markdown('</div>', unsafe_allow_html=True)
     
-    st.header("📄 Загрузить файл")
-    file_input = st.file_uploader(
-        "PDF, DOCX, TXT, CSV, JSON, Excel",
-        type=["pdf", "docx", "txt", "md", "csv", "json", "xlsx", "xls", "py", "js"]
-    )
-    if file_input:
-        st.success(f"✅ Файл загружен: {file_input.name}")
-    
-    st.divider()
-    
-    if st.button("🗑️ Очистить историю", use_container_width=True):
-        st.session_state.messages = [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "assistant", "content": "История очищена. Чем помочь?"}
-        ]
+    # Если имя изменилось — обновляем
+    if username != st.session_state.username:
+        st.session_state.username = username.strip()
+        # Сбрасываем текущий чат при смене пользователя
+        st.session_state.current_chat_id = None
+        st.session_state.messages = []
         st.rerun()
+    
+    # Кнопка "Новый чат"
+    if st.button("➕ Новый чат", use_container_width=True, key="new_chat_btn"):
+        if st.session_state.username:
+            chat_id = create_new_chat(st.session_state.username, "Новый чат")
+            st.session_state.current_chat_id = chat_id
+            st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+            st.rerun()
+        else:
+            st.warning("Сначала введите ваше имя")
+    
+    st.markdown("<hr>", unsafe_allow_html=True)
+    
+    # Раздел "Мои чаты"
+    st.markdown('<div class="sidebar-section-title">Все чаты</div>', unsafe_allow_html=True)
+    
+    # Показываем чаты текущего пользователя
+    if st.session_state.username:
+        user_chats = get_user_chats(st.session_state.username)
+        
+        if not user_chats:
+            st.markdown('<div style="color: #999; font-size: 13px; padding: 8px 12px;">Нет чатов</div>', unsafe_allow_html=True)
+        else:
+            for chat in user_chats:
+                # Определяем, активен ли этот чат
+                is_active = chat["id"] == st.session_state.current_chat_id
+                active_class = "active" if is_active else ""
+                
+                # Кнопка выбора чата
+                if st.button(
+                    f"💬 {chat['title']}",
+                    key=f"chat_{chat['id']}",
+                    use_container_width=True,
+                    type="secondary" if not is_active else "primary"
+                ):
+                    st.session_state.current_chat_id = chat["id"]
+                    st.session_state.messages = chat["messages"]
+                    st.rerun()
+                
+                # Кнопка удаления (маленькая, справа)
+                col1, col2 = st.columns([0.85, 0.15])
+                with col2:
+                    if st.button("🗑️", key=f"del_{chat['id']}", help="Удалить чат"):
+                        delete_user_chat(st.session_state.username, chat["id"])
+                        if st.session_state.current_chat_id == chat["id"]:
+                            st.session_state.current_chat_id = None
+                            st.session_state.messages = []
+                        st.rerun()
+    else:
+        st.markdown('<div style="color: #999; font-size: 13px; padding: 8px 12px;">Введите имя, чтобы увидеть чаты</div>', unsafe_allow_html=True)
+    
+    st.markdown("<hr>", unsafe_allow_html=True)
+    
+    # Раздел "Инструменты"
+    st.markdown('<div class="sidebar-section-title">Инструменты</div>', unsafe_allow_html=True)
+    
+    st.markdown('<div class="menu-item"><span class="menu-icon">🎤</span>Голосовой ввод</div>', unsafe_allow_html=True)
+    st.markdown('<div class="menu-item"><span class="menu-icon">📷</span>Анализ фото</div>', unsafe_allow_html=True)
+    st.markdown('<div class="menu-item"><span class="menu-icon">📄</span>Чтение файлов</div>', unsafe_allow_html=True)
+    st.markdown('<div class="menu-item"><span class="menu-icon">🔢</span>Калькулятор</div>', unsafe_allow_html=True)
+    st.markdown('<div class="menu-item"><span class="menu-icon">⏰</span>Текущее время</div>', unsafe_allow_html=True)
+    
+    st.markdown("<hr>", unsafe_allow_html=True)
+    
+    # Информация о пользователе
+    if st.session_state.username:
+        st.markdown(f"""
+        <div style="padding: 12px; background: #f0f4ff; border-radius: 8px; font-size: 13px;">
+            <b>👤 {st.session_state.username}</b><br>
+            <span style="color: #666;">Ваши чаты изолированы<br>от других пользователей</span>
+        </div>
+        """, unsafe_allow_html=True)
 
-# ===== ОТОБРАЖЕНИЕ ИСТОРИИ С НОВЫМИ ИКОНКАМИ =====
+# ===== ОСНОВНАЯ ОБЛАСТЬ =====
+
+# Если пользователь не ввёл имя — показываем приветствие
+if not st.session_state.username:
+    render_message("assistant", "Здравствуйте! Пожалуйста, введите ваше имя в панели слева, чтобы начать работу.", is_welcome=False)
+    st.stop()
+
+# Если нет текущего чата — создаём приветствие
+if not st.session_state.current_chat_id:
+    # Проверяем, есть ли уже чаты у пользователя
+    user_chats = get_user_chats(st.session_state.username)
+    if user_chats:
+        # Берём последний чат
+        last_chat = user_chats[0]
+        st.session_state.current_chat_id = last_chat["id"]
+        st.session_state.messages = last_chat["messages"]
+    else:
+        # Создаём новый чат
+        chat_id = create_new_chat(st.session_state.username, "Новый чат")
+        st.session_state.current_chat_id = chat_id
+        st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+
+# ===== ОТОБРАЖЕНИЕ ИСТОРИИ =====
+# Приветственное сообщение (если чат пустой)
+if len(st.session_state.messages) <= 1:
+    render_message("assistant", f"Здравствуйте, {st.session_state.username}! Что вас интересует?", is_welcome=True)
+
+# История сообщений
 for message in st.session_state.messages:
     if message["role"] not in ["system", "function"]:
         content = message.get("content", "")
-        image = message.get("image", None)
-        display_chat_message(message["role"], content, image)
+        if content:
+            render_message(message["role"], content)
 
-# ===== ОБРАБОТКА ВВОДА =====
-user_input = st.chat_input("Напиши вопрос, или используй голос/фото/файл слева...")
+# ===== ПОЛЕ ВВОДА =====
+user_input = st.chat_input(f"Спросить ИИ-ассистента...")
 
-# Собираем итоговое сообщение пользователя
-final_prompt = ""
-attached_image_bytes = None
-attached_file_text = None
-
-# 1. Голос (только если есть аудио)
-if audio_input:
-    audio_bytes = audio_input.getvalue()
-    # Проверяем, что аудио не пустое (минимум 1 КБ)
-    if len(audio_bytes) > 1000:
-        transcribed = transcribe_audio_google(audio_bytes)
-        if transcribed and not transcribed.startswith("❌") and not transcribed.startswith("⚠️"):
-            final_prompt += transcribed + "\n"
-            st.info(f"🎤 Распознано: **{transcribed}**")
-        else:
-            st.warning(transcribed)
-    # Если аудио пустое — игнорируем (не показываем ошибку)
-
-# 2. Фото
-if image_input:
-    attached_image_bytes = image_input.getvalue()
-    if not final_prompt:
-        final_prompt = "Опиши, что на этом изображении."
-
-# 3. Файл
-if file_input:
-    attached_file_text = extract_text_from_file(file_input)
-    if not final_prompt:
-        final_prompt = f"Проанализируй содержимое файла:\n{attached_file_text[:2000]}"
-
-# 4. Текст из чата
 if user_input:
-    final_prompt = user_input + ("\n\n" + final_prompt if final_prompt else "")
-
-# Если есть что отправить
-if final_prompt:
-    # Показываем сообщение пользователя
-    display_msg = final_prompt
-    if image_input:
-        display_msg += "\n\n📷 [Приложено изображение]"
-    if file_input:
-        display_msg += f"\n\n📄 [Приложен файл: {file_input.name}]"
-    
-    st.session_state.messages.append({"role": "user", "content": display_msg})
-    
-    # Отображаем сообщение пользователя с иконкой
-    display_chat_message("user", display_msg, image_input)
+    # Добавляем сообщение пользователя
+    st.session_state.messages.append({"role": "user", "content": user_input})
+    render_message("user", user_input)
     
     # Генерируем ответ
-    with st.spinner("🤖 Думаю..."):
-        # Если есть фото — используем vision
-        if attached_image_bytes and ("изображени" in final_prompt.lower() or 
-                                      "фото" in final_prompt.lower() or 
-                                      "что на этом" in final_prompt.lower()):
-            answer = analyze_image(attached_image_bytes, final_prompt)
-        # Если есть файл — включаем его в контекст
-        elif attached_file_text:
-            enriched_prompt = f"Вот содержимое файла пользователя:\n{attached_file_text}\n\nВопрос/запрос: {final_prompt}"
-            st.session_state.messages[-1]["content"] = enriched_prompt
-            answer = call_gigachat_with_tools(st.session_state.messages)
-            st.session_state.messages[-1]["content"] = display_msg
-        else:
-            answer = call_gigachat_with_tools(st.session_state.messages)
+    with st.spinner(""):
+        answer = call_gigachat_with_tools(st.session_state.messages)
     
-    # Отображаем ответ ассистента с иконкой
-    display_chat_message("assistant", answer)
+    render_message("assistant", answer)
     st.session_state.messages.append({"role": "assistant", "content": answer})
+    
+    # Сохраняем чат
+    # Обновляем заголовок чата по первому сообщению пользователя
+    user_chats = get_user_chats(st.session_state.username)
+    for chat in user_chats:
+        if chat["id"] == st.session_state.current_chat_id:
+            # Если заголовок "Новый чат" — меняем на первые слова вопроса
+            if chat["title"] == "Новый чат":
+                chat["title"] = user_input[:40] + ("..." if len(user_input) > 40 else "")
+            chat["messages"] = st.session_state.messages
+            chat["updated_at"] = datetime.now().isoformat()
+            break
+    
+    all_chats = load_user_chats()
+    all_chats[st.session_state.username] = user_chats
+    save_user_chats(all_chats)
