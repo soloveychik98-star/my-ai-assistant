@@ -825,10 +825,10 @@ def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
                     "content": message.get("content") or "",  # ✅ строка вместо None
                     "function_call": {"name": name, "arguments": args},
                 }
-                function_msg = {
+                                function_msg = {
                     "role": "function",
                     "name": name,
-                    "content": str(result),
+                    "content": json.dumps({"result": str(result)}, ensure_ascii=False),
                 }
                 if state_id:
                     assistant_msg["functions_state_id"] = state_id
