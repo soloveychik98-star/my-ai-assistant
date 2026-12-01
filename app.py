@@ -5,10 +5,22 @@ import json
 st.set_page_config(page_title="Мой ИИ Ассистент", page_icon="🤖")
 st.title("🤖 Мой ИИ Ассистент")
 
-# Инициализация истории чата
+# Системный промпт — инструкция для бота
+SYSTEM_PROMPT = """
+Ты — дружелюбный и компетентный ИИ-помощник по программированию на Python.
+Твоя задача:
+- Отвечать четко, структурированно и по делу
+- Приводить примеры кода, когда это уместно
+- Объяснять сложные концепции простым языком
+- Быть вежливым, но не слишком разговорчивым
+- Если не знаешь ответа — честно сказать об этом
+"""
+
+# Инициализация истории чата с системным сообщением
 if "messages" not in st.session_state:
     st.session_state.messages = [
-        {"role": "assistant", "content": "Привет! Я твой ИИ-ассистент. Чем могу помочь?"}
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "assistant", "content": "Привет! Я твой ИИ-помощник по Python. Задай мне вопрос о коде, библиотеках или алгоритмах — помогу разобраться!"}
     ]
 
 # Отображение истории
@@ -25,13 +37,14 @@ if prompt := st.chat_input("Напиши мне что-нибудь..."):
     with st.chat_message("assistant"):
         with st.spinner("Думаю..."):
             try:
-                # Формируем сообщения для API
-                api_messages = []
-                for msg in st.session_state.messages:
-                    api_messages.append({
-                        "role": msg["role"],
-                        "content": msg["content"]
-                    })
+                # Формируем сообщения для API (включаем системный промпт)
+api_messages = []
+for msg in st.session_state.messages:
+    # Pollinations поддерживает role "system"
+    api_messages.append({
+        "role": msg["role"],
+        "content": msg["content"]
+    })
                 
                 # Запрос к Pollinations.ai (бесплатно, без ключей)
                 response = requests.post(
