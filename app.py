@@ -1,50 +1,55 @@
 import streamlit as st
-from huggingface_hub import InferenceClient
-import os
+import requests
+import json
 
 st.set_page_config(page_title="Мой ИИ Ассистент", page_icon="🤖")
 st.title("🤖 Мой ИИ Ассистент")
 
-# Получаем токен из секретов Streamlit
-hf_token = st.secrets.get("HF_TOKEN")
-
-if not hf_token:
-    st.error("⚠️ Токен HF_TOKEN не найден! Проверь настройки секретов в Streamlit.")
-    st.stop()
-
-# Инициализация клиента Hugging Face
-client = InferenceClient(token=hf_token)
-
-# Инициализация истории чата (чтобы он помнил контекст, если нужно, но пока сделаем по одному сообщению для простоты)
+# Инициализация истории чата
 if "messages" not in st.session_state:
-    st.session_state.messages = [{"role": "assistant", "content": "Привет! Я твой ИИ-ассистент. Чем могу помочь?"}]
+    st.session_state.messages = [
+        {"role": "assistant", "content": "Привет! Я твой ИИ-ассистент. Чем могу помочь?"}
+    ]
 
-# Отображение истории на экране
+# Отображение истории
 for message in st.session_state.messages:
     with st.chat_message(message["role"]):
         st.markdown(message["content"])
 
-# Обработка ввода от пользователя
+# Обработка ввода
 if prompt := st.chat_input("Напиши мне что-нибудь..."):
-    # Добавляем сообщение пользователя в историю и показываем его
     st.session_state.messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
         st.markdown(prompt)
 
-    # Генерируем ответ
     with st.chat_message("assistant"):
         with st.spinner("Думаю..."):
             try:
-                # Запрос к модели Mistral (она быстрая и хорошо понимает русский)
-                response = client.chat_completion(
-                    model="Qwen/Qwen2.5-7B-Instruct",
-                    messages=[{"role": "user", "content": prompt}],
-                    max_tokens=500
+                # Формируем сообщения для API
+                api_messages = []
+                for msg in st.session_state.messages:
+                    api_messages.append({
+                        "role": msg["role"],
+                        "content": msg["content"]
+                    })
+                
+                # Запрос к Pollinations.ai (бесплатно, без ключей)
+                response = requests.post(
+                    "https://text.pollinations.ai/openai",
+                    json={
+                        "model": "openai",
+                        "messages": api_messages
+                    },
+                    timeout=30
                 )
-                answer = response.choices[0].message.content
+                
+                if response.status_code == 200:
+                    answer = response.json()["choices"][0]["message"]["content"]
+                else:
+                    answer = f"Ошибка сервера: {response.status_code}"
+                    
             except Exception as e:
-                answer = f"Произошла ошибка при обращении к модели: {e}"
-
+                answer = f"Ошибка: {e}"
+        
         st.markdown(answer)
-        # Добавляем ответ ассистента в историю
         st.session_state.messages.append({"role": "assistant", "content": answer})
