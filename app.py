@@ -426,7 +426,7 @@ SYSTEM_PROMPT = """
 3. Если не знаешь — скажи прямо. Не выдумывай факты.
 4. Не генерируй вредоносный код или опасные инструкции.
 5. Обращайся к пользователю по имени, если оно известно.
-6. Для точных вычислений и времени используй доступные функции.
+6. Для точных вычислений, времени и АКТУАЛЬНЫХ данных (погода, новости, курсы валют, свежие события) используй доступные функции. Результаты поиска сопровождай ссылками на источники. Никогда не выдумывай актуальные данные.
 7. Если прикреплён файл — изучи содержимое и ответь по существу.
 8. Всегда давай полный завершённый ответ ОДНИМ сообщением.
 """
@@ -448,10 +448,21 @@ AVAILABLE_FUNCTIONS = [
             "required": ["expression"],
         },
     },
-    {
+        {
         "name": "get_current_time",
         "description": "Возвращает текущие дату и время.",
         "parameters": {"type": "object", "properties": {}, "required": []},
+    },
+    {
+        "name": "web_search",
+        "description": "Ищет актуальную информацию в интернете: погода, новости, курсы валют, факты, события. Используй, когда вопрос требует свежих данных из сети.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Поисковый запрос, например: 'погода Москва сегодня'"}
+            },
+            "required": ["query"],
+        },
     },
 ]
 
@@ -473,7 +484,91 @@ def get_current_time() -> str:
     days = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"]
     return f"{now.strftime('%d.%m.%Y %H:%M:%S')}, {days[now.weekday()]}"
 
-FUNCTION_MAP = {"calculate": calculate, "get_current_time": get_current_time}
+def web_search(query: str) -> str:
+    """Поиск в интернете через DuckDuckGo (без API-ключа), 3 запасных источника."""
+    import re
+    from urllib.parse import unquote, urlparse, parse_qs
+
+    def clean(text):
+        return html.unescape(re.sub(r"<[^>]+>", "", text)).strip()
+
+    def real_url(href):
+        # DuckDuckGo отдаёт ссылки-редиректы /l/?uddg=... — достаём настоящий адрес
+        if "uddg=" in href:
+            try:
+                return unquote(parse_qs(urlparse(href).query).get("uddg", [href])[0])
+            except Exception:
+                return href
+        if href.startswith("//"):
+            return "https:" + href
+        return href
+
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+    results = []
+
+    # Источник 1: HTML-версия DuckDuckGo
+    try:
+        r = requests.get("https://html.duckduckgo.com/html/",
+                         params={"q": query}, headers=headers, timeout=15)
+        if r.status_code == 200:
+            links = re.findall(r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', r.text, re.S)
+            snippets = re.findall(r'class="result__snippet"[^>]*>(.*?)</a>', r.text, re.S)
+            for i, (href, title) in enumerate(links[:5]):
+                snippet = clean(snippets[i]) if i < len(snippets) else ""
+                results.append((clean(title), real_url(href), snippet))
+    except Exception:
+        pass
+
+    # Источник 2: lite-версия (запасной)
+    if not results:
+        try:
+            r = requests.get("https://lite.duckduckgo.com/lite/",
+                             params={"q": query}, headers=headers, timeout=15)
+            if r.status_code == 200:
+                links = re.findall(r'<a[^>]+rel="nofollow"[^>]+href="([^"]+)"[^>]*>(.*?)</a>', r.text, re.S)
+                snippets = re.findall(r'class="result-snippet"[^>]*>(.*?)</td>', r.text, re.S)
+                for i, (href, title) in enumerate(links[:5]):
+                    snippet = clean(snippets[i]) if i < len(snippets) else ""
+                    results.append((clean(title), real_url(href), snippet))
+        except Exception:
+            pass
+
+    # Источник 3: Instant Answer API (последний запасной)
+    if not results:
+        try:
+            r = requests.get("https://api.duckduckgo.com/",
+                             params={"q": query, "format": "json", "no_html": 1, "skip_disambig": 1},
+                             headers=headers, timeout=15)
+            if r.status_code == 200:
+                data = r.json()
+                if data.get("AbstractText"):
+                    results.append((data.get("Heading", query), data.get("AbstractURL", ""), data["AbstractText"]))
+                for topic in data.get("RelatedTopics", [])[:4]:
+                    if isinstance(topic, dict) and topic.get("Text"):
+                        results.append((topic["Text"][:80], topic.get("FirstURL", ""), topic["Text"]))
+        except Exception:
+            pass
+
+    if not results:
+        return ("Поиск не дал результатов (сервис временно недоступен). "
+                "Честно скажи пользователю, что не смог получить данные, и предложи попробовать позже.")
+
+    lines = [f'Результаты поиска по запросу "{query}":', ""]
+    for i, (title, url, snippet) in enumerate(results[:5], 1):
+        lines.append(f"{i}. {title}")
+        if snippet:
+            lines.append(f"   {snippet[:300]}")
+        lines.append(f"   Источник: {url}")
+        lines.append("")
+    lines.append("Используй эти данные для ответа и обязательно укажи источники. Если данных недостаточно — скажи честно.")
+    return "\n".join(lines)[:4000]
+
+
+FUNCTION_MAP = {
+    "calculate": calculate,
+    "get_current_time": get_current_time,
+    "web_search": web_search,
+}
 
 SPARKLE_SVG = (
     "<svg width='15' height='15' viewBox='0 0 24 24' fill='white' xmlns='http://www.w3.org/2000/svg'>"
