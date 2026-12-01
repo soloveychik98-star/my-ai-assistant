@@ -1,18 +1,17 @@
 import streamlit as st
 import requests
-import time
-import logging
-
-# Настройка логирования
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger("ai-assistant")
+import json
+from gigachat import GigaChat
 
 st.set_page_config(page_title="Мой ИИ Ассистент", page_icon="🤖")
 st.title("🤖 Мой ИИ Ассистент")
 
-# ===== НАСТРОЙКИ API =====
-# Вставьте ваш GigaChat токен здесь (если используете GigaChat)
-GIGACHAT_TOKEN = "ВАШ_GIGACHAT_TOKEN_ЗДЕСЬ" 
+# ===== ВАШИ КЛЮЧИ GIGACHAT =====
+# Вставьте Client ID из скриншота
+GIGACHAT_CLIENT_ID = "01a2306d-338e-7b6c-a794-48ab95dba4fd"
+
+# ⚠️ ВСТАВЬТЕ СЮДА Authorization key после нажатия кнопки "Получить ключ"
+GIGACHAT_AUTH_KEY = "ВСТАВЬТЕ_СЮДА_ВАШ_AUTHORIZATION_KEY"
 
 # Системный промпт — универсальный профессионал
 SYSTEM_PROMPT = """
@@ -30,56 +29,44 @@ SYSTEM_PROMPT = """
 if "messages" not in st.session_state:
     st.session_state.messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "assistant", "content": "Привет! Я твой универсальный ИИ-ассистент. Выбери модель слева и задай вопрос!"}
+        {"role": "assistant", "content": "Привет! Я твой универсальный ИИ-ассистент на базе GigaChat. Чем могу помочь?"}
     ]
 
-# Выбор модели в сайдбаре
-with st.sidebar:
-    st.header("⚙️ Настройки")
-    model_choice = st.radio(
-        "Выберите модель:",
-        ["Pollinations.ai (Бесплатно)", "GigaChat (Sber)"],
-        index=0
-    )
-    
-    if model_choice == "GigaChat (Sber)":
-        st.info("💡 Требуется токен доступа от Сбера.")
-        gigachat_token_input = st.text_input("GigaChat Token:", type="password", value=GIGACHAT_TOKEN)
-        if gigachat_token_input and gigachat_token_input != "ВАШ_GIGACHAT_TOKEN_ЗДЕСЬ":
-            GIGACHAT_TOKEN = gigachat_token_input
-
-# ===== ФУНКЦИИ ВЫЗОВА API =====
-
-def call_pollinations(messages):
-    """Вызов Pollinations AI с умной обработкой ошибок."""
-    api_messages = [msg for msg in messages if msg["role"] in ["user", "assistant"]]
-    # Добавляем системный промпт явно для Pollinations
-    api_messages.insert(0, {"role": "system", "content": SYSTEM_PROMPT})
-    
+# ===== ФУНКЦИЯ ВЫЗОВА GIGACHAT =====
+def call_gigachat(messages):
+    """Вызов GigaChat API с автоматическим обновлением токена."""
     try:
-        response = requests.post(
-            "https://text.pollinations.ai/openai",
-            json={"model": "openai", "messages": api_messages},
-            timeout=30
-        )
+        # credentials = Client_ID : Authorization_Key
+        credentials = f"{GIGACHAT_CLIENT_ID}:{GIGACHAT_AUTH_KEY="MDFhMjMwNmQtMzM4ZS03YjZjLWE3OTQtNDhhYjk1ZGJhNGZkOmUxOGQzMGJlLWJiOTAtNGFjNC1iNGQwLTg4M2Q5MTdiMjhiNQ=="}"
         
-        if response.status_code == 200:
-            return response.json()["choices"][0]["message"]["content"]
-        elif response.status_code in [402, 429]:
-            return "⏳ Сервис временно перегружен. Подождите минуту и попробуйте снова."
-        else:
-            return f"❌ Ошибка сервера Pollinations: {response.status_code}"
+        with GigaChat(
+            credentials=credentials,
+            verify_ssl_certs=False,
+            scope="GIGACHAT_API_PERS"
+        ) as giga:
+            
+            # Фильтруем сообщения (убираем system, он передаётся отдельно)
+            chat_messages = [
+                {"role": msg["role"], "content": msg["content"]}
+                for msg in messages if msg["role"] != "system"
+            ]
+            
+            response = giga.chat(
+                messages=chat_messages,
+                system_prompt=SYSTEM_PROMPT,
+                temperature=0.7
+            )
+            
+            return response.choices[0].message.content
             
     except Exception as e:
-        return f"❌ Ошибка соединения с Pollinations: {e}"
-
-
-def call_gigachat(messages):
-    """Заглушка для GigaChat. Реализуйте вызов через SDK или REST API."""
-    # TODO: Здесь должен быть реальный вызов GigaChat API
-    # Пример структуры ответа для совместимости:
-    return "⚠️ GigaChat еще не настроен. Пожалуйста, добавьте ваш токен и реализацию вызова API в коде."
-
+        error_str = str(e).lower()
+        if "unauthorized" in error_str or "invalid" in error_str:
+            return "🔑 Ошибка авторизации. Проверьте Client ID и Authorization Key."
+        elif "quota" in error_str or "limit" in error_str:
+            return "⏳ Превышен лимит запросов. Подождите минуту."
+        else:
+            return f"❌ Ошибка GigaChat: {e}"
 
 # ===== ОТОБРАЖЕНИЕ ИСТОРИИ =====
 for message in st.session_state.messages:
@@ -90,15 +77,13 @@ for message in st.session_state.messages:
 # ===== ОБРАБОТКА ВВОДА =====
 if prompt := st.chat_input("Напиши мне что-нибудь..."):
     st.session_state.messages.append({"role": "user", "content": prompt})
+    
     with st.chat_message("user"):
         st.markdown(prompt)
     
     with st.chat_message("assistant"):
-        with st.spinner(f"🤔 Думаю через {model_choice.split(' ')[0]}..."):
-            if "Pollinations" in model_choice:
-                answer = call_pollinations(st.session_state.messages)
-            else:
-                answer = call_gigachat(st.session_state.messages)
+        with st.spinner("🤔 Думаю..."):
+            answer = call_gigachat(st.session_state.messages)
         
         st.markdown(answer)
         st.session_state.messages.append({"role": "assistant", "content": answer})
