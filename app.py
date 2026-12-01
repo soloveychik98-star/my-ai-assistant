@@ -3,17 +3,15 @@ import requests
 import json
 from gigachat import GigaChat
 
+# ===== НАСТРОЙКИ =====
 st.set_page_config(page_title="Мой ИИ Ассистент", page_icon="🤖")
 st.title("🤖 Мой ИИ Ассистент")
 
-# ===== ВАШИ КЛЮЧИ GIGACHAT =====
-# Вставьте Client ID из скриншота
+# ===== ВАШИ КЛЮЧИ GIGACHAT (уже вставлены) =====
 GIGACHAT_CLIENT_ID = "01a2306d-338e-7b6c-a794-48ab95dba4fd"
+GIGACHAT_AUTH_KEY = "MDFhMjMwNmQtMzM4ZS03YjZjLWE3OTQtNDhhYjk1ZGJhNGZkOmUxOGQzMGJlLWJiOTAtNGFjNC1iNGQwLTg4M2Q5MTdiMjhiNQ=="
 
-# ⚠️ ВСТАВЬТЕ СЮДА Authorization key после нажатия кнопки "Получить ключ"
-GIGACHAT_AUTH_KEY = "ВСТАВЬТЕ_СЮДА_ВАШ_AUTHORIZATION_KEY"
-
-# Системный промпт — универсальный профессионал
+# Универсальный системный промпт
 SYSTEM_PROMPT = """
 Ты — высококвалифицированный ИИ-ассистент широкого профиля.
 
@@ -25,7 +23,7 @@ SYSTEM_PROMPT = """
 5. АДАПТИВНОСТЬ: подстраивай стиль под запрос пользователя.
 """
 
-# Инициализация истории чата
+# ===== ИНИЦИАЛИЗАЦИЯ СЕССИИ =====
 if "messages" not in st.session_state:
     st.session_state.messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
@@ -36,8 +34,9 @@ if "messages" not in st.session_state:
 def call_gigachat(messages):
     """Вызов GigaChat API с автоматическим обновлением токена."""
     try:
-        # credentials = GIGACHAT_CLIENT_ID + ":" + GIGACHAT_AUTH_KEY
-        credentials = f"{GIGACHAT_CLIENT_ID}:{GIGACHAT_AUTH_KEY=MDFhMjMwNmQtMzM4ZS03YjZjLWE3OTQtNDhhYjk1ZGJhNGZkOmUxOGQzMGJlLWJiOTAtNGFjNC1iNGQwLTg4M2Q5MTdiMjhiNQ==}"
+        # ✅ ВАЖНО: используем конкатенацию вместо f-строки
+        # Это избегает конфликта со спецсимволами в Authorization Key (==, /, +)
+        credentials = GIGACHAT_CLIENT_ID + ":" + GIGACHAT_AUTH_KEY
         
         with GigaChat(
             credentials=credentials,
@@ -45,7 +44,7 @@ def call_gigachat(messages):
             scope="GIGACHAT_API_PERS"
         ) as giga:
             
-            # Фильтруем сообщения (убираем system, он передаётся отдельно)
+            # Фильтруем сообщения (system передаём отдельным параметром)
             chat_messages = [
                 {"role": msg["role"], "content": msg["content"]}
                 for msg in messages if msg["role"] != "system"
@@ -66,7 +65,7 @@ def call_gigachat(messages):
         elif "quota" in error_str or "limit" in error_str:
             return "⏳ Превышен лимит запросов. Подождите минуту."
         else:
-            return f"❌ Ошибка GigaChat: {e}"
+            return "❌ Ошибка GigaChat: " + str(e)
 
 # ===== ОТОБРАЖЕНИЕ ИСТОРИИ =====
 for message in st.session_state.messages:
