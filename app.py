@@ -9,7 +9,7 @@ import uuid
 import html
 import tempfile
 import warnings
-from datetime import datetime
+from datetime import datetime, date, timedelta
 from pathlib import Path
 
 warnings.filterwarnings("ignore")
@@ -23,164 +23,362 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# ===================== CSS =====================
+# ============================== ДИЗАЙН-СИСТЕМА ==============================
 st.markdown("""
 <style>
-.stApp { background-color: #ffffff !important; }
-header[data-testid="stHeader"] { display: none; }
+:root {
+    --paper: #faf9f7;
+    --surface: #ffffff;
+    --ink: #1c1b22;
+    --muted: #6f6c7a;
+    --line: #e9e6f2;
+    --violet: #6d5efc;
+    --purple: #a855f7;
+    --magenta: #c026d3;
+    --amber: #f59e0b;
+    --teal: #14b8a6;
+    --danger: #dc2626;
+    --success: #16a34a;
+}
+
+/* ---------- Полотно ---------- */
+.stApp {
+    background:
+        radial-gradient(900px 600px at 12% -8%, rgba(109,94,252,.14), transparent 60%),
+        radial-gradient(800px 560px at 96% 12%, rgba(245,158,11,.10), transparent 60%),
+        radial-gradient(900px 700px at 55% 110%, rgba(20,184,166,.10), transparent 60%),
+        var(--paper) !important;
+    background-attachment: fixed !important;
+}
+.stApp::after {
+    content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0; opacity: .05;
+    background-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='160'%20height='160'%3E%3Cfilter%20id='n'%3E%3CfeTurbulence%20type='fractalNoise'%20baseFrequency='0.9'%20numOctaves='2'/%3E%3C/filter%3E%3Crect%20width='160'%20height='160'%20filter='url(%23n)'%20opacity='0.5'/%3E%3C/svg%3E");
+}
+header[data-testid="stHeader"] { background: transparent !important; }
+[data-testid="stToolbar"] { display: none !important; }
+[data-testid="stDecoration"] { display: none !important; }
 footer { display: none !important; }
 
-.block-container {
-    max-width: 860px;
-    padding-top: 0.5rem;
-    padding-bottom: 160px !important;
+[data-testid="stSidebarCollapsedControl"] button {
+    background: var(--surface) !important; border: 1px solid var(--line) !important;
+    border-radius: 12px !important; color: var(--ink) !important;
+    box-shadow: 0 2px 10px rgba(28,27,34,.08);
 }
+
+.block-container { max-width: 880px; padding-top: .4rem; padding-bottom: 190px !important; }
+
+/* ---------- Скроллбары ---------- */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #d9d4ea; border-radius: 8px; border: 2px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background: #b9b1dc; border: 2px solid transparent; background-clip: content-box; }
+* { scrollbar-width: thin; scrollbar-color: #d9d4ea transparent; }
 
 /* ---------- Сайдбар ---------- */
 section[data-testid="stSidebar"] {
-    background-color: #f8f9fa !important;
-    border-right: 1px solid #e8eaed !important;
-    min-width: 260px !important;
-    max-width: 260px !important;
+    background: linear-gradient(180deg, #f5f3ef 0%, #f2f0f7 100%) !important;
+    border-right: 1px solid var(--line) !important;
+    min-width: 290px !important; max-width: 290px !important;
 }
-section[data-testid="stSidebar"] hr { border-color: #e8eaed !important; margin: 12px 8px !important; }
-section[data-testid="stSidebar"] .stButton button[kind="primary"] {
-    background-color: #1a73e8 !important; color: #fff !important;
-    border: none !important; border-radius: 24px !important;
-    padding: 10px 16px !important; font-weight: 500 !important;
-}
-section[data-testid="stSidebar"] .stButton button[kind="secondary"],
-section[data-testid="stSidebar"] .stDownloadButton button {
-    background: transparent !important; color: #3c4043 !important;
-    border: none !important; border-radius: 10px !important;
-    text-align: left !important; justify-content: flex-start !important;
-    padding: 8px 10px !important; font-size: 13px !important;
-}
-section[data-testid="stSidebar"] .stButton button[kind="secondary"]:hover,
-section[data-testid="stSidebar"] .stDownloadButton button:hover {
-    background: #e8eaed !important;
-}
+section[data-testid="stSidebar"] hr { border-color: var(--line) !important; margin: 12px 6px !important; }
 .sidebar-title {
-    font-size: 11px; color: #5f6368; text-transform: uppercase;
-    letter-spacing: .5px; font-weight: 600; margin: 14px 4px 6px 4px;
+    font-size: 11px; color: var(--muted); text-transform: uppercase;
+    letter-spacing: .6px; font-weight: 700; margin: 14px 6px 6px 6px;
+}
+.side-logo { display: flex; align-items: center; gap: 10px; padding: 6px 6px 10px 6px; }
+.side-logo .name { font-size: 17px; font-weight: 700; color: var(--ink); letter-spacing: -.2px; }
+
+.st-key-new_chat button {
+    width: 100%; border: none !important; border-radius: 14px !important;
+    background: linear-gradient(135deg, #17161c 0%, #3b2f63 100%) !important;
+    color: #fff !important; padding: 11px 14px !important; font-weight: 600 !important;
+    box-shadow: 0 6px 16px rgba(59,47,99,.28); transition: transform .15s ease, box-shadow .15s ease;
+}
+.st-key-new_chat button:hover { transform: translateY(-1px); box-shadow: 0 10px 22px rgba(59,47,99,.34); }
+.st-key-new_chat button p { font-size: 14px !important; }
+
+.st-key-chat_search [data-testid="stTextInputRootElement"] {
+    background: #ffffffb0 !important; border: 1px solid var(--line) !important; border-radius: 12px !important;
+}
+.st-key-chat_search input { font-size: 13px !important; }
+
+[class*="st-key-chatrow_"] [data-testid="stHorizontalBlock"] { gap: 4px; align-items: center; }
+[class*="st-key-chatrow_"] .stButton button {
+    background: transparent !important; border: none !important; color: #3c3a46 !important;
+    border-radius: 10px !important; text-align: left !important; justify-content: flex-start !important;
+    padding: 8px 10px !important; font-size: 13px !important; width: 100%;
+    transition: background .15s ease;
+}
+[class*="st-key-chatrow_"] .stButton button:hover { background: #e9e6f2 !important; }
+[class*="st-key-chatrow_"] .stButton button p {
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+}
+[class*="st-key-chatrow_active_"] .stButton button {
+    background: #ece9ff !important; color: #4f46e5 !important; font-weight: 600 !important;
+    box-shadow: inset 3px 0 0 var(--violet);
+}
+[class*="st-key-del_"] button {
+    opacity: 0; padding: 4px 6px !important; min-height: 0 !important;
+    color: var(--muted) !important; font-size: 12px !important;
+}
+[class*="st-key-chatrow_"]:hover [class*="st-key-del_"] button { opacity: 1; }
+[class*="st-key-del_"] button:hover { color: var(--danger) !important; background: #fde8e8 !important; }
+@media (hover: none) { [class*="st-key-del_"] button { opacity: .7; } }
+
+.st-key-undo_del button {
+    width: 100%; background: #fff7ed !important; border: 1px dashed var(--amber) !important;
+    color: #92400e !important; border-radius: 10px !important; font-size: 12px !important; padding: 7px !important;
+}
+
+.side-ghost button, section[data-testid="stSidebar"] .stDownloadButton button {
+    background: transparent !important; border: none !important; color: #3c3a46 !important;
+    border-radius: 10px !important; text-align: left !important; justify-content: flex-start !important;
+    padding: 7px 10px !important; font-size: 13px !important; width: 100%;
+}
+.side-ghost button:hover, section[data-testid="stSidebar"] .stDownloadButton button:hover { background: #e9e6f2 !important; }
+.st-key-clear_chat button:hover { color: var(--danger) !important; background: #fde8e8 !important; }
+
+.user-card {
+    display: flex; align-items: center; gap: 10px; padding: 10px;
+    background: #ffffffb0; border: 1px solid var(--line); border-radius: 14px;
 }
 .user-avatar {
-    width: 32px; height: 32px; border-radius: 50%;
-    background: #1a73e8; color: #fff; display: flex;
-    align-items: center; justify-content: center;
-    font-size: 14px; font-weight: 600; flex-shrink: 0;
+    width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0;
+    background: linear-gradient(135deg, var(--violet), var(--magenta));
+    color: #fff; display: flex; align-items: center; justify-content: center;
+    font-size: 14px; font-weight: 700;
 }
+.user-card .uname { font-size: 14px; font-weight: 600; color: var(--ink); line-height: 1.1; }
+.user-card .usub { font-size: 11px; color: var(--muted); }
 
 /* ---------- Верхняя панель ---------- */
 .top-nav {
-    display: flex; align-items: center; gap: 16px;
-    padding: 12px 4px; border-bottom: 1px solid #e8eaed;
-    background: #fff; position: sticky; top: 0; z-index: 50;
+    display: flex; align-items: center; gap: 14px; padding: 12px 4px;
+    border-bottom: 1px solid var(--line);
+    background: color-mix(in srgb, var(--paper) 82%, transparent);
+    backdrop-filter: blur(8px); position: sticky; top: 0; z-index: 60;
 }
-.nav-logo { font-size: 18px; font-weight: 500; color: #202124; display: flex; gap: 8px; align-items: center; }
+.nav-logo { display: flex; align-items: center; gap: 9px; font-size: 18px; font-weight: 700; color: var(--ink); letter-spacing: -.3px; }
 .nav-pill {
-    padding: 6px 14px; border-radius: 16px; font-size: 14px;
-    background: #e8f0fe; color: #1a73e8; font-weight: 500;
+    padding: 6px 14px; border-radius: 999px; font-size: 13px; font-weight: 600;
+    background: linear-gradient(135deg, rgba(109,94,252,.14), rgba(192,38,211,.12));
+    color: #5b4bd6; border: 1px solid rgba(109,94,252,.25);
 }
+.nav-model { margin-left: auto; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.nav-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 3px rgba(22,163,74,.15); }
 
 /* ---------- Сообщения ---------- */
-.msg-row { display: flex; width: 100%; margin: 10px 0; }
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.msg-row { display: flex; width: 100%; margin: 14px 0; animation: rise .38s cubic-bezier(.2,.7,.3,1) both; }
 .msg-row.user { justify-content: flex-end; }
-.msg-row.assistant { justify-content: flex-start; }
-.msg-row.welcome { justify-content: center; padding: 48px 0; }
-.welcome-text { font-size: 28px; font-weight: 300; color: #202124; text-align: center; }
+.msg-row.assistant { justify-content: flex-start; align-items: flex-start; gap: 10px; }
+.msg-row.welcome { justify-content: center; padding: 34px 0 10px 0; }
 
-.bubble {
-    max-width: 78%; padding: 12px 16px; border-radius: 18px;
-    font-size: 15px; line-height: 1.55; overflow-wrap: anywhere;
+.ai-avatar {
+    width: 30px; height: 30px; border-radius: 50%; flex-shrink: 0; margin-top: 4px;
+    background: linear-gradient(135deg, var(--violet), var(--purple) 55%, var(--magenta));
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 4px 12px rgba(109,94,252,.35);
 }
-.user .bubble { background: #1a73e8; color: #fff; border-bottom-right-radius: 6px; }
-.assistant .bubble { background: #f1f3f4; color: #202124; border-bottom-left-radius: 6px; }
-.sender {
-    font-size: 11px; font-weight: 600; letter-spacing: .4px;
-    text-transform: uppercase; opacity: .65; margin-bottom: 4px;
+.bubble { max-width: 78%; padding: 13px 17px; border-radius: 18px; font-size: 15px; line-height: 1.6; overflow-wrap: anywhere; }
+.user .bubble {
+    background: linear-gradient(135deg, var(--violet) 0%, var(--purple) 60%, var(--magenta) 100%);
+    color: #fff; border-bottom-right-radius: 6px;
+    box-shadow: 0 8px 22px rgba(109,94,252,.28);
 }
-.user .sender { text-align: right; }
-.bubble pre { background: #1e1e1e; color: #d4d4d4; padding: 12px; border-radius: 10px; overflow-x: auto; }
-.bubble code { background: rgba(0,0,0,.06); padding: 2px 5px; border-radius: 4px; font-size: 13px; }
-.user .bubble code { background: rgba(255,255,255,.2); }
-.bubble pre code { background: transparent; padding: 0; }
+.assistant .bubble {
+    background: var(--surface); color: var(--ink);
+    border: 1px solid var(--line); border-bottom-left-radius: 6px;
+    box-shadow: 0 2px 10px rgba(28,27,34,.05);
+}
+.sender { font-size: 11px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; margin-bottom: 5px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.bubble p { margin: .35em 0; }
+.bubble h1, .bubble h2, .bubble h3 { margin: .7em 0 .35em; letter-spacing: -.2px; }
+.bubble ul, .bubble ol { margin: .4em 0; padding-left: 1.3em; }
+.bubble li { margin: .25em 0; }
+.bubble code { background: #f1eefc; color: #4f46e5; padding: 2px 6px; border-radius: 5px; font-size: 13px; }
+.user .bubble code { background: rgba(255,255,255,.22); color: #fff; }
+.bubble pre { background: #17161c; color: #e6e4f0; padding: 14px 16px; border-radius: 12px; overflow-x: auto; margin: .6em 0; }
+.bubble pre code { background: transparent; color: inherit; padding: 0; }
+.bubble a { color: var(--violet); }
+.user .bubble a { color: #fff; text-decoration: underline; }
+
 .file-chip {
-    display: inline-block; margin-top: 8px; padding: 4px 10px;
-    border-radius: 12px; font-size: 12px; background: rgba(255,255,255,.18);
+    display: inline-flex; align-items: center; gap: 6px; margin-top: 9px;
+    padding: 4px 11px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    background: rgba(255,255,255,.2);
 }
-.assistant .file-chip { background: #e8eaed; }
+.assistant .file-chip { background: #f1eefc; color: #4f46e5; }
+.tool-chip {
+    display: inline-flex; margin: 8px 6px 0 0; padding: 3px 10px; border-radius: 999px;
+    font-size: 11px; font-weight: 700; letter-spacing: .3px;
+    background: rgba(20,184,166,.12); color: #0f766e; border: 1px solid rgba(20,184,166,.3);
+}
 
-/* ---------- Композер (поле ввода) ---------- */
-.st-key-composer {
-    position: fixed; bottom: 20px; left: 50%;
-    transform: translateX(-50%);
-    width: min(760px, calc(100% - 300px));
-    background: #fff; border: 1px solid #dadce0; border-radius: 28px;
-    padding: 10px 14px; box-shadow: 0 2px 12px rgba(0,0,0,.10);
-    z-index: 1000;
+/* Приветствие */
+.welcome-wrap { text-align: center; }
+.welcome-hi {
+    font-size: 34px; font-weight: 800; letter-spacing: -.6px; line-height: 1.15;
+    background: linear-gradient(120deg, var(--violet), var(--purple) 45%, var(--magenta) 80%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
 }
-.st-key-composer:focus-within { border-color: #1a73e8; box-shadow: 0 4px 18px rgba(0,0,0,.14); }
+.welcome-sub { color: var(--muted); font-size: 15px; margin-top: 8px; }
+
+[class*="st-key-sug_"] button {
+    width: 100%; text-align: left !important; justify-content: flex-start !important;
+    background: var(--surface) !important; border: 1px solid var(--line) !important;
+    border-radius: 16px !important; padding: 14px 16px 14px 40px !important;
+    min-height: 66px; white-space: normal !important; position: relative;
+    box-shadow: 0 2px 8px rgba(28,27,34,.04);
+    transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease;
+}
+[class*="st-key-sug_"] button:hover {
+    transform: translateY(-2px); border-color: rgba(109,94,252,.45) !important;
+    box-shadow: 0 10px 24px rgba(109,94,252,.14);
+}
+[class*="st-key-sug_"] button::before {
+    content: ""; position: absolute; left: 16px; top: 50%; transform: translateY(-50%);
+    width: 10px; height: 10px; border-radius: 3px;
+    background: linear-gradient(135deg, var(--violet), var(--magenta));
+}
+[class*="st-key-sug_"] button p { font-size: 13.5px !important; color: var(--ink); line-height: 1.35; }
+
+/* Печатает… */
+.typing { display: inline-flex; gap: 5px; padding: 4px 2px; }
+.typing span { width: 7px; height: 7px; border-radius: 50%; background: #8b87a0; animation: blink 1.2s infinite; }
+.typing span:nth-child(2) { animation-delay: .18s; }
+.typing span:nth-child(3) { animation-delay: .36s; }
+@keyframes blink { 0%, 70%, 100% { opacity: .25; transform: translateY(0); } 35% { opacity: 1; transform: translateY(-3px); } }
+
+/* ---------- Композер ---------- */
+.st-key-composer {
+    position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+    width: min(760px, calc(100vw - 24px));
+    background: var(--surface); border: 1px solid var(--line); border-radius: 26px;
+    padding: 10px 12px; z-index: 1000;
+    box-shadow: 0 10px 34px rgba(28,27,34,.12), 0 2px 8px rgba(28,27,34,.06);
+    transition: border-color .15s ease, box-shadow .15s ease;
+}
+.st-key-composer:focus-within {
+    border-color: rgba(109,94,252,.55);
+    box-shadow: 0 14px 40px rgba(109,94,252,.18), 0 2px 8px rgba(28,27,34,.06);
+}
+@media (min-width: 992px) {
+    .st-key-composer { left: calc(50% + 145px); width: min(760px, calc(100vw - 360px)); }
+}
 .st-key-composer [data-testid="stHorizontalBlock"] { gap: 6px; align-items: center; }
 .st-key-composer [data-testid="stForm"] { border: none !important; padding: 0 !important; margin: 0 !important; }
-.st-key-composer [data-testid="stTextInputRootElement"] {
-    border: none !important; background: transparent !important; box-shadow: none !important;
-}
-.st-key-composer [data-testid="stTextInput"] input { font-size: 15px !important; }
-.st-key-composer [data-testid="stTextInput"] input::placeholder { color: #9aa0a6; }
+.st-key-composer [data-testid="stTextInputRootElement"] { border: none !important; background: transparent !important; box-shadow: none !important; }
+.st-key-composer [data-testid="stTextInput"] input { font-size: 15px !important; color: var(--ink); }
+.st-key-composer [data-testid="stTextInput"] input::placeholder { color: #9a97a8; }
 
-/* Кнопка "+" */
-.st-key-composer .stButton button {
-    width: 42px !important; height: 42px !important; min-height: 0 !important;
-    padding: 0 !important; border-radius: 50% !important;
-    background: #f1f3f4 !important; border: none !important; color: #3c4043 !important;
-}
-.st-key-composer .stButton button:hover { background: #e8eaed !important; }
-.st-key-composer .stButton button p { font-size: 24px !important; font-weight: 300 !important; line-height: 1 !important; }
-
-/* Кнопка отправки: чёрный круг, белая стрелка */
-.st-key-composer .stFormSubmitButton button {
-    width: 42px !important; height: 42px !important; min-height: 0 !important;
-    padding: 0 !important; border-radius: 50% !important;
-    background: #000 !important; border: none !important; color: #fff !important;
-}
-.st-key-composer .stFormSubmitButton button:hover { background: #222 !important; }
-.st-key-composer .stFormSubmitButton button p { font-size: 20px !important; font-weight: 500 !important; line-height: 1 !important; color: #fff !important; }
-
-/* Селект режима */
+/* Прозрачный селект режима */
 .st-key-composer [data-testid="stSelectbox"] div[data-baseweb="select"] > div {
-    background: #f1f3f4 !important; border: none !important;
-    border-radius: 20px !important; min-height: 38px !important;
+    background: transparent !important; border: none !important; box-shadow: none !important;
+    min-height: 40px !important;
 }
-.st-key-composer [data-testid="stSelectbox"] div[data-baseweb="select"] * { font-size: 13px !important; }
+.st-key-composer [data-testid="stSelectbox"] div[data-baseweb="select"] * { font-size: 13px !important; color: var(--muted) !important; font-weight: 600; }
+.st-key-composer [data-testid="stSelectbox"] svg { fill: var(--muted) !important; }
+div[data-baseweb="popover"] ul { background: var(--surface) !important; border-radius: 14px !important; border: 1px solid var(--line) !important; box-shadow: 0 12px 30px rgba(28,27,34,.14) !important; }
+div[data-baseweb="popover"] li { font-size: 13px !important; }
+div[data-baseweb="popover"] li:hover { background: #f1eefc !important; }
+div[data-baseweb="popover"] li[aria-selected="true"] { color: #4f46e5 !important; font-weight: 700; }
 
-/* ---------- Панель вложений ---------- */
-.st-key-attach_panel {
-    position: fixed; bottom: 96px; left: 50%;
-    transform: translateX(-50%);
-    width: min(760px, calc(100% - 300px));
-    background: #fff; border: 1px solid #dadce0; border-radius: 16px;
-    padding: 16px; box-shadow: 0 6px 24px rgba(0,0,0,.14);
-    z-index: 999;
+/* Круглые кнопки композера */
+.st-key-composer .stButton button, .st-key-composer .stFormSubmitButton button {
+    width: 42px !important; height: 42px !important; min-height: 0 !important;
+    padding: 0 !important; border-radius: 50% !important; border: none !important;
+    display: flex !important; align-items: center; justify-content: center;
+    transition: background .15s ease, transform .12s ease;
 }
-.attach-header { font-size: 13px; font-weight: 600; color: #3c4043; margin-bottom: 6px; }
+.st-key-composer .stButton button p, .st-key-composer .stFormSubmitButton button p { display: none !important; }
+.st-key-composer .stButton button::before, .st-key-composer .stFormSubmitButton button::before {
+    content: ""; width: 20px; height: 20px; background: currentColor; display: block;
+    -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+    -webkit-mask-position: center; mask-position: center;
+    -webkit-mask-size: contain; mask-size: contain;
+}
+.st-key-plus_wrap .stButton button, .st-key-mic_wrap .stButton button { background: #f2f0f7 !important; color: #3c3a46 !important; }
+.st-key-plus_wrap .stButton button:hover, .st-key-mic_wrap .stButton button:hover { background: #e9e6f2 !important; transform: scale(1.05); }
+.st-key-plus_wrap_on .stButton button, .st-key-mic_wrap_on .stButton button { background: #ece9ff !important; color: #4f46e5 !important; }
+.st-key-plus_wrap .stButton button::before, .st-key-plus_wrap_on .stButton button::before {
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.6'%20stroke-linecap='round'%3E%3Cpath%20d='M12%205v14M5%2012h14'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.6'%20stroke-linecap='round'%3E%3Cpath%20d='M12%205v14M5%2012h14'/%3E%3C/svg%3E");
+}
+.st-key-mic_wrap .stButton button::before, .st-key-mic_wrap_on .stButton button::before {
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%202a3%203%200%200%201%203%203v6a3%203%200%200%201-6%200V5a3%203%200%200%201%203-3z'/%3E%3Cpath%20d='M19%2010v1a7%207%200%200%201-14%200v-1'/%3E%3Cpath%20d='M12%2018v4'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%202a3%203%200%200%201%203%203v6a3%203%200%200%201-6%200V5a3%203%200%200%201%203-3z'/%3E%3Cpath%20d='M19%2010v1a7%207%200%200%201-14%200v-1'/%3E%3Cpath%20d='M12%2018v4'/%3E%3C/svg%3E");
+}
+.st-key-composer .stFormSubmitButton button { background: #17161c !important; color: #fff !important; box-shadow: 0 6px 16px rgba(23,22,28,.3); }
+.st-key-composer .stFormSubmitButton button:hover { background: #2c2a36 !important; transform: scale(1.06); }
+.st-key-composer .stFormSubmitButton button::before {
+    width: 19px; height: 19px;
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.7'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%2019V5'/%3E%3Cpath%20d='M5%2012l7-7%207%207'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.7'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%2019V5'/%3E%3Cpath%20d='M5%2012l7-7%207%207'/%3E%3C/svg%3E");
+}
 
-/* ---------- Карточка ввода имени ---------- */
+/* Вложенные панели внутри композера */
+.st-key-attach_box, .st-key-voice_box {
+    background: #faf9ff; border: 1px solid var(--line); border-radius: 16px;
+    padding: 12px 14px; margin-bottom: 8px;
+}
+.panel-head { font-size: 12px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; display: flex; align-items: center; gap: 7px; }
+.panel-head .pdot { width: 8px; height: 8px; border-radius: 50%; }
+.st-key-attach_box [data-testid="stFileUploaderDropzone"] { background: #fff !important; border: 1.5px dashed #cfc9e8 !important; border-radius: 12px !important; }
+.st-key-attach_box [data-testid="stFileUploaderDropzone"]:hover { border-color: var(--violet) !important; }
+.st-key-voice_box [data-testid="stAudioInput"] { background: #fff; border: 1.5px dashed #cfc9e8; border-radius: 12px; padding: 6px 10px; }
+.panel-close button { background: transparent !important; border: none !important; color: var(--muted) !important; font-size: 12px !important; padding: 4px 8px !important; min-height: 0 !important; }
+.panel-close button:hover { color: var(--ink) !important; background: #e9e6f2 !important; border-radius: 8px !important; }
+.voice-ok { color: var(--success); font-size: 12.5px; font-weight: 600; margin-top: 6px; }
+.voice-hint { color: var(--muted); font-size: 12px; margin-top: 6px; }
+
+/* Чипы вложений */
+[class*="st-key-chip_"] button {
+    background: #f1eefc !important; border: 1px solid rgba(109,94,252,.3) !important;
+    color: #4f46e5 !important; border-radius: 999px !important;
+    padding: 5px 12px 5px 30px !important; min-height: 0 !important;
+    font-size: 12px !important; font-weight: 600 !important; position: relative;
+    max-width: 100%;
+}
+[class*="st-key-chip_"] button p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; font-size: 12px !important; }
+[class*="st-key-chip_"] button::before {
+    content: ""; position: absolute; left: 11px; top: 50%; transform: translateY(-50%);
+    width: 13px; height: 13px; background: currentColor;
+    -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-size: contain; mask-size: contain;
+}
+.st-key-chip_file button::before {
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M21.44%2011.05l-9.19%209.19a6%206%200%200%201-8.49-8.49l9.19-9.19a4%204%200%200%201%205.66%205.66l-9.2%209.19a2%202%200%200%201-2.83-2.83l8.49-8.48'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M21.44%2011.05l-9.19%209.19a6%206%200%200%201-8.49-8.49l9.19-9.19a4%204%200%200%201%205.66%205.66l-9.2%209.19a2%202%200%200%201-2.83-2.83l8.49-8.48'/%3E%3C/svg%3E");
+}
+.st-key-chip_audio button::before {
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%202a3%203%200%200%201%203%203v6a3%203%200%200%201-6%200V5a3%203%200%200%201%203-3z'/%3E%3Cpath%20d='M19%2010v1a7%207%200%200%201-14%200v-1'/%3E%3Cpath%20d='M12%2018v4'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%202a3%203%200%200%201%203%203v6a3%203%200%200%201-6%200V5a3%203%200%200%201%203-3z'/%3E%3Cpath%20d='M19%2010v1a7%207%200%200%201-14%200v-1'/%3E%3Cpath%20d='M12%2018v4'/%3E%3C/svg%3E");
+}
+[class*="st-key-chip_"] button:hover { background: #fde8e8 !important; border-color: rgba(220,38,38,.35) !important; color: var(--danger) !important; }
+
+/* ---------- Карточка имени ---------- */
 .st-key-name_card {
-    max-width: 420px; margin: 16vh auto 0 auto;
-    background: #fff; border: 1px solid #e5e5e5; border-radius: 20px;
-    padding: 36px; box-shadow: 0 4px 20px rgba(0,0,0,.08); text-align: center;
+    max-width: 430px; margin: 14vh auto 0 auto; background: var(--surface);
+    border: 1px solid var(--line); border-radius: 22px; padding: 38px 36px;
+    box-shadow: 0 18px 50px rgba(28,27,34,.10); text-align: center;
+    animation: rise .5s cubic-bezier(.2,.7,.3,1) both;
 }
 .st-key-name_card [data-testid="stForm"] { border: none !important; padding: 0 !important; }
+.st-key-name_card [data-testid="stTextInputRootElement"] { border-radius: 12px !important; border: 1px solid var(--line) !important; }
 .st-key-name_card .stFormSubmitButton button {
-    width: 100% !important; background: #1a73e8 !important; color: #fff !important;
-    border: none !important; border-radius: 24px !important; padding: 10px !important;
-    font-weight: 500 !important;
+    width: 100% !important; border: none !important; border-radius: 14px !important;
+    background: linear-gradient(135deg, var(--violet), var(--magenta)) !important;
+    color: #fff !important; padding: 11px !important; font-weight: 700 !important;
+    box-shadow: 0 8px 20px rgba(109,94,252,.3);
 }
+.st-key-name_card .stFormSubmitButton button:hover { transform: translateY(-1px); }
+
+/* Тосты */
+[data-testid="stToast"] { border-radius: 14px !important; border: 1px solid var(--line) !important; }
 </style>
 """, unsafe_allow_html=True)
 
-# ===================== КЛЮЧИ И ПРОМПТ =====================
+# ============================== КЛЮЧИ / ПРОМПТ ==============================
 GIGACHAT_AUTH_KEY = "MDFhMjMwNmQtMzM4ZS03YjZjLWE3OTQtNDhhYjk1ZGJhNGZkOmUxOGQzMGJlLWJiOTAtNGFjNC1iNGQwLTg4M2Q5MTdiMjhiNQ=="
 
 SYSTEM_PROMPT = """
@@ -240,7 +438,20 @@ def get_current_time() -> str:
 
 FUNCTION_MAP = {"calculate": calculate, "get_current_time": get_current_time}
 
-# ===================== ФАЙЛЫ / АУДИО =====================
+SPARKLE_SVG = (
+    "<svg width='15' height='15' viewBox='0 0 24 24' fill='white' xmlns='http://www.w3.org/2000/svg'>"
+    "<path d='M12 2l2.3 6.2L20.5 10l-6.2 2.3L12 18.5l-2.3-6.2L3.5 10l6.2-1.8z'/></svg>"
+)
+LOGO_SVG = (
+    "<svg width='24' height='24' viewBox='0 0 24 24' xmlns='http://www.w3.org/2000/svg'>"
+    "<defs><linearGradient id='lg' x1='0' y1='0' x2='1' y2='1'>"
+    "<stop offset='0' stop-color='#6d5efc'/><stop offset='.55' stop-color='#a855f7'/><stop offset='1' stop-color='#c026d3'/>"
+    "</linearGradient></defs>"
+    "<path fill='url(#lg)' d='M12 1.5l2.6 6.9 6.9 2.6-6.9 2.6L12 20.5l-2.6-6.9-6.9-2.6 6.9-2.6z'/>"
+    "<circle cx='19.5' cy='4.5' r='1.6' fill='#f59e0b'/></svg>"
+)
+
+# ============================== ФАЙЛЫ / ГОЛОС ==============================
 def extract_text_from_file(uploaded_file) -> str:
     try:
         name = uploaded_file.name.lower()
@@ -281,7 +492,7 @@ def extract_text_from_file(uploaded_file) -> str:
     except Exception as e:
         return f"Ошибка чтения файла: {e}"
 
-def transcribe_audio_google(audio_bytes: bytes) -> str:
+def transcribe_audio(audio_bytes: bytes) -> str:
     try:
         import speech_recognition as sr
         r = sr.Recognizer()
@@ -295,11 +506,11 @@ def transcribe_audio_google(audio_bytes: bytes) -> str:
         finally:
             os.unlink(path)
     except ImportError:
-        return "❌ Установите: pip install SpeechRecognition"
-    except Exception as e:
-        return f"⚠️ Не удалось распознать речь: {e}"
+        return "⚠️ Голос недоступен: добавьте SpeechRecognition в requirements.txt"
+    except Exception:
+        return "⚠️ Не удалось распознать речь — попробуйте говорить чётче"
 
-# ===================== ХРАНИЛИЩЕ ЧАТОВ =====================
+# ============================== ХРАНИЛИЩЕ ==============================
 def load_all():
     if CHATS_FILE.exists():
         try:
@@ -343,12 +554,19 @@ def update_chat(user, chat_id, messages, new_title=None):
 
 def delete_chat(user, chat_id):
     data = load_all()
-    if user in data:
-        data[user] = [c for c in data[user] if c["id"] != chat_id]
-        save_all(data)
+    chats = data.get(user, [])
+    for i, c in enumerate(chats):
+        if c["id"] == chat_id:
+            removed = chats.pop(i)
+            save_all(data)
+            return removed, i
+    return None, None
 
-def clear_chat(user, chat_id):
-    update_chat(user, chat_id, [{"role": "system", "content": SYSTEM_PROMPT}])
+def restore_chat(user, chat, index):
+    data = load_all()
+    data.setdefault(user, [])
+    data[user].insert(min(index, len(data[user])), chat)
+    save_all(data)
 
 def export_txt(user, chat_id):
     chat = next((c for c in get_user_chats(user) if c["id"] == chat_id), None)
@@ -376,7 +594,21 @@ def get_last_active_user():
             best_user = user
     return best_user
 
-# ===================== GIGACHAT API =====================
+def chat_group(updated_iso):
+    try:
+        d = datetime.fromisoformat(updated_iso).date()
+    except Exception:
+        return "Ранее"
+    today = date.today()
+    if d == today:
+        return "Сегодня"
+    if d == today - timedelta(days=1):
+        return "Вчера"
+    if d >= today - timedelta(days=7):
+        return "На этой неделе"
+    return "Ранее"
+
+# ============================== GIGACHAT API ==============================
 def get_gigachat_token():
     tok = st.session_state.get("gc_token")
     exp = st.session_state.get("gc_token_exp", 0)
@@ -422,9 +654,10 @@ def call_api(token, messages, functions=None, temperature=0.7):
     raise Exception(f"REST API error: {resp.status_code}")
 
 def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
+    tools_used = []
     try:
         token = get_gigachat_token()
-        temperature = 0.3 if mode == "Быстрый" else 0.7
+        temperature = 0.3 if mode == "Быстрый" else (0.6 if mode == "Мышление" else 0.7)
         system = SYSTEM_PROMPT + MODE_EXTRA.get(mode, "")
         api_messages = [{"role": "system", "content": system}]
         api_messages += [
@@ -435,9 +668,9 @@ def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
         for _ in range(max_rounds):
             data = call_api(token, api_messages, AVAILABLE_FUNCTIONS, temperature)
             message = data["choices"][0]["message"]
-            if "function_call" in message and message["function_call"]:
-                fc = message["function_call"]
-                name = fc["name"]
+            fc = message.get("function_call")
+            if fc:
+                name = fc.get("name", "")
                 raw = fc.get("arguments", "{}")
                 args = json.loads(raw) if isinstance(raw, str) else (raw or {})
                 if name in FUNCTION_MAP:
@@ -447,41 +680,73 @@ def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
                         result = FUNCTION_MAP[name]()
                 else:
                     result = f"Функция '{name}' не найдена"
+                tools_used.append(name)
                 api_messages.append({"role": "assistant", "content": None, "function_call": fc})
                 api_messages.append({"role": "function", "name": name, "content": result})
                 continue
             last_text = message.get("content", "")
             break
         if last_text:
-            return last_text
+            return last_text, tools_used
         data = call_api(token, api_messages, None, temperature)
-        return data["choices"][0]["message"].get("content", "") or "❌ Пустой ответ."
+        return data["choices"][0]["message"].get("content", "") or "❌ Пустой ответ.", tools_used
     except Exception as e:
-        return "❌ Ошибка GigaChat: " + str(e)
+        return "❌ Ошибка GigaChat: " + str(e), tools_used
 
-# ===================== РЕНДЕР СООБЩЕНИЙ =====================
-def render_message(role, content, attachment=None, welcome=False):
+# ============================== РЕНДЕР ==============================
+def render_message(role, content, attachment=None, tools=None, welcome=False):
     if welcome:
         st.markdown(
-            f'<div class="msg-row welcome"><div class="welcome-text">{content}</div></div>',
+            f'<div class="msg-row welcome"><div class="welcome-wrap">{content}</div></div>',
             unsafe_allow_html=True,
         )
         return
     if role == "user":
-        row_cls, label = "user", "Вы"
         body = html.escape(content).replace("\n", "<br>")
+        chip = f'<div class="file-chip">Файл · {html.escape(attachment)}</div>' if attachment else ""
+        st.markdown(
+            f'<div class="msg-row user"><div class="bubble">{body}{chip}</div></div>',
+            unsafe_allow_html=True,
+        )
     else:
-        row_cls, label = "assistant", "✦ ИИ Ассистент"
-        body = content
-    chip = f'<div class="file-chip">Файл · {html.escape(attachment)}</div>' if attachment else ""
-    markup = (
-        f'<div class="msg-row {row_cls}"><div class="bubble">'
-        f'<div class="sender">{label}</div>\n\n{body}\n\n{chip}'
-        f'</div></div>'
-    )
-    st.markdown(markup, unsafe_allow_html=True)
+        chip = f'<div class="file-chip">Файл · {html.escape(attachment)}</div>' if attachment else ""
+        tool_html = "".join(f'<span class="tool-chip">ƒ {html.escape(t)}</span>' for t in (tools or []))
+        markup = (
+            '<div class="msg-row assistant">'
+            f'<div class="ai-avatar">{SPARKLE_SVG}</div>'
+            '<div class="bubble">'
+            '<div class="sender">Ассистент</div>'
+            f'\n\n{content}\n\n'
+            f'{chip}{tool_html}'
+            '</div></div>'
+        )
+        st.markdown(markup, unsafe_allow_html=True)
 
-# ===================== ИНИЦИАЛИЗАЦИЯ =====================
+def render_typing():
+    st.markdown(
+        '<div class="msg-row assistant">'
+        f'<div class="ai-avatar">{SPARKLE_SVG}</div>'
+        '<div class="bubble"><div class="typing"><span></span><span></span><span></span></div></div>'
+        '</div>',
+        unsafe_allow_html=True,
+    )
+
+def queue_user_message(display, full=None, attachment=None):
+    st.session_state.messages.append({
+        "role": "user",
+        "content": full or display,
+        "display": display,
+        "attachment": attachment,
+    })
+    user_msgs = [m for m in st.session_state.messages if m["role"] == "user"]
+    new_title = None
+    if len(user_msgs) == 1:
+        new_title = display[:42] + ("…" if len(display) > 42 else "")
+    update_chat(st.session_state.username, st.session_state.current_chat_id,
+                st.session_state.messages, new_title)
+    st.session_state.pending_answer = True
+
+# ============================== СЕССИЯ ==============================
 if "username" not in st.session_state:
     st.session_state.username = get_last_active_user() or ""
 if "current_chat_id" not in st.session_state:
@@ -492,158 +757,232 @@ if "pending_file" not in st.session_state:
     st.session_state.pending_file = None
 if "pending_audio" not in st.session_state:
     st.session_state.pending_audio = None
-if "show_attachments" not in st.session_state:
-    st.session_state.show_attachments = False
+if "show_attach" not in st.session_state:
+    st.session_state.show_attach = False
+if "show_voice" not in st.session_state:
+    st.session_state.show_voice = False
 if "thinking_mode" not in st.session_state:
     st.session_state.thinking_mode = "Авто"
 if "pending_answer" not in st.session_state:
     st.session_state.pending_answer = False
+if "up_nonce" not in st.session_state:
+    st.session_state.up_nonce = 0
+if "last_deleted" not in st.session_state:
+    st.session_state.last_deleted = None
 
-# ===================== ЭКРАН ИМЕНИ =====================
+# ============================== ИМЯ ==============================
 if not st.session_state.username:
     with st.container(key="name_card"):
-        st.markdown("<h1 style='font-size:30px;font-weight:300;color:#202124;'>✦ ИИ Ассистент</h1>", unsafe_allow_html=True)
-        st.markdown("<p style='color:#5f6368;'>Добро пожаловать! Как к вам обращаться?</p>", unsafe_allow_html=True)
+        st.markdown(
+            f'<div style="display:flex;justify-content:center;margin-bottom:10px;">{LOGO_SVG}</div>'
+            '<div style="font-size:28px;font-weight:800;letter-spacing:-.5px;color:#1c1b22;">ИИ Ассистент</div>'
+            '<p style="color:#6f6c7a;margin:8px 0 18px 0;">Добро пожаловать! Как к вам обращаться?</p>',
+            unsafe_allow_html=True,
+        )
         with st.form(key="name_form", clear_on_submit=True, border=False):
             name_input = st.text_input("Имя", placeholder="Например: Александр", label_visibility="collapsed")
             name_submitted = st.form_submit_button("Начать общение", use_container_width=True)
         if name_submitted and name_input.strip():
             st.session_state.username = name_input.strip()
-            cid = create_new_chat(st.session_state.username)
-            st.session_state.current_chat_id = cid
-            st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+            st.session_state.current_chat_id = None
             st.rerun()
     st.stop()
 
+# При каждом новом запуске — НОВЫЙ чат (старые доступны в сайдбаре)
 if not st.session_state.current_chat_id:
-    chats = get_user_chats(st.session_state.username)
-    if chats:
-        st.session_state.current_chat_id = chats[0]["id"]
-        st.session_state.messages = chats[0]["messages"]
-    else:
-        cid = create_new_chat(st.session_state.username)
-        st.session_state.current_chat_id = cid
-        st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+    cid = create_new_chat(st.session_state.username)
+    st.session_state.current_chat_id = cid
+    st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
 
-# ===================== САЙДБАР =====================
+# ============================== САЙДБАР ==============================
 with st.sidebar:
     st.markdown(
-        '<div style="display:flex;align-items:center;gap:8px;padding:8px 4px;">'
-        '<span style="font-size:22px;">✦</span>'
-        '<span style="font-size:17px;font-weight:500;color:#202124;">ИИ Ассистент</span></div>',
+        f'<div class="side-logo">{LOGO_SVG}<span class="name">ИИ Ассистент</span></div>',
         unsafe_allow_html=True,
     )
-    if st.button("＋ Новый чат", use_container_width=True, type="primary"):
+    if st.button("＋  Новый чат", key="new_chat", use_container_width=True):
         cid = create_new_chat(st.session_state.username)
         st.session_state.current_chat_id = cid
         st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
         st.session_state.pending_file = None
         st.session_state.pending_audio = None
         st.session_state.pending_answer = False
+        st.session_state.show_attach = False
+        st.session_state.show_voice = False
         st.rerun()
 
-    st.markdown("<hr>", unsafe_allow_html=True)
-    st.markdown('<div class="sidebar-title">История чатов</div>', unsafe_allow_html=True)
+    st.text_input("Поиск", placeholder="Поиск в чатах…", key="chat_search", label_visibility="collapsed")
+
+    if st.session_state.last_deleted:
+        ld = st.session_state.last_deleted
+        if st.button(f"↩ Восстановить «{ld['chat']['title'][:22]}»", key="undo_del", use_container_width=True):
+            restore_chat(st.session_state.username, ld["chat"], ld["index"])
+            st.session_state.last_deleted = None
+            st.toast("Чат восстановлен")
+            st.rerun()
+
     chats = get_user_chats(st.session_state.username)
+    query = (st.session_state.get("chat_search") or "").strip().lower()
+    if query:
+        chats = [
+            c for c in chats
+            if query in c["title"].lower()
+            or any(query in (m.get("display") or m.get("content") or "").lower() for m in c["messages"])
+        ]
+
+    st.markdown('<div class="sidebar-title">История чатов</div>', unsafe_allow_html=True)
     if not chats:
-        st.caption("Нет сохранённых чатов")
-    for chat in chats:
-        active = chat["id"] == st.session_state.current_chat_id
-        c1, c2 = st.columns([0.85, 0.15])
-        with c1:
-            if st.button(
-                ("▸ " if active else "") + chat["title"][:28],
-                key=f"open_{chat['id']}",
-                use_container_width=True,
-                type="primary" if active else "secondary",
-            ):
-                st.session_state.current_chat_id = chat["id"]
-                st.session_state.messages = chat["messages"]
-                st.session_state.pending_file = None
-                st.session_state.pending_audio = None
-                st.session_state.pending_answer = False
-                st.rerun()
-        with c2:
-            if st.button("✕", key=f"del_{chat['id']}", help="Удалить чат"):
-                delete_chat(st.session_state.username, chat["id"])
-                if st.session_state.current_chat_id == chat["id"]:
-                    st.session_state.current_chat_id = None
-                    st.session_state.messages = []
-                st.rerun()
+        st.caption("Ничего не найдено" if query else "Пока пусто — начните диалог")
+    else:
+        groups = {}
+        for c in chats:
+            groups.setdefault(chat_group(c.get("updated_at", "")), []).append(c)
+        for gname in ["Сегодня", "Вчера", "На этой неделе", "Ранее"]:
+            if gname not in groups:
+                continue
+            st.markdown(f'<div class="sidebar-title" style="margin-top:10px;">{gname}</div>', unsafe_allow_html=True)
+            for chat in groups[gname]:
+                active = chat["id"] == st.session_state.current_chat_id
+                row_key = f"chatrow_active_{chat['id']}" if active else f"chatrow_{chat['id']}"
+                with st.container(key=row_key):
+                    c1, c2 = st.columns([0.86, 0.14], vertical_alignment="center")
+                    with c1:
+                        if st.button(chat["title"][:30], key=f"open_{chat['id']}", use_container_width=True):
+                            st.session_state.current_chat_id = chat["id"]
+                            st.session_state.messages = chat["messages"]
+                            st.session_state.pending_file = None
+                            st.session_state.pending_audio = None
+                            st.session_state.pending_answer = False
+                            st.session_state.show_attach = False
+                            st.session_state.show_voice = False
+                            st.rerun()
+                    with c2:
+                        if st.button("✕", key=f"del_{chat['id']}", help="Удалить чат"):
+                            removed, idx = delete_chat(st.session_state.username, chat["id"])
+                            if removed:
+                                st.session_state.last_deleted = {"chat": removed, "index": idx}
+                            if st.session_state.current_chat_id == chat["id"]:
+                                st.session_state.current_chat_id = None
+                                st.session_state.messages = []
+                                st.session_state.pending_answer = False
+                            st.toast("Чат удалён — можно восстановить")
+                            st.rerun()
 
     st.markdown("<hr>", unsafe_allow_html=True)
-    st.markdown('<div class="sidebar-title">Управление</div>', unsafe_allow_html=True)
-    if st.button("Очистить чат", use_container_width=True):
-        clear_chat(st.session_state.username, st.session_state.current_chat_id)
-        st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
-        st.rerun()
+    st.markdown('<div class="sidebar-title">Текущий чат</div>', unsafe_allow_html=True)
+    with st.container(key="clear_chat"):
+        st.markdown('<div class="side-ghost">', unsafe_allow_html=True)
+        if st.button("⌫  Очистить сообщения", key="clear_btn", use_container_width=True):
+            st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+            update_chat(st.session_state.username, st.session_state.current_chat_id, st.session_state.messages)
+            st.session_state.pending_answer = False
+            st.toast("Сообщения очищены")
+            st.rerun()
+        st.markdown('</div>', unsafe_allow_html=True)
 
-    st.markdown('<div class="sidebar-title">Экспорт</div>', unsafe_allow_html=True)
     txt = export_txt(st.session_state.username, st.session_state.current_chat_id)
     if txt:
-        st.download_button("↓ TXT", txt,
+        st.download_button("↧  Скачать TXT", txt,
             file_name=f"chat_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt",
             mime="text/plain", use_container_width=True)
     js = export_json(st.session_state.username, st.session_state.current_chat_id)
     if js and js != "{}":
-        st.download_button("↓ JSON", js,
+        st.download_button("↧  Скачать JSON", js,
             file_name=f"chat_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json",
             mime="application/json", use_container_width=True)
 
     st.markdown("<hr>", unsafe_allow_html=True)
     st.markdown(
-        f'<div style="display:flex;align-items:center;gap:10px;padding:6px 4px;">'
-        f'<div class="user-avatar">{html.escape(st.session_state.username[0].upper())}</div>'
-        f'<div style="color:#202124;font-size:14px;">{html.escape(st.session_state.username)}</div></div>',
+        f'<div class="user-card"><div class="user-avatar">{html.escape(st.session_state.username[0].upper())}</div>'
+        f'<div><div class="uname">{html.escape(st.session_state.username)}</div>'
+        '<div class="usub">Чаты сохраняются автоматически</div></div></div>',
         unsafe_allow_html=True,
     )
-    if st.button("Сменить имя", use_container_width=True):
-        st.session_state.username = ""
-        st.session_state.current_chat_id = None
-        st.session_state.messages = []
-        st.session_state.pending_file = None
-        st.session_state.pending_audio = None
-        st.session_state.pending_answer = False
-        st.rerun()
+    with st.container(key="change_user"):
+        st.markdown('<div class="side-ghost">', unsafe_allow_html=True)
+        if st.button("⇄  Сменить имя", key="change_btn", use_container_width=True):
+            st.session_state.username = ""
+            st.session_state.current_chat_id = None
+            st.session_state.messages = []
+            st.session_state.pending_file = None
+            st.session_state.pending_audio = None
+            st.session_state.pending_answer = False
+            st.session_state.last_deleted = None
+            st.rerun()
+        st.markdown('</div>', unsafe_allow_html=True)
 
-# ===================== ОСНОВНАЯ ОБЛАСТЬ =====================
+# ============================== ВЕРХНЯЯ ПАНЕЛЬ ==============================
 st.markdown(
-    '<div class="top-nav"><div class="nav-logo">✦ ИИ Ассистент</div>'
-    '<div class="nav-pill">Режим ИИ</div></div>',
+    f'<div class="top-nav"><div class="nav-logo">{LOGO_SVG}ИИ Ассистент</div>'
+    '<div class="nav-pill">Режим ИИ</div>'
+    '<div class="nav-model"><span class="nav-dot"></span>GigaChat · онлайн</div></div>',
     unsafe_allow_html=True,
 )
 
+# ============================== ЛЕНТА ЧАТА ==============================
 visible = [m for m in st.session_state.messages if m["role"] in ("user", "assistant")]
+
 if not visible and not st.session_state.pending_answer:
-    render_message("assistant", f"Привет, {html.escape(st.session_state.username)}! Чем я могу помочь?", welcome=True)
+    render_message(
+        "assistant",
+        f'<div class="welcome-hi">Привет, {html.escape(st.session_state.username)}</div>'
+        '<div class="welcome-sub">Спросите что угодно — или начните с идеи ниже</div>',
+        welcome=True,
+    )
+    suggestions = [
+        "Объясни, как работает нейросеть, простыми словами",
+        "Посчитай: (254 × 89 + 17) ÷ 3",
+        "Напиши короткое стихотворение о программисте",
+        "Составь план изучения Python на месяц",
+    ]
+    r1 = st.columns(2)
+    r2 = st.columns(2)
+    clicked = None
+    for i, (col, text) in enumerate(zip([r1[0], r1[1], r2[0], r2[1]], suggestions)):
+        with col:
+            if st.button(text, key=f"sug_{i}", use_container_width=True):
+                clicked = text
+    if clicked:
+        queue_user_message(clicked)
+        st.rerun()
 
 for m in visible:
     text = m.get("display") or m.get("content", "")
     if text:
-        render_message(m["role"], text, attachment=m.get("attachment"))
+        render_message(m["role"], text, attachment=m.get("attachment"), tools=m.get("tools"))
 
-# --- Фаза 2: генерация ответа (сообщение пользователя уже в чате) ---
+# ============================== ГЕНЕРАЦИЯ ОТВЕТА ==============================
 if st.session_state.pending_answer:
     st.session_state.pending_answer = False
-    with st.spinner("Думаю…"):
-        answer = call_gigachat_with_tools(
-            st.session_state.messages, mode=st.session_state.thinking_mode
-        )
-    st.session_state.messages.append({"role": "assistant", "content": answer})
+    render_typing()
+    answer, tools_used = call_gigachat_with_tools(
+        st.session_state.messages, mode=st.session_state.thinking_mode
+    )
+    st.session_state.messages.append({"role": "assistant", "content": answer, "tools": tools_used})
     update_chat(st.session_state.username, st.session_state.current_chat_id, st.session_state.messages)
     st.rerun()
 
-# ===================== ПАНЕЛЬ ВЛОЖЕНИЙ =====================
-if st.session_state.show_attachments:
-    with st.container(key="attach_panel"):
-        c1, c2 = st.columns(2)
-        with c1:
-            st.markdown('<div class="attach-header">Файл</div>', unsafe_allow_html=True)
+# ============================== КОМПОЗЕР ==============================
+with st.container(key="composer"):
+
+    if st.session_state.show_attach:
+        with st.container(key="attach_box"):
+            h1, h2 = st.columns([0.8, 0.2], vertical_alignment="center")
+            with h1:
+                st.markdown('<div class="panel-head"><span class="pdot" style="background:#6d5efc;"></span>Прикрепить файл</div>', unsafe_allow_html=True)
+            with h2:
+                with st.container(key="close_attach"):
+                    st.markdown('<div class="panel-close">', unsafe_allow_html=True)
+                    if st.button("Свернуть", key="close_attach_btn", use_container_width=True):
+                        st.session_state.show_attach = False
+                        st.rerun()
+                    st.markdown('</div>', unsafe_allow_html=True)
             up = st.file_uploader(
-                "Выберите файл",
+                "Файл",
                 type=["txt", "md", "py", "js", "html", "css", "json", "csv", "xml",
                       "yaml", "yml", "log", "pdf", "docx", "xlsx", "xls"],
-                key="file_up", label_visibility="collapsed",
+                key=f"file_up_{st.session_state.up_nonce}",
+                label_visibility="collapsed",
             )
             if up is not None:
                 if len(up.getvalue()) / (1024 * 1024) > 10:
@@ -651,35 +990,56 @@ if st.session_state.show_attachments:
                     st.session_state.pending_file = None
                 else:
                     st.session_state.pending_file = up
-                    st.caption(f"Прикреплён: {up.name}")
             else:
                 st.session_state.pending_file = None
-        with c2:
-            st.markdown('<div class="attach-header">Голосовое сообщение</div>', unsafe_allow_html=True)
+            st.caption("PDF · Word · Excel · TXT · код — до 10 МБ")
+
+    if st.session_state.show_voice:
+        with st.container(key="voice_box"):
+            h1, h2 = st.columns([0.8, 0.2], vertical_alignment="center")
+            with h1:
+                st.markdown('<div class="panel-head"><span class="pdot" style="background:#c026d3;"></span>Голосовое сообщение</div>', unsafe_allow_html=True)
+            with h2:
+                with st.container(key="close_voice"):
+                    st.markdown('<div class="panel-close">', unsafe_allow_html=True)
+                    if st.button("Свернуть", key="close_voice_btn", use_container_width=True):
+                        st.session_state.show_voice = False
+                        st.rerun()
+                    st.markdown('</div>', unsafe_allow_html=True)
             if hasattr(st, "audio_input"):
-                audio = st.audio_input("Запись", key="audio_rec", label_visibility="collapsed")
+                audio = st.audio_input("Запись", key=f"audio_rec_{st.session_state.up_nonce}", label_visibility="collapsed")
             else:
-                audio = st.file_uploader("Аудио WAV", type=["wav"], key="audio_rec", label_visibility="collapsed")
+                audio = st.file_uploader("Аудио WAV", type=["wav"], key=f"audio_rec_{st.session_state.up_nonce}", label_visibility="collapsed")
             if audio is not None:
                 st.session_state.pending_audio = audio
-                st.caption("Запись готова — нажмите ↑")
+                st.markdown('<div class="voice-ok">● Запись готова — нажмите стрелку, я переведу голос в текст</div>', unsafe_allow_html=True)
             else:
                 st.session_state.pending_audio = None
-        if st.button("Закрыть панель", use_container_width=True):
-            st.session_state.show_attachments = False
-            st.rerun()
+                st.markdown('<div class="voice-hint">Нажмите кнопку записи и говорите. Распознавание — русский язык.</div>', unsafe_allow_html=True)
 
-# ===================== КОМПОЗЕР =====================
-with st.container(key="composer"):
-    c_attach, c_form = st.columns([0.08, 0.92], vertical_alignment="center")
-    with c_attach:
-        attach_clicked = st.button("＋", key="btn_attach", help="Прикрепить файл или голос")
+    chips = []
+    if st.session_state.pending_file is not None:
+        chips.append(("chip_file", f"{st.session_state.pending_file.name}  ✕", "file"))
+    if st.session_state.pending_audio is not None:
+        chips.append(("chip_audio", "Голосовое готово  ✕", "audio"))
+    detach = None
+    if chips:
+        chip_cols = st.columns(len(chips))
+        for col, (key, label, kind) in zip(chip_cols, chips):
+            with col:
+                if st.button(label, key=key, help="Открепить"):
+                    detach = kind
+
+    c_plus, c_form, c_mic = st.columns([0.09, 0.82, 0.09], vertical_alignment="center")
+    with c_plus:
+        with st.container(key="plus_wrap_on" if st.session_state.show_attach else "plus_wrap"):
+            plus_clicked = st.button("＋", key="btn_plus", help="Прикрепить файл")
     with c_form:
         with st.form(key="chat_form", clear_on_submit=True, border=False):
-            c_text, c_mode, c_send = st.columns([0.66, 0.24, 0.10], vertical_alignment="center")
+            c_text, c_mode, c_send = st.columns([0.62, 0.26, 0.12], vertical_alignment="center")
             with c_text:
                 user_input = st.text_input(
-                    "Сообщение", placeholder="Задайте вопрос",
+                    "Сообщение", placeholder="Задайте вопрос…",
                     key="user_text", label_visibility="collapsed",
                 )
             with c_mode:
@@ -690,10 +1050,28 @@ with st.container(key="composer"):
                 )
             with c_send:
                 submitted = st.form_submit_button("↑", help="Отправить")
+    with c_mic:
+        with st.container(key="mic_wrap_on" if st.session_state.show_voice else "mic_wrap"):
+            mic_clicked = st.button("🎙", key="btn_mic", help="Записать голосовое")
 
-# ===================== ОБРАБОТКА =====================
-if attach_clicked:
-    st.session_state.show_attachments = not st.session_state.show_attachments
+# ============================== ОБРАБОТКА ==============================
+if detach == "file":
+    st.session_state.pending_file = None
+    st.session_state.up_nonce += 1
+    st.rerun()
+if detach == "audio":
+    st.session_state.pending_audio = None
+    st.session_state.up_nonce += 1
+    st.rerun()
+
+if plus_clicked:
+    st.session_state.show_attach = not st.session_state.show_attach
+    st.session_state.show_voice = False
+    st.rerun()
+
+if mic_clicked:
+    st.session_state.show_voice = not st.session_state.show_voice
+    st.session_state.show_attach = False
     st.rerun()
 
 if submitted:
@@ -703,8 +1081,9 @@ if submitted:
     if st.session_state.pending_audio is not None:
         audio_bytes = st.session_state.pending_audio.getvalue()
         if len(audio_bytes) > 1000:
-            t = transcribe_audio_google(audio_bytes)
-            if t and not t.startswith(("❌", "⚠️")):
+            with st.spinner("Распознаю речь…"):
+                t = transcribe_audio(audio_bytes)
+            if t and not t.startswith("⚠️"):
                 text = (text + " " + t).strip() if text else t
             else:
                 st.toast(t or "Не удалось распознать голос")
@@ -714,27 +1093,15 @@ if submitted:
         file_text = extract_text_from_file(st.session_state.pending_file)
 
     if not text and not file_text:
-        st.toast("Введите сообщение или прикрепите файл")
+        st.toast("Введите сообщение, прикрепите файл или запишите голос")
     else:
         st.session_state.thinking_mode = mode_value
         display = text if text else "Проанализируй прикреплённый файл"
         full = f"{display}\n\n[Содержимое файла {fname}]\n{file_text}" if file_text else display
-
-        st.session_state.messages.append({
-            "role": "user", "content": full, "display": display, "attachment": fname,
-        })
-
-        user_msgs = [m for m in st.session_state.messages if m["role"] == "user"]
-        new_title = None
-        if len(user_msgs) == 1:
-            new_title = display[:40] + ("…" if len(display) > 40 else "")
-        update_chat(st.session_state.username, st.session_state.current_chat_id,
-                    st.session_state.messages, new_title)
-
+        queue_user_message(display, full=full, attachment=fname)
         st.session_state.pending_file = None
         st.session_state.pending_audio = None
-        st.session_state.show_attachments = False
-        st.session_state.pop("file_up", None)
-        st.session_state.pop("audio_rec", None)
-        st.session_state.pending_answer = True
+        st.session_state.show_attach = False
+        st.session_state.show_voice = False
+        st.session_state.up_nonce += 1
         st.rerun()
