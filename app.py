@@ -11,129 +11,127 @@ import warnings
 
 warnings.filterwarnings('ignore')
 
-# ===== ПУТЬ К ФАЙЛУ ХРАНЕНИЯ ЧАТОВ =====
 CHATS_FILE = Path(__file__).parent / "user_chats.json"
 
-# ===== БАЗОВЫЕ НАСТРОЙКИ =====
 st.set_page_config(
     page_title="ИИ Ассистент",
-    page_icon="🤖",
+    page_icon="✨",
     layout="wide",
     initial_sidebar_state="expanded"
 )
 
-# ===== КАСТОМНЫЙ CSS В СТИЛЕ GOOGLE GEMINI =====
+# ===== CSS В СТИЛЕ GOOGLE GEMINI =====
 st.markdown("""
 <style>
-/* Общий фон */
+/* ===== ОБЩИЙ ФОН ===== */
 .stApp {
-    background-color: #ffffff;
+    background-color: #ffffff !important;
 }
 
-/* Скрываем стандартный заголовок */
 header[data-testid="stHeader"] {
     display: none;
 }
 
-/* ===== САЙДБАР В СТИЛЕ GEMINI ===== */
+footer {
+    display: none !important;
+}
+
+/* ===== ТЁМНЫЙ САЙДБАР КАК У GEMINI ===== */
 section[data-testid="stSidebar"] {
-    background-color: #f0f4f9 !important;
-    border-right: 1px solid #e0e0e0 !important;
-    padding: 16px 12px !important;
+    background-color: #1a1a1a !important;
+    border-right: none !important;
+    padding: 0 !important;
+    min-width: 280px !important;
+    max-width: 280px !important;
 }
 
-/* Кнопка "Новый чат" */
-div[data-testid="stSidebar"] button[kind="primary"] {
-    width: 100%;
-    border-radius: 24px;
-    background: linear-gradient(135deg, #4285f4, #9c27b0);
-    color: white;
-    border: none;
-    padding: 12px 20px;
-    font-size: 14px;
-    font-weight: 500;
-    margin-bottom: 16px;
-    box-shadow: 0 2px 8px rgba(66, 133, 244, 0.3);
+section[data-testid="stSidebar"] .stMarkdown {
+    color: #ffffff !important;
 }
 
-div[data-testid="stSidebar"] button[kind="primary"]:hover {
-    box-shadow: 0 4px 12px rgba(66, 133, 244, 0.4);
+section[data-testid="stSidebar"] hr {
+    border-color: #3c4043 !important;
+    margin: 12px 16px !important;
 }
 
-/* Кнопки в сайдбаре */
-div[data-testid="stSidebar"] button[kind="secondary"] {
-    width: 100%;
-    border-radius: 8px;
-    border: none;
-    background: transparent;
-    padding: 8px 12px;
-    text-align: left;
-    font-size: 13px;
-    color: #333;
-    margin: 2px 0;
+/* Кнопка "Новый чат" — белая, скруглённая */
+section[data-testid="stSidebar"] button[kind="primary"] {
+    background-color: #ffffff !important;
+    color: #1a1a1a !important;
+    border: none !important;
+    border-radius: 24px !important;
+    padding: 10px 20px !important;
+    font-size: 14px !important;
+    font-weight: 500 !important;
+    margin: 16px !important;
+    width: calc(100% - 32px) !important;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.2) !important;
 }
 
-div[data-testid="stSidebar"] button[kind="secondary"]:hover {
-    background-color: #e8eaed;
+section[data-testid="stSidebar"] button[kind="primary"]:hover {
+    background-color: #f1f3f4 !important;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.3) !important;
+}
+
+/* Кнопки в сайдбаре — прозрачные */
+section[data-testid="stSidebar"] button[kind="secondary"] {
+    background-color: transparent !important;
+    color: #e8eaed !important;
+    border: none !important;
+    border-radius: 8px !important;
+    padding: 8px 12px !important;
+    font-size: 13px !important;
+    text-align: left !important;
+    margin: 2px 8px !important;
+    width: calc(100% - 16px) !important;
+}
+
+section[data-testid="stSidebar"] button[kind="secondary"]:hover {
+    background-color: #3c4043 !important;
 }
 
 /* Активный чат */
-div[data-testid="stSidebar"] button[kind="secondary"][data-baseweb="button"]:last-child {
-    background-color: #e8f0fe;
-    color: #1a73e8;
+section[data-testid="stSidebar"] button[kind="secondary"][data-baseweb="button"] {
+    background-color: transparent !important;
 }
 
-/* Разделители */
-hr {
-    margin: 12px 0;
-    border-color: #e0e0e0;
-}
-
-/* Заголовки разделов */
+/* Заголовки разделов в сайдбаре */
 .sidebar-section-title {
     font-size: 11px;
-    color: #5f6368;
+    color: #9aa0a6 !important;
     text-transform: uppercase;
     letter-spacing: 0.5px;
-    margin: 16px 0 8px 8px;
-    font-weight: 600;
+    margin: 16px 16px 8px 16px !important;
+    font-weight: 500;
 }
 
-/* ===== СООБЩЕНИЯ В СТИЛЕ GEMINI ===== */
-
-/* Скрываем стандартные аватары */
+/* ===== СООБЩЕНИЯ БЕЗ РАМОК ===== */
 div[data-testid="stChatAvatar"] {
     display: none !important;
 }
 
-/* Контейнер сообщения */
 .msg-container {
     display: flex;
     align-items: flex-start;
     gap: 16px;
-    padding: 20px 24px;
+    padding: 16px 24px;
     margin: 0;
     max-width: 100%;
 }
 
-/* Сообщение пользователя — справа */
 .msg-user {
-    background-color: #f0f4ff !important;
+    background-color: transparent !important;
     margin-left: auto !important;
     flex-direction: row-reverse;
-    border-radius: 20px 20px 4px 20px;
     max-width: 70%;
 }
 
-/* Сообщение ассистента — слева */
 .msg-assistant {
     background-color: transparent !important;
     margin-right: auto !important;
-    border-radius: 20px 20px 20px 4px;
     max-width: 85%;
 }
 
-/* Приветствие — по центру */
 .msg-welcome {
     background-color: transparent !important;
     border: none !important;
@@ -142,29 +140,28 @@ div[data-testid="stChatAvatar"] {
     padding: 60px 20px !important;
 }
 
-/* Круглые иконки */
 .msg-icon {
-    width: 36px;
-    height: 36px;
+    width: 32px;
+    height: 32px;
     border-radius: 50%;
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 18px;
+    font-size: 14px;
     flex-shrink: 0;
+    font-weight: 600;
 }
 
 .msg-icon-user {
-    background: linear-gradient(135deg, #4285f4, #34a853);
+    background: #1a73e8;
     color: white;
 }
 
 .msg-icon-assistant {
-    background: linear-gradient(135deg, #9c27b0, #e91e63);
+    background: linear-gradient(135deg, #4285f4, #9c27b0);
     color: white;
 }
 
-/* Содержимое */
 .msg-content {
     flex: 1;
     font-size: 15px;
@@ -198,6 +195,7 @@ div[data-testid="stChatAvatar"] {
 .msg-content pre code {
     background: transparent;
     padding: 0;
+    color: #d4d4d4;
 }
 
 .msg-content ul, .msg-content ol {
@@ -209,25 +207,57 @@ div[data-testid="stChatAvatar"] {
     margin: 6px 0;
 }
 
-/* ===== ПОЛЕ ВВОДА В СТИЛЕ GEMINI ===== */
-
-/* Скрываем стандартный chat_input */
-div[data-testid="stChatInput"] {
-    display: none !important;
+/* Имя отправителя над сообщением */
+.msg-sender {
+    font-size: 12px;
+    font-weight: 600;
+    color: #5f6368;
+    margin-bottom: 4px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
 }
 
-/* Кастомное поле ввода */
-.chat-input-container {
+/* Кнопки действий под сообщением */
+.msg-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+    opacity: 0;
+    transition: opacity 0.2s;
+}
+
+.msg-container:hover .msg-actions {
+    opacity: 1;
+}
+
+.action-btn {
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    font-size: 16px;
+    padding: 4px 8px;
+    border-radius: 50%;
+    color: #5f6368;
+    transition: background 0.2s;
+}
+
+.action-btn:hover {
+    background-color: #f1f3f4;
+    color: #202124;
+}
+
+/* ===== ПОЛЕ ВВОДА ПО ЦЕНТРУ ===== */
+.chat-input-wrapper {
     position: fixed;
     bottom: 24px;
     left: 50%;
     transform: translateX(-50%);
-    width: calc(100% - 320px);
-    max-width: 800px;
+    width: calc(100% - 340px);
+    max-width: 720px;
     z-index: 1000;
 }
 
-.chat-input-wrapper {
+.chat-input-box {
     background: white;
     border: 1px solid #dadce0;
     border-radius: 24px;
@@ -239,12 +269,11 @@ div[data-testid="stChatInput"] {
     transition: box-shadow 0.2s;
 }
 
-.chat-input-wrapper:focus-within {
+.chat-input-box:focus-within {
     box-shadow: 0 4px 16px rgba(0,0,0,0.12);
     border-color: #4285f4;
 }
 
-/* Кнопки в поле ввода */
 .input-btn {
     width: 36px;
     height: 36px;
@@ -258,13 +287,14 @@ div[data-testid="stChatInput"] {
     justify-content: center;
     transition: background 0.2s;
     flex-shrink: 0;
+    color: #5f6368;
 }
 
 .input-btn:hover {
     background-color: #f1f3f4;
+    color: #202124;
 }
 
-/* Текстовое поле */
 .chat-text-input {
     flex: 1;
     border: none !important;
@@ -275,18 +305,12 @@ div[data-testid="stChatInput"] {
     color: #202124;
 }
 
-.chat-text-input:focus {
-    box-shadow: none !important;
-    border: none !important;
-}
-
-/* Кнопка отправки */
 .send-btn {
     width: 36px;
     height: 36px;
     border-radius: 50%;
     border: none;
-    background: linear-gradient(135deg, #4285f4, #9c27b0);
+    background: #1a73e8;
     color: white;
     cursor: pointer;
     font-size: 16px;
@@ -303,15 +327,20 @@ div[data-testid="stChatInput"] {
 
 /* Панель прикрепления */
 .attachment-panel {
+    position: fixed;
+    bottom: 100px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: calc(100% - 340px);
+    max-width: 720px;
     background: white;
     border: 1px solid #dadce0;
     border-radius: 16px;
     padding: 16px;
-    margin-bottom: 12px;
-    box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+    box-shadow: 0 4px 16px rgba(0,0,0,0.12);
+    z-index: 999;
 }
 
-/* Индикатор файла */
 .file-indicator {
     background-color: #e8f5e9;
     border: 1px solid #81c784;
@@ -324,19 +353,19 @@ div[data-testid="stChatInput"] {
     font-size: 13px;
 }
 
-/* Скрываем footer */
-footer {
-    display: none !important;
+/* Отступ для основного контента */
+.block-container {
+    padding-bottom: 120px !important;
 }
 
-/* Отступ для основного контента (чтобы поле ввода не перекрывало) */
-.block-container {
-    padding-bottom: 100px !important;
+/* Скрываем стандартный chat_input */
+div[data-testid="stChatInput"] {
+    display: none !important;
 }
 
 /* Стили для кнопок form_submit */
 .stForm button[type="submit"] {
-    background: linear-gradient(135deg, #4285f4, #9c27b0) !important;
+    background: #1a73e8 !important;
     color: white !important;
     border-radius: 24px !important;
     padding: 12px 24px !important;
@@ -345,13 +374,67 @@ footer {
     font-weight: 500 !important;
 }
 
-/* Убираем label у text_input */
 .stTextInput > div > div > label {
     display: none !important;
 }
 
 .stTextInput > div {
     padding: 0 !important;
+}
+
+/* Аватар пользователя в сайдбаре */
+.user-avatar {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: #1a73e8;
+    color: white;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    font-weight: 600;
+    margin-right: 12px;
+    flex-shrink: 0;
+}
+
+/* Верхняя панель навигации */
+.top-nav {
+    display: flex;
+    align-items: center;
+    padding: 12px 24px;
+    border-bottom: 1px solid #e8eaed;
+    background: white;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+}
+
+.nav-logo {
+    font-size: 20px;
+    font-weight: 500;
+    color: #202124;
+    margin-right: 24px;
+}
+
+.nav-item {
+    padding: 8px 16px;
+    border-radius: 16px;
+    font-size: 14px;
+    color: #5f6368;
+    cursor: pointer;
+    margin-right: 8px;
+    transition: background 0.2s;
+}
+
+.nav-item:hover {
+    background-color: #f1f3f4;
+}
+
+.nav-item.active {
+    background-color: #e8f0fe;
+    color: #1a73e8;
+    font-weight: 500;
 }
 </style>
 """, unsafe_allow_html=True)
@@ -360,7 +443,6 @@ footer {
 GIGACHAT_AUTH_KEY = "MDFhMjMwNmQtMzM4ZS03YjZjLWE3OTQtNDhhYjk1ZGJhNGZkOmUxOGQzMGJlLWJiOTAtNGFjNC1iNGQwLTg4M2Q5MTdiMjhiNQ=="
 RQ_UID = "d785f26e-2ad0-4023-b5cd-96fd1da24e97"
 
-# ===== СИСТЕМНЫЙ ПРОМПТ =====
 SYSTEM_PROMPT = """
 Ты — высококвалифицированный ИИ-ассистент широкого профиля.
 
@@ -376,7 +458,6 @@ SYSTEM_PROMPT = """
 9. ПОЛНОТА ОТВЕТА: всегда давай полный, завершённый ответ одним сообщением. Не разбивай ответ на части.
 """
 
-# ===== ОПИСАНИЕ ФУНКЦИЙ =====
 AVAILABLE_FUNCTIONS = [
     {
         "name": "calculate",
@@ -396,7 +477,6 @@ AVAILABLE_FUNCTIONS = [
     }
 ]
 
-# ===== PYTHON-ФУНКЦИИ =====
 def calculate(expression: str) -> str:
     try:
         safe_dict = {
@@ -412,20 +492,17 @@ def calculate(expression: str) -> str:
     except Exception as e:
         return f"Ошибка вычисления: {e}"
 
-
 def get_current_time() -> str:
     now = datetime.now()
     weekdays = ["Понедельник", "Вторник", "Среда", "Четверг",
                 "Пятница", "Суббота", "Воскресенье"]
     return f"{now.strftime('%d.%m.%Y %H:%M:%S')}, {weekdays[now.weekday()]}"
 
-
 FUNCTION_MAP = {
     "calculate": calculate,
     "get_current_time": get_current_time
 }
 
-# ===== ИЗВЛЕЧЕНИЕ ТЕКСТА ИЗ ФАЙЛОВ =====
 def extract_text_from_file(uploaded_file) -> str:
     try:
         name = uploaded_file.name.lower()
@@ -491,8 +568,6 @@ def extract_text_from_file(uploaded_file) -> str:
     except Exception as e:
         return f"Ошибка обработки файла: {e}"
 
-
-# ===== РАСПОЗНАВАНИЕ РЕЧИ =====
 def transcribe_audio_google(audio_bytes: bytes) -> str:
     try:
         import speech_recognition as sr
@@ -511,8 +586,6 @@ def transcribe_audio_google(audio_bytes: bytes) -> str:
     except Exception as e:
         return f"Ошибка распознавания: {e}"
 
-
-# ===== ХРАНЕНИЕ ЧАТОВ =====
 def load_user_chats():
     if CHATS_FILE.exists():
         try:
@@ -522,16 +595,13 @@ def load_user_chats():
             return {}
     return {}
 
-
 def save_user_chats(chats_data):
     with open(CHATS_FILE, "w", encoding="utf-8") as f:
         json.dump(chats_data, f, ensure_ascii=False, indent=2)
 
-
 def get_user_chats(username: str):
     all_chats = load_user_chats()
     return all_chats.get(username, [])
-
 
 def create_new_chat(username: str, title: str = "Новый чат"):
     all_chats = load_user_chats()
@@ -548,7 +618,6 @@ def create_new_chat(username: str, title: str = "Новый чат"):
     save_user_chats(all_chats)
     return new_chat["id"]
 
-
 def update_chat(username: str, chat_id: str, messages: list, new_title: str = None):
     all_chats = load_user_chats()
     if username in all_chats:
@@ -561,13 +630,11 @@ def update_chat(username: str, chat_id: str, messages: list, new_title: str = No
                 break
         save_user_chats(all_chats)
 
-
 def delete_user_chat(username: str, chat_id: str):
     all_chats = load_user_chats()
     if username in all_chats:
         all_chats[username] = [c for c in all_chats[username] if c["id"] != chat_id]
         save_user_chats(all_chats)
-
 
 def clear_chat_messages(username: str, chat_id: str):
     all_chats = load_user_chats()
@@ -579,7 +646,6 @@ def clear_chat_messages(username: str, chat_id: str):
                 break
         save_user_chats(all_chats)
 
-
 def export_chat_as_txt(username: str, chat_id: str) -> str:
     all_chats = load_user_chats()
     if username not in all_chats:
@@ -590,12 +656,11 @@ def export_chat_as_txt(username: str, chat_id: str) -> str:
     lines = [f"Чат: {chat['title']}", f"Дата: {chat['created_at']}", "=" * 50, ""]
     for msg in chat["messages"]:
         if msg["role"] == "user":
-            lines.append(f"👤 Вы: {msg.get('content', '')}")
+            lines.append(f"Вы: {msg.get('content', '')}")
         elif msg["role"] == "assistant":
-            lines.append(f"🤖 Ассистент: {msg.get('content', '')}")
+            lines.append(f"Ассистент: {msg.get('content', '')}")
         lines.append("")
     return "\n".join(lines)
-
 
 def export_chat_as_json(username: str, chat_id: str) -> str:
     all_chats = load_user_chats()
@@ -606,8 +671,6 @@ def export_chat_as_json(username: str, chat_id: str) -> str:
         return "{}"
     return json.dumps(chat, ensure_ascii=False, indent=2)
 
-
-# ===== ВОССТАНОВЛЕНИЕ ПОЛЬЗОВАТЕЛЯ =====
 def get_last_active_user():
     all_chats = load_user_chats()
     if not all_chats:
@@ -622,8 +685,6 @@ def get_last_active_user():
                 latest_user = username
     return latest_user
 
-
-# ===== GIGACHAT API =====
 def get_gigachat_token():
     response = requests.post(
         "https://ngw.devices.sberbank.ru:9443/api/v2/oauth",
@@ -640,7 +701,6 @@ def get_gigachat_token():
     if response.status_code == 200:
         return response.json()["access_token"]
     raise Exception(f"Ошибка токена: {response.status_code}")
-
 
 def call_gigachat_api(token, messages, functions=None, temperature=0.7):
     url = "https://gigachat.devices.sberbank.ru/api/v1/chat/completions"
@@ -662,7 +722,6 @@ def call_gigachat_api(token, messages, functions=None, temperature=0.7):
     if response.status_code == 200:
         return response.json()
     raise Exception(f"REST API error: {response.status_code}")
-
 
 def call_gigachat_with_tools(messages, max_tool_rounds=5):
     try:
@@ -734,9 +793,7 @@ def call_gigachat_with_tools(messages, max_tool_rounds=5):
     except Exception as e:
         return "❌ Ошибка GigaChat: " + str(e)
 
-
-# ===== ОТОБРАЖЕНИЕ СООБЩЕНИЯ =====
-def render_message(role: str, content: str, is_welcome=False):
+def render_message(role: str, content: str, is_welcome=False, sender_name=None):
     if is_welcome:
         html = f"""
         <div class="msg-container msg-welcome">
@@ -748,19 +805,31 @@ def render_message(role: str, content: str, is_welcome=False):
     elif role == "user":
         html = f"""
         <div class="msg-container msg-user">
-            <div class="msg-icon msg-icon-user">👤</div>
-            <div class="msg-content">{content}</div>
+            <div class="msg-icon msg-icon-user">{sender_name[0].upper() if sender_name else '👤'}</div>
+            <div style="flex: 1;">
+                <div class="msg-sender">Вы</div>
+                <div class="msg-content">{content}</div>
+            </div>
         </div>
         """
     else:
         html = f"""
         <div class="msg-container msg-assistant">
-            <div class="msg-icon msg-icon-assistant">🤖</div>
-            <div class="msg-content">{content}</div>
+            <div class="msg-icon msg-icon-assistant">✨</div>
+            <div style="flex: 1;">
+                <div class="msg-sender">ИИ Ассистент</div>
+                <div class="msg-content">{content}</div>
+                <div class="msg-actions">
+                    <button class="action-btn" title="Копировать">📋</button>
+                    <button class="action-btn" title="Поделиться">🔗</button>
+                    <button class="action-btn" title="Хороший ответ">👍</button>
+                    <button class="action-btn" title="Плохой ответ">👎</button>
+                    <button class="action-btn" title="Ещё">⋮</button>
+                </div>
+            </div>
         </div>
         """
     st.markdown(html, unsafe_allow_html=True)
-
 
 # ===== ИНИЦИАЛИЗАЦИЯ СЕССИИ =====
 if "username" not in st.session_state:
@@ -784,7 +853,7 @@ if "processing" not in st.session_state:
 if not st.session_state.username:
     st.markdown('<div class="name-form-container">', unsafe_allow_html=True)
     st.markdown('<div class="name-form-box">', unsafe_allow_html=True)
-    st.markdown("<h1 style='font-size: 32px; font-weight: 300; color: #202124;'>🤖 ИИ Ассистент</h1>", unsafe_allow_html=True)
+    st.markdown("<h1 style='font-size: 32px; font-weight: 300; color: #202124;'>✨ ИИ Ассистент</h1>", unsafe_allow_html=True)
     st.markdown("<p style='color: #5f6368; font-size: 16px;'>Добро пожаловать! Как к вам обращаться?</p>", unsafe_allow_html=True)
     
     with st.form(key="name_form", clear_on_submit=False):
@@ -817,8 +886,14 @@ if not st.session_state.current_chat_id:
         st.session_state.current_chat_id = chat_id
         st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
 
-# ===== САЙДБАР В СТИЛЕ GEMINI =====
+# ===== ТЁМНЫЙ САЙДБАР КАК У GEMINI =====
 with st.sidebar:
+    # Логотип вверху
+    st.markdown('<div style="padding: 16px; display: flex; align-items: center; gap: 8px;">', unsafe_allow_html=True)
+    st.markdown('<span style="font-size: 24px;">✨</span>', unsafe_allow_html=True)
+    st.markdown('<span style="font-size: 18px; font-weight: 500; color: white;">ИИ Ассистент</span>', unsafe_allow_html=True)
+    st.markdown('</div>', unsafe_allow_html=True)
+    
     # Кнопка "Новый чат"
     if st.button("✨ Новый чат", use_container_width=True, type="primary"):
         chat_id = create_new_chat(st.session_state.username)
@@ -830,34 +905,32 @@ with st.sidebar:
     
     st.markdown("<hr>", unsafe_allow_html=True)
     
-    # Информация о пользователе
-    st.markdown(f'<div class="sidebar-section-title">👤 {st.session_state.username}</div>', unsafe_allow_html=True)
-    
-    # Список чатов
-    st.markdown('<div class="sidebar-section-title">💬 История чатов</div>', unsafe_allow_html=True)
+    # История чатов
+    st.markdown('<div class="sidebar-section-title">История чатов</div>', unsafe_allow_html=True)
     user_chats = get_user_chats(st.session_state.username)
     
     if not user_chats:
-        st.caption("Нет сохранённых чатов")
+        st.markdown('<div style="color: #9aa0a6; font-size: 13px; padding: 8px 16px;">Нет сохранённых чатов</div>', unsafe_allow_html=True)
     else:
         for chat in user_chats:
             is_active = chat["id"] == st.session_state.current_chat_id
-            btn_type = "primary" if is_active else "secondary"
             
+            # Чат без иконки удаления (как у Gemini)
+            if st.button(
+                f"{'▸ ' if is_active else ''}{chat['title'][:30]}",
+                key=f"chat_{chat['id']}",
+                use_container_width=True,
+                type="primary" if is_active else "secondary"
+            ):
+                st.session_state.current_chat_id = chat["id"]
+                st.session_state.messages = chat["messages"]
+                st.session_state.pending_file = None
+                st.session_state.pending_audio = None
+            
+            # Кнопка удаления отдельно (маленькая, справа)
             col1, col2 = st.columns([0.85, 0.15])
-            with col1:
-                if st.button(
-                    f"{'✅ ' if is_active else '💬 '}{chat['title'][:25]}",
-                    key=f"chat_{chat['id']}",
-                    use_container_width=True,
-                    type=btn_type
-                ):
-                    st.session_state.current_chat_id = chat["id"]
-                    st.session_state.messages = chat["messages"]
-                    st.session_state.pending_file = None
-                    st.session_state.pending_audio = None
             with col2:
-                if st.button("🗑️", key=f"del_{chat['id']}", help="Удалить чат"):
+                if st.button("×", key=f"del_{chat['id']}", help="Удалить чат"):
                     delete_user_chat(st.session_state.username, chat["id"])
                     if st.session_state.current_chat_id == chat["id"]:
                         st.session_state.current_chat_id = None
@@ -866,17 +939,17 @@ with st.sidebar:
     
     st.markdown("<hr>", unsafe_allow_html=True)
     
-    # Управление текущим чатом
-    st.markdown('<div class="sidebar-section-title">⚙️ Управление</div>', unsafe_allow_html=True)
+    # Управление
+    st.markdown('<div class="sidebar-section-title">Управление</div>', unsafe_allow_html=True)
     
-    if st.button("🗑️ Очистить чат", use_container_width=True):
+    if st.button("🗑️ Очистить чат", use_container_width=True, type="secondary"):
         if st.session_state.current_chat_id:
             clear_chat_messages(st.session_state.username, st.session_state.current_chat_id)
             st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
             st.success("✅ Чат очищен")
     
     # Экспорт
-    st.markdown('<div class="sidebar-section-title">📥 Экспорт</div>', unsafe_allow_html=True)
+    st.markdown('<div class="sidebar-section-title">Экспорт</div>', unsafe_allow_html=True)
     
     txt_content = export_chat_as_txt(st.session_state.username, st.session_state.current_chat_id)
     if txt_content:
@@ -885,7 +958,8 @@ with st.sidebar:
             data=txt_content,
             file_name=f"chat_{st.session_state.username}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt",
             mime="text/plain",
-            use_container_width=True
+            use_container_width=True,
+            type="secondary"
         )
     
     json_content = export_chat_as_json(st.session_state.username, st.session_state.current_chat_id)
@@ -895,13 +969,19 @@ with st.sidebar:
             data=json_content,
             file_name=f"chat_{st.session_state.username}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json",
             mime="application/json",
-            use_container_width=True
+            use_container_width=True,
+            type="secondary"
         )
     
     st.markdown("<hr>", unsafe_allow_html=True)
     
-    # Смена пользователя
-    if st.button("🚪 Сменить имя", use_container_width=True):
+    # Аватар пользователя и смена имени
+    st.markdown('<div style="padding: 16px; display: flex; align-items: center; gap: 12px;">', unsafe_allow_html=True)
+    st.markdown(f'<div class="user-avatar">{st.session_state.username[0].upper()}</div>', unsafe_allow_html=True)
+    st.markdown(f'<div style="color: white; font-size: 14px; flex: 1;">{st.session_state.username}</div>', unsafe_allow_html=True)
+    st.markdown('</div>', unsafe_allow_html=True)
+    
+    if st.button("🚪 Сменить имя", use_container_width=True, type="secondary"):
         st.session_state.username = ""
         st.session_state.current_chat_id = None
         st.session_state.messages = []
@@ -909,15 +989,25 @@ with st.sidebar:
         st.session_state.pending_audio = None
         st.rerun()
 
+# ===== ВЕРХНЯЯ ПАНЕЛЬ НАВИГАЦИИ =====
+st.markdown("""
+<div class="top-nav">
+    <div class="nav-logo">✨ ИИ Ассистент</div>
+    <div class="nav-item active">Режим ИИ</div>
+    <div class="nav-item">Все</div>
+    <div class="nav-item">Картинки</div>
+</div>
+""", unsafe_allow_html=True)
+
 # ===== ОСНОВНАЯ ОБЛАСТЬ =====
 if len([m for m in st.session_state.messages if m["role"] != "system"]) == 0:
-    render_message("assistant", f"Здравствуйте, {st.session_state.username}! Чем могу помочь?", is_welcome=True)
+    render_message("assistant", f"Привет! Чем я могу тебе помочь сегодня?", is_welcome=True)
 
 for message in st.session_state.messages:
     if message["role"] not in ["system", "function"]:
         content = message.get("content", "")
         if content:
-            render_message(message["role"], content)
+            render_message(message["role"], content, sender_name=st.session_state.username)
 
 # ===== ПАНЕЛЬ ПРИКРЕПЛЕНИЯ =====
 if st.session_state.show_attachments:
@@ -959,21 +1049,21 @@ if st.session_state.show_attachments:
     
     st.markdown('</div>', unsafe_allow_html=True)
 
-# ===== КАСТОМНОЕ ПОЛЕ ВВОДА =====
-st.markdown('<div class="chat-input-container">', unsafe_allow_html=True)
+# ===== ПОЛЕ ВВОДА ПО ЦЕНТРУ =====
 st.markdown('<div class="chat-input-wrapper">', unsafe_allow_html=True)
+st.markdown('<div class="chat-input-box">', unsafe_allow_html=True)
 
 col_input_left, col_input_center, col_input_right = st.columns([0.06, 0.88, 0.06])
 
 with col_input_left:
-    if st.button("📎", key="btn_attach", help="Прикрепить файл или аудио"):
+    if st.button("➕", key="btn_attach", help="Прикрепить файл или аудио"):
         st.session_state.show_attachments = not st.session_state.show_attachments
         st.rerun()
 
 with col_input_center:
     user_input = st.text_input(
-        "Спросить ИИ-ассистента...",
-        placeholder="Спросить ИИ-ассистента...",
+        "Задайте вопрос",
+        placeholder="Задайте вопрос",
         key="user_input_main",
         label_visibility="collapsed"
     )
@@ -995,7 +1085,6 @@ if (user_input or submit) and not st.session_state.processing:
         file_content = None
         audio_transcript = None
         
-        # Распознаём аудио
         if st.session_state.pending_audio:
             audio_bytes = st.session_state.pending_audio.getvalue()
             if len(audio_bytes) > 1000:
@@ -1003,16 +1092,13 @@ if (user_input or submit) and not st.session_state.processing:
                 if audio_transcript and not audio_transcript.startswith("❌") and not audio_transcript.startswith("⚠️"):
                     final_text = (final_text + " " + audio_transcript).strip() if final_text else audio_transcript
         
-        # Извлекаем текст из файла
         if st.session_state.pending_file:
             file_content = extract_text_from_file(st.session_state.pending_file)
         
-        # Если ничего нет — выходим
         if not final_text and not file_content:
             st.warning("Введите текст, загрузите файл или запишите голос")
             st.session_state.processing = False
         else:
-            # Формируем отображаемое сообщение
             display_msg = final_text or ""
             if file_content:
                 if display_msg:
@@ -1023,18 +1109,15 @@ if (user_input or submit) and not st.session_state.processing:
             if audio_transcript:
                 display_msg += f"\n\n🎤 **Голос:** {audio_transcript}"
             
-            # Добавляем в историю
             st.session_state.messages.append({"role": "user", "content": display_msg})
-            render_message("user", display_msg)
+            render_message("user", display_msg, sender_name=st.session_state.username)
             
-            # Генерируем ответ
-            with st.spinner("🤖 Думаю..."):
+            with st.spinner("Думаю..."):
                 answer = call_gigachat_with_tools(st.session_state.messages)
             
             render_message("assistant", answer)
             st.session_state.messages.append({"role": "assistant", "content": answer})
             
-            # Сохраняем чат
             new_title = None
             user_msgs = [m for m in st.session_state.messages if m["role"] == "user"]
             if len(user_msgs) == 1:
@@ -1048,7 +1131,6 @@ if (user_input or submit) and not st.session_state.processing:
                 new_title=new_title
             )
             
-            # Очищаем временные данные
             st.session_state.pending_file = None
             st.session_state.pending_audio = None
             st.session_state.show_attachments = False
