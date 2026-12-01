@@ -6,7 +6,7 @@ import io
 import os
 import time
 import uuid
-import html
+import re
 import tempfile
 import warnings
 from datetime import datetime, date, timedelta
@@ -205,7 +205,18 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .bubble pre code { background: transparent; color: inherit; padding: 0; }
 .file-chip { display: inline-flex; margin-top: 9px; padding: 4px 11px; border-radius: 999px; font-size: 12px; font-weight: 600; background: rgba(255,255,255,.2); }
 .assistant .file-chip { background: #f1eefc; color: #4f46e5; }
-.tool-chip { display: inline-flex; margin: 8px 6px 0 0; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; background: rgba(20,184,166,.12); color: #0f766e; border: 1px solid rgba(20,184,166,.3); }
+.tool-chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    margin: 12px 6px 0 0; padding: 6px 13px; border-radius: 999px;
+    font-size: 12px; font-weight: 600; letter-spacing: .2px;
+    background: linear-gradient(135deg, rgba(20,184,166,.12), rgba(109,94,252,.12));
+    color: #0f766e; border: 1px solid rgba(20,184,166,.28);
+    box-shadow: 0 1px 4px rgba(28,27,34,.05);
+}
+.bubble table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 14px; }
+.bubble th, .bubble td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; }
+.bubble th { background: #f1eefc; font-weight: 700; }
+.bubble tr:nth-child(even) td { background: #faf9ff; }
 
 .welcome-wrap { text-align: center; }
 .welcome-hi {
@@ -428,7 +439,8 @@ SYSTEM_PROMPT = """
 5. Обращайся к пользователю по имени, если оно известно.
 6. Для точных вычислений, времени и АКТУАЛЬНЫХ данных (погода, новости, курсы валют, свежие события) используй доступные функции. Результаты поиска сопровождай ссылками на источники. Никогда не выдумывай актуальные данные.
 7. Если прикреплён файл — изучи содержимое и ответь по существу.
-8. Всегда давай полный завершённый ответ ОДНИМ сообщением.
+8. 8. Всегда давай полный завершённый ответ ОДНИМ сообщением.
+9. ОФОРМЛЕНИЕ: структурируй ответ заголовками и списками; при сравнении нескольких объектов используй Markdown-таблицы; важные цифры выделяй жирным. Источники перечисляй списком ссылок в конце ответа под заголовком «Источники:». Никогда не вставляй в текст технические пометки вида [sources=...] или [1, 3].
 """
 
 MODES = ["Авто", "Мышление", "Быстрый"]
@@ -560,7 +572,12 @@ def web_search(query: str) -> str:
             lines.append(f"   {snippet[:300]}")
         lines.append(f"   Источник: {url}")
         lines.append("")
-    lines.append("Используй эти данные для ответа и обязательно укажи источники. Если данных недостаточно — скажи честно.")
+        lines.append(
+        "Используй эти данные для ответа. Оформляй ответ красиво: заголовки, списки, "
+        "при сравнении нескольких объектов — Markdown-таблица, важные цифры жирным. "
+        "В конце добавь блок «Источники:» со списком ссылок. Не вставляй в текст "
+        "технические пометки вида [sources=...] или номера источников в квадратных скобках."
+    )
     return "\n".join(lines)[:4000]
 
 
@@ -569,6 +586,19 @@ FUNCTION_MAP = {
     "get_current_time": get_current_time,
     "web_search": web_search,
 }
+
+TOOL_LABELS = {
+    "calculate": ("🧮", "Калькулятор"),
+    "get_current_time": ("🕐", "Дата и время"),
+    "web_search": ("🌐", "Поиск в интернете"),
+}
+
+
+def polish_answer(text: str) -> str:
+    """Убирает технические пометки модели и наводит типографику."""
+    text = re.sub(r"\[\s*(?:sources?|источники?)\s*=\s*[\d,\s]+\]", "", text, flags=re.I)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
 
 SPARKLE_SVG = (
     "<svg width='15' height='15' viewBox='0 0 24 24' fill='white' xmlns='http://www.w3.org/2000/svg'>"
@@ -857,15 +887,19 @@ def render_message(role, content, attachment=None, tools=None, welcome=False):
             f'<div class="msg-row user"><div class="bubble">{body}{chip}</div></div>',
             unsafe_allow_html=True,
         )
-    else:
+        else:
         chip = f'<div class="file-chip">Файл · {html.escape(attachment)}</div>' if attachment else ""
-        tool_html = "".join(f'<span class="tool-chip">ƒ {html.escape(t)}</span>' for t in (tools or []))
+        chips = []
+        for t in (tools or []):
+            icon, label = TOOL_LABELS.get(t, ("ƒ", t))
+            chips.append(f'<span class="tool-chip">{icon}&nbsp;{html.escape(label)}</span>')
+        tool_html = "".join(chips)
         st.markdown(
             '<div class="msg-row assistant">'
             f'<div class="ai-avatar">{SPARKLE_SVG}</div>'
             '<div class="bubble">'
             '<div class="sender">Ассистент</div>'
-            f'\n\n{content}\n\n{chip}{tool_html}'
+            f'\n\n{polish_answer(content)}\n\n{chip}{tool_html}'
             '</div></div>',
             unsafe_allow_html=True,
         )
