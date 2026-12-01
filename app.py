@@ -439,7 +439,7 @@ SYSTEM_PROMPT = """
 4. Не генерируй вредоносный код или опасные инструкции.
 5. Обращайся к пользователю по имени, если оно известно.
 6. Для точных вычислений, времени и АКТУАЛЬНЫХ данных (погода, новости, курсы валют, свежие события) используй доступные функции. Результаты поиска сопровождай ссылками на источники. Никогда не выдумывай актуальные данные.
-7. Если прикреплён файл — изучи содержимое и ответь по существу.
+7. Если прикреплён файл — изучи содержимое и ответь по существу. Если приложено изображение — внимательно рассмотри его, опиши ключевые детали и ответь на вопрос пользователя по картинке.
 8. 8. Всегда давай полный завершённый ответ ОДНИМ сообщением.
 9. ОФОРМЛЕНИЕ: структурируй ответ заголовками и списками; при сравнении нескольких объектов используй Markdown-таблицы; важные цифры выделяй жирным. Источники перечисляй списком ссылок в конце ответа под заголовком «Источники:». Никогда не вставляй в текст технические пометки вида [sources=...] или [1, 3].
 """
@@ -592,6 +592,7 @@ TOOL_LABELS = {
     "calculate": ("🧮", "Калькулятор"),
     "get_current_time": ("🕐", "Дата и время"),
     "web_search": ("🌐", "Поиск в интернете"),
+    "analyze_image": ("🖼️", "Анализ фото"),
 }
 
 
@@ -672,6 +673,54 @@ def transcribe_audio(audio_bytes: bytes) -> str:
         return "⚠️ Голос недоступен: добавьте SpeechRecognition в requirements.txt"
     except Exception:
         return "⚠️ Не удалось распознать речь — попробуйте говорить чётче"
+
+def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
+    """Загружает фото в GigaChat и просит модель проанализировать его."""
+    try:
+        token = get_gigachat_token()
+        ext = filename.lower().rsplit(".", 1)[-1]
+        mime = {"png": "image/png", "webp": "image/webp", "bmp": "image/bmp"}.get(ext, "image/jpeg")
+
+        up = requests.post(
+            "https://gigachat.devices.sberbank.ru/api/v1/files",
+            headers={"Authorization": "Bearer " + token, "RqUID": str(uuid.uuid4())},
+            files={"file": (filename, image_bytes, mime)},
+            data={"purpose": "general"},
+            verify=False, timeout=60,
+        )
+        if up.status_code != 200:
+            return f"❌ Не удалось загрузить изображение: {up.status_code} — {up.text[:200]}"
+        file_id = up.json().get("id")
+        if not file_id:
+            return "❌ GigaChat не вернул ID загруженного файла."
+
+        last_error = ""
+        for model in ("GigaChat", "GigaChat-Max", "GigaChat-2-Max"):
+            payload = {
+                "model": model,
+                "messages": [
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "user", "content": question, "attachments": [file_id]},
+                ],
+                "temperature": 0.5,
+                "max_tokens": 1500,
+            }
+            r = requests.post(
+                "https://gigachat.devices.sberbank.ru/api/v1/chat/completions",
+                headers={
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                    "Authorization": "Bearer " + token,
+                    "RqUID": str(uuid.uuid4()),
+                },
+                json=payload, verify=False, timeout=120,
+            )
+            if r.status_code == 200:
+                return r.json()["choices"][0]["message"].get("content", "") or "❌ Пустой ответ."
+            last_error = f"{r.status_code} — {r.text[:200]}"
+        return f"❌ Модели с поддержкой изображений недоступны: {last_error}"
+    except Exception as e:
+        return "❌ Ошибка анализа изображения: " + str(e)
 
 # ============================== ХРАНИЛИЩЕ ==============================
 def load_all():
@@ -1218,9 +1267,16 @@ for m in visible:
 if st.session_state.pending_answer:
     st.session_state.pending_answer = False
     render_typing()
-    answer, tools_used = call_gigachat_with_tools(
-        st.session_state.messages, mode=st.session_state.thinking_mode
-    )
+    img = st.session_state.pop("pending_image", None)
+    if img and img.get("chat_id") == st.session_state.current_chat_id:
+        last_user = next((m for m in reversed(st.session_state.messages) if m["role"] == "user"), {})
+        question = last_user.get("display") or "Опиши подробно, что изображено."
+        answer = analyze_image(img["bytes"], img.get("name", "image.jpg"), question)
+        tools_used = ["analyze_image"]
+    else:
+        answer, tools_used = call_gigachat_with_tools(
+            st.session_state.messages, mode=st.session_state.thinking_mode
+        )
     st.session_state.messages.append({"role": "assistant", "content": answer, "tools": tools_used})
     update_chat(st.session_state.username, st.session_state.current_chat_id, st.session_state.messages)
     st.rerun()
@@ -1241,8 +1297,9 @@ with st.container(key="composer"):
                 st.markdown('</div>', unsafe_allow_html=True)
             up = st.file_uploader(
                 "Файл",
-                type=["txt", "md", "py", "js", "html", "css", "json", "csv", "xml",
-                      "yaml", "yml", "log", "pdf", "docx", "xlsx", "xls"],
+                    type=["txt", "md", "py", "js", "html", "css", "json", "csv", "xml",
+                      "yaml", "yml", "log", "pdf", "docx", "xlsx", "xls",
+                      "jpg", "jpeg", "png", "webp", "bmp"],
                 key=f"file_up_{st.session_state.up_nonce}",
                 label_visibility="collapsed",
             )
@@ -1254,7 +1311,7 @@ with st.container(key="composer"):
                     st.session_state.pending_file = up
             else:
                 st.session_state.pending_file = None
-            st.caption("PDF · Word · Excel · TXT · код — до 10 МБ")
+                st.caption("PDF · Word · Excel · TXT · код · фото (JPG/PNG) — до 10 МБ")
 
     if st.session_state.show_voice:
         with st.container(key="voice_box"):
@@ -1367,15 +1424,28 @@ if enter_submitted or send_clicked:
             else:
                 st.toast(t or "Не удалось распознать голос")
 
+        image_bytes = None
     if st.session_state.pending_file is not None:
         fname = st.session_state.pending_file.name
-        file_text = extract_text_from_file(st.session_state.pending_file)
+        if fname.lower().endswith((".jpg", ".jpeg", ".png", ".webp", ".bmp")):
+            image_bytes = st.session_state.pending_file.getvalue()
+        else:
+            file_text = extract_text_from_file(st.session_state.pending_file)
 
-    if not text and not file_text:
-        st.toast("Введите сообщение, прикрепите файл или запишите голос")
+    if not text and not file_text and image_bytes is None:
+        st.toast("Введите сообщение, прикрепите файл/фото или запишите голос")
     else:
-        display = text if text else "Проанализируй прикреплённый файл"
-        full = f"{display}\n\n[Содержимое файла {fname}]\n{file_text}" if file_text else display
+        if image_bytes is not None:
+            display = text if text else "Что изображено на фото?"
+            full = display
+            st.session_state.pending_image = {
+                "chat_id": st.session_state.current_chat_id,
+                "bytes": image_bytes,
+                "name": fname,
+            }
+        else:
+            display = text if text else "Проанализируй прикреплённый файл"
+            full = f"{display}\n\n[Содержимое файла {fname}]\n{file_text}" if file_text else display
         queue_user_message(display, full=full, attachment=fname)
         st.session_state.pending_file = None
         st.session_state.pending_audio = None
