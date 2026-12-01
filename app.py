@@ -37,7 +37,7 @@ def call_gigachat(messages):
     """Вызов GigaChat API с автоматическим обновлением токена."""
     try:
         # credentials = Client_ID : Authorization_Key
-        credentials = f"{GIGACHAT_CLIENT_ID}:{GIGACHAT_AUTH_KEY="MDFhMjMwNmQtMzM4ZS03YjZjLWE3OTQtNDhhYjk1ZGJhNGZkOmUxOGQzMGJlLWJiOTAtNGFjNC1iNGQwLTg4M2Q5MTdiMjhiNQ=="}"
+        credentials = f"{GIGACHAT_CLIENT_ID}:{GIGACHAT_AUTH_KEY=MDFhMjMwNmQtMzM4ZS03YjZjLWE3OTQtNDhhYjk1ZGJhNGZkOmUxOGQzMGJlLWJiOTAtNGFjNC1iNGQwLTg4M2Q5MTdiMjhiNQ==}"
         
         with GigaChat(
             credentials=credentials,
