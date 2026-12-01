@@ -166,7 +166,15 @@ def call_gigachat_with_tools(messages, max_tool_rounds=3):
             if "function_call" in message:
                 func_call = message["function_call"]
                 func_name = func_call["name"]
-                func_args = json.loads(func_call["arguments"])
+                
+                # ✅ ИСПРАВЛЕНИЕ: проверяем тип arguments
+                func_args_raw = func_call["arguments"]
+                if isinstance(func_args_raw, str):
+                    # Если строка — парсим JSON
+                    func_args = json.loads(func_args_raw)
+                else:
+                    # Если уже словарь — используем напрямую
+                    func_args = func_args_raw
 
                 st.caption(f"🛠️ Использую инструмент: **{func_name}**")
 
