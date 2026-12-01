@@ -234,85 +234,32 @@ div[data-testid="stChatAvatar"] {
     z-index: 1000;
 }
 
-.chat-input-box {
-    background: white;
+/* Стили для кнопок рядом с полем ввода */
+.action-buttons {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 8px;
+    justify-content: flex-start;
+}
+
+.action-btn-small {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
     border: 1px solid #dadce0;
-    border-radius: 24px;
-    padding: 12px 16px;
+    background: white;
+    cursor: pointer;
     display: flex;
-    align-items: center;
-    gap: 12px;
-    box-shadow: 0 2px 8px rgba(0,0,0,0.08);
-}
-
-.stForm > div > div {
-    display: flex;
-    align-items: center;
-    width: 100%;
-    gap: 12px;
-}
-
-.stForm .stTextInput {
-    flex: 1;
-}
-
-.stForm .stTextInput > div {
-    padding: 0 !important;
-}
-
-.stForm .stTextInput input {
-    border: none !important;
-    background: transparent !important;
-    font-size: 15px !important;
-    box-shadow: none !important;
-    outline: none;
-    width: 100%;
-}
-
-.stForm .stTextInput input::placeholder {
-    color: #9aa0a6;
-}
-
-.stForm .stButton {
-    flex-shrink: 0;
-}
-
-.stForm .stButton > button {
-    border: none !important;
-    background: transparent !important;
-    box-shadow: none !important;
-    padding: 8px !important;
-    font-size: 20px !important;
-    color: #5f6368 !important;
-    border-radius: 50% !important;
-    width: 40px !important;
-    height: 40px !important;
-    min-width: 40px !important;
-    display: flex !important;
     align-items: center;
     justify-content: center;
+    font-size: 18px;
+    color: #5f6368;
+    transition: all 0.2s;
 }
 
-.stForm .stButton > button:hover {
-    background: #f1f3f4 !important;
-    color: #202124 !important;
-}
-
-.stForm .stButton:last-child > button {
-    background: #1a73e8 !important;
-    color: white !important;
-}
-
-.stForm .stButton:last-child > button:hover {
-    background: #1557b0 !important;
-}
-
-.stForm .stButton > button > span {
-    display: none !important;
-}
-
-.stForm .stButton:last-child > button::before {
-    content: "↑";
+.action-btn-small:hover {
+    background: #f1f3f4;
+    color: #202124;
 }
 
 .attachment-panel {
@@ -395,6 +342,23 @@ div[data-testid="stChatAvatar"] {
 
 div[data-testid="stChatInput"] {
     display: none !important;
+}
+
+/* Кастомное поле ввода */
+.custom-chat-input {
+    background: white;
+    border: 1px solid #dadce0;
+    border-radius: 24px;
+    padding: 12px 16px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.custom-chat-input:focus-within {
+    box-shadow: 0 4px 16px rgba(0,0,0,0.12);
+    border-color: #1a73e8;
 }
 </style>
 """, unsafe_allow_html=True)
@@ -992,36 +956,35 @@ if st.session_state.show_attachments:
     
     st.markdown('</div>', unsafe_allow_html=True)
 
-# ===== ПОЛЕ ВВОДА =====
+# ===== ПОЛЕ ВВОДА С КНОПКАМИ =====
 st.markdown('<div class="chat-input-container">', unsafe_allow_html=True)
 
-# ✅ ИСПРАВЛЕНИЕ: используем form с clear_on_submit для предотвращения дублирования
-with st.form(key="chat_form", clear_on_submit=True):
-    col_btn_plus, col_input, col_btn_send = st.columns([0.06, 0.88, 0.06])
-    
-    with col_btn_plus:
-        plus_clicked = st.form_submit_button("+", help="Прикрепить файл или аудио")
-    
-    with col_input:
-        user_input = st.text_input(
-            "Задайте вопрос",
-            placeholder="Задайте вопрос",
-            key="user_input_main",
-            label_visibility="collapsed"
-        )
-    
-    with col_btn_send:
-        submit_clicked = st.form_submit_button("↑", help="Отправить")
+# Кнопки действий над полем ввода
+col_btn_plus, col_btn_mic, col_spacer = st.columns([0.06, 0.06, 0.88])
+
+with col_btn_plus:
+    if st.button("+", key="btn_plus", help="Прикрепить файл или аудио"):
+        st.session_state.show_attachments = not st.session_state.show_attachments
+        st.rerun()
+
+with col_btn_mic:
+    if st.button("🎤", key="btn_mic", help="Голосовой ввод"):
+        st.session_state.show_attachments = True
+        st.rerun()
+
+# Поле ввода (используем st.chat_input — надёжно работает с Enter)
+user_input = st.chat_input("Задайте вопрос...")
 
 st.markdown('</div>', unsafe_allow_html=True)
 
 # ===== ОБРАБОТКА ОТПРАВКИ =====
-# ✅ ИСПРАВЛЕНИЕ: обрабатываем только факт нажатия кнопки, не проверяем user_input
-if submit_clicked:
-    final_text = user_input.strip() if user_input else ""
+# ✅ Обрабатываем только когда есть текст от st.chat_input
+if user_input:
+    final_text = user_input.strip()
     file_content = None
     audio_transcript = None
     
+    # Распознаём аудио если есть
     if st.session_state.pending_audio:
         audio_bytes = st.session_state.pending_audio.getvalue()
         if len(audio_bytes) > 1000:
@@ -1029,12 +992,14 @@ if submit_clicked:
             if audio_transcript and not audio_transcript.startswith("❌") and not audio_transcript.startswith("⚠️"):
                 final_text = (final_text + " " + audio_transcript).strip() if final_text else audio_transcript
     
+    # Извлекаем текст из файла если есть
     if st.session_state.pending_file:
         file_content = extract_text_from_file(st.session_state.pending_file)
     
     if not final_text and not file_content:
         st.warning("Введите текст, загрузите файл или запишите голос")
     else:
+        # Формируем сообщение
         display_msg = final_text or ""
         if file_content:
             if display_msg:
@@ -1045,13 +1010,34 @@ if submit_clicked:
         if audio_transcript:
             display_msg += f"\n\n🎤 **Голос:** {audio_transcript}"
         
-        # ✅ ИСПРАВЛЕНИЕ: добавляем сообщение в историю ПЕРЕД рендерингом
+        # Добавляем сообщение пользователя в историю
         st.session_state.messages.append({"role": "user", "content": display_msg})
         
-        # ✅ ИСПРАВЛЕНИЕ: делаем rerun чтобы страница перерисовалась с новым сообщением
+        # Генерируем ответ
+        with st.spinner("Думаю..."):
+            answer = call_gigachat_with_tools(st.session_state.messages)
+        
+        # Добавляем ответ ассистента
+        st.session_state.messages.append({"role": "assistant", "content": answer})
+        
+        # Сохраняем чат
+        new_title = None
+        user_msgs = [m for m in st.session_state.messages if m["role"] == "user"]
+        if len(user_msgs) == 1:
+            title_text = final_text if final_text else f"Файл: {st.session_state.pending_file.name if st.session_state.pending_file else 'аудио'}"
+            new_title = title_text[:40] + ("..." if len(title_text) > 40 else "")
+        
+        update_chat(
+            st.session_state.username,
+            st.session_state.current_chat_id,
+            st.session_state.messages,
+            new_title=new_title
+        )
+        
+        # Очищаем временные данные
+        st.session_state.pending_file = None
+        st.session_state.pending_audio = None
+        st.session_state.show_attachments = False
+        
+        # Перезагружаем страницу чтобы показать новые сообщения
         st.rerun()
-
-# ===== ОБРАБОТКА КНОПКИ "+" =====
-if plus_clicked:
-    st.session_state.show_attachments = not st.session_state.show_attachments
-    st.rerun()
