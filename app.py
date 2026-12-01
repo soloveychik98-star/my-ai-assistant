@@ -41,7 +41,7 @@ if "last_request_time" not in st.session_state:
 MIN_REQUEST_INTERVAL = 3  # Минимум 3 секунды между запросами
 MAX_RETRIES = 4           # Максимум 4 попытки
 API_URL = "https://text.pollinations.ai/openai"
-MODELS = ["openai", "openai-large", "mistral"]  # Разные модели на случай лимитов
+MODELS = ["openai", "openai-large", "mistral", "llama", "searchgpt"]  # Разные модели на случай лимитов
 
 # ===== ФУНКЦИЯ ГЕНЕРАЦИИ КЛЮША КЭША =====
 def get_cache_key(messages):
