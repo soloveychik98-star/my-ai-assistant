@@ -39,10 +39,21 @@ st.markdown("""
         var(--paper) !important;
     background-attachment: fixed !important;
 }
-header[data-testid="stHeader"] { background: transparent !important; }
+header[data-testid="stHeader"] { background: transparent !important; height: auto !important; }
 [data-testid="stToolbar"], [data-testid="stDecoration"] { display: none !important; }
 footer { display: none !important; }
 .block-container { max-width: 880px; padding-top: .4rem; padding-bottom: 190px !important; }
+
+/* Родные кнопки сайдбара — всегда видимы */
+[data-testid="stSidebarCollapsedControl"] { display: flex !important; visibility: visible !important; opacity: 1 !important; z-index: 1001; }
+[data-testid="stSidebarCollapsedControl"] button {
+    background: #fff !important; border: 1px solid var(--line) !important;
+    border-radius: 12px !important; color: var(--ink) !important;
+    box-shadow: 0 2px 10px rgba(28,27,34,.12);
+}
+[data-testid="stSidebarHeader"] { padding: 8px 10px !important; }
+[data-testid="stSidebarCollapseButton"] button { color: var(--muted) !important; background: transparent !important; border: none !important; }
+[data-testid="stSidebarCollapseButton"] button:hover { background: #e9e6f2 !important; border-radius: 10px !important; }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: #d9d4ea; border-radius: 8px; border: 2px solid transparent; background-clip: content-box; }
@@ -57,25 +68,30 @@ section[data-testid="stSidebar"] {
 section[data-testid="stSidebar"] hr { border-color: var(--line) !important; margin: 12px 6px !important; }
 .sidebar-title { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; font-weight: 700; margin: 14px 6px 6px 6px; }
 
-/* Кликабельный логотип в сайдбаре */
-.st-key-logo_side [data-testid="stHorizontalBlock"] { gap: 6px; align-items: center; }
-.st-key-logo_side_btn button {
+/* Большая кликабельная кнопка-логотип */
+.st-key-logo_side_btn button, .st-key-logo_nav_btn button {
     background: transparent !important; border: none !important; box-shadow: none !important;
-    padding: 6px 8px !important; border-radius: 12px !important; min-height: 0 !important;
-    display: flex !important; align-items: center !important; gap: 9px !important;
-    justify-content: flex-start !important; width: 100% !important;
-    transition: background .15s ease, transform .12s ease;
+    padding: 10px 14px !important; min-height: 46px !important; border-radius: 14px !important;
+    display: flex !important; align-items: center !important; justify-content: flex-start !important;
+    transition: background .15s ease, transform .12s ease; cursor: pointer !important;
 }
-.st-key-logo_side_btn button:hover { background: #ece9ff !important; transform: translateY(-1px); }
-.st-key-logo_side_btn button:active { transform: scale(.97); }
+.st-key-logo_side_btn button { width: 100% !important; }
+.st-key-logo_nav_btn button { width: auto !important; }
+.st-key-logo_side_btn button:hover, .st-key-logo_nav_btn button:hover { background: #ece9ff !important; transform: translateY(-1px); }
+.st-key-logo_side_btn button:active, .st-key-logo_nav_btn button:active { transform: scale(.97); }
 .st-key-logo_side_btn button p { font-size: 17px !important; font-weight: 700 !important; color: var(--ink) !important; letter-spacing: -.2px; }
-.st-key-logo_side_btn button p::before {
+.st-key-logo_nav_btn button p { font-size: 18px !important; font-weight: 700 !important; color: var(--ink) !important; letter-spacing: -.3px; }
+.st-key-logo_side_btn button p::before, .st-key-logo_nav_btn button p::before {
     content: ""; display: inline-block; width: 22px; height: 22px; margin-right: 9px; vertical-align: -5px;
     background: linear-gradient(135deg, #6d5efc, #a855f7 55%, #c026d3);
     -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%3E%3Cpath%20d='M12%201.5l2.6%206.9%206.9%202.6-6.9%202.6L12%2020.5l-2.6-6.9-6.9-2.6%206.9-2.6z'/%3E%3C/svg%3E") no-repeat center / contain;
     mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%3E%3Cpath%20d='M12%201.5l2.6%206.9%206.9%202.6-6.9%202.6L12%2020.5l-2.6-6.9-6.9-2.6%206.9-2.6z'/%3E%3C/svg%3E") no-repeat center / contain;
 }
-.logo-amber-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 0 3px rgba(245,158,11,.18); }
+.st-key-logo_side_btn button p::after, .st-key-logo_nav_btn button p::after {
+    content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+    background: var(--amber); margin-left: 8px; vertical-align: 3px;
+    box-shadow: 0 0 0 3px rgba(245,158,11,.18);
+}
 
 .st-key-new_chat button {
     width: 100%; border: none !important; border-radius: 14px !important;
@@ -106,7 +122,7 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 [class*="st-key-del_"] button:hover { color: var(--danger) !important; background: #fde8e8 !important; }
 @media (hover: none) { [class*="st-key-del_"] button { opacity: .7; } }
 
-.st-key-undo_del button {
+.st-key-undo_del button, .st-key-undo_del_dlg button {
     width: 100%; background: #fff7ed !important; border: 1px dashed var(--amber) !important;
     color: #92400e !important; border-radius: 10px !important; font-size: 12px !important; padding: 7px !important;
 }
@@ -130,29 +146,31 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 /* ---------- Верхняя панель ---------- */
 .st-key-topnav { border-bottom: 1px solid var(--line); padding: 8px 0; position: sticky; top: 0; z-index: 60; background: rgba(250,249,247,.85); backdrop-filter: blur(8px); }
 .st-key-topnav [data-testid="stHorizontalBlock"] { align-items: center; gap: 10px; }
-.st-key-logo_nav_btn button {
-    background: transparent !important; border: none !important; box-shadow: none !important;
-    padding: 6px 10px !important; border-radius: 12px !important; min-height: 0 !important;
-    display: flex !important; align-items: center !important; gap: 9px !important;
-    justify-content: flex-start !important; width: auto !important;
-    transition: background .15s ease, transform .12s ease;
-}
-.st-key-logo_nav_btn button:hover { background: #ece9ff !important; transform: translateY(-1px); }
-.st-key-logo_nav_btn button:active { transform: scale(.97); }
-.st-key-logo_nav_btn button p { font-size: 18px !important; font-weight: 700 !important; color: var(--ink) !important; letter-spacing: -.3px; }
-.st-key-logo_nav_btn button p::before {
-    content: ""; display: inline-block; width: 23px; height: 23px; margin-right: 9px; vertical-align: -5px;
-    background: linear-gradient(135deg, #6d5efc, #a855f7 55%, #c026d3);
-    -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%3E%3Cpath%20d='M12%201.5l2.6%206.9%206.9%202.6-6.9%202.6L12%2020.5l-2.6-6.9-6.9-2.6%206.9-2.6z'/%3E%3C/svg%3E") no-repeat center / contain;
-    mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%3E%3Cpath%20d='M12%201.5l2.6%206.9%206.9%202.6-6.9%202.6L12%2020.5l-2.6-6.9-6.9-2.6%206.9-2.6z'/%3E%3C/svg%3E") no-repeat center / contain;
-}
+.nav-meta { display: flex; align-items: center; gap: 12px; justify-content: flex-end; }
 .nav-pill {
     display: inline-block; padding: 6px 14px; border-radius: 999px; font-size: 13px; font-weight: 600;
     background: linear-gradient(135deg, rgba(109,94,252,.14), rgba(192,38,211,.12));
     color: #5b4bd6; border: 1px solid rgba(109,94,252,.25); white-space: nowrap;
 }
-.nav-model { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; justify-content: flex-end; white-space: nowrap; }
+.nav-model { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .nav-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 3px rgba(22,163,74,.15); }
+
+/* Кнопка "Чаты" в шапке */
+.st-key-nav_chats_wrap button {
+    width: 100%; min-height: 42px !important; border-radius: 999px !important;
+    background: #fff !important; border: 1px solid var(--line) !important; color: var(--ink) !important;
+    display: flex !important; align-items: center !important; justify-content: center !important; gap: 8px;
+    font-weight: 600 !important; box-shadow: 0 2px 8px rgba(28,27,34,.06);
+    transition: background .15s ease, transform .12s ease;
+}
+.st-key-nav_chats_wrap button:hover { background: #ece9ff !important; border-color: rgba(109,94,252,.4) !important; transform: translateY(-1px); }
+.st-key-nav_chats_wrap button p { font-size: 13.5px !important; }
+.st-key-nav_chats_wrap button p::before {
+    content: ""; display: inline-block; width: 15px; height: 15px; margin-right: 7px; vertical-align: -3px;
+    background: currentColor;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%3E%3Cpath%20d='M4%206h16M4%2012h16M4%2018h10'/%3E%3C/svg%3E") no-repeat center / contain;
+    mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%3E%3Cpath%20d='M4%206h16M4%2012h16M4%2018h10'/%3E%3C/svg%3E") no-repeat center / contain;
+}
 
 /* ---------- Сообщения ---------- */
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
@@ -228,10 +246,17 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .st-key-composer:focus-within { border-color: rgba(109,94,252,.55); box-shadow: 0 14px 40px rgba(109,94,252,.18); }
 @media (min-width: 992px) { .st-key-composer { left: calc(50% + 145px); width: min(760px, calc(100vw - 360px)); } }
 
-.st-key-composer > div > [data-testid="stHorizontalBlock"] { gap: 6px; align-items: center; }
+/* Жёсткое выравнивание строки композера */
+.st-key-composer [data-testid="stVerticalBlock"] { gap: 0 !important; }
+.st-key-composer [data-testid="stElementContainer"] { margin: 0 !important; }
+.st-key-composer [data-testid="stHorizontalBlock"] { align-items: center !important; gap: 8px !important; }
+.st-key-composer [data-testid="stColumn"] > div { width: 100%; }
 .st-key-composer [data-testid="stForm"] { border: none !important; padding: 0 !important; margin: 0 !important; }
-.st-key-composer [data-testid="stTextInputRootElement"] { border: none !important; background: transparent !important; box-shadow: none !important; }
-.st-key-composer [data-testid="stTextInput"] input { font-size: 15px !important; color: var(--ink); }
+.st-key-composer [data-testid="stTextInputRootElement"] {
+    border: none !important; background: transparent !important; box-shadow: none !important;
+    height: 42px !important; display: flex !important; align-items: center !important;
+}
+.st-key-composer [data-testid="stTextInput"] input { font-size: 15px !important; color: var(--ink); height: 40px !important; }
 .st-key-composer [data-testid="stTextInput"] input::placeholder { color: #9a97a8; }
 
 .st-key-composer [data-testid="stFormSubmitButton"] {
@@ -244,7 +269,8 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .st-key-send_wrap button {
     width: 42px !important; height: 42px !important; min-height: 0 !important;
     padding: 0 !important; border-radius: 50% !important; border: none !important;
-    display: flex !important; align-items: center; justify-content: center;
+    display: flex !important; align-items: center !important; justify-content: center !important;
+    margin: 0 auto !important;
     transition: background .15s ease, transform .12s ease;
 }
 .st-key-plus_wrap button p, .st-key-plus_wrap_on button p,
@@ -279,16 +305,18 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
     mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.7'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%2019V5'/%3E%3Cpath%20d='M5%2012l7-7%207%207'/%3E%3C/svg%3E");
 }
 
-.st-key-mode_wrap [data-testid="stPopover"] button {
+/* Режим: одна стрелка (встроенный svg скрыт) */
+.st-key-mode_wrap button {
     height: 42px !important; width: 100% !important;
     background: transparent !important; border: none !important;
     border-radius: 999px !important; padding: 0 10px !important;
-    display: flex !important; align-items: center !important; justify-content: center !important; gap: 5px;
-    color: var(--muted) !important;
+    display: flex !important; align-items: center !important; justify-content: center !important; gap: 6px;
+    color: var(--muted) !important; margin: 0 !important;
 }
-.st-key-mode_wrap [data-testid="stPopover"] button:hover { background: #f2f0f7 !important; color: var(--ink) !important; }
-.st-key-mode_wrap [data-testid="stPopover"] button p { font-size: 13px !important; font-weight: 600 !important; }
-.st-key-mode_wrap [data-testid="stPopover"] button::after {
+.st-key-mode_wrap button:hover { background: #f2f0f7 !important; color: var(--ink) !important; }
+.st-key-mode_wrap button p { font-size: 13px !important; font-weight: 600 !important; }
+.st-key-mode_wrap button svg { display: none !important; }
+.st-key-mode_wrap button::after {
     content: ""; width: 12px; height: 12px; background: currentColor; flex-shrink: 0;
     -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-size: contain; mask-size: contain;
     -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.6'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M6%209l6%206%206-6'/%3E%3C/svg%3E");
@@ -340,7 +368,11 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
 }
 [class*="st-key-chip_"] button:hover { background: #fde8e8 !important; border-color: rgba(220,38,38,.35) !important; color: var(--danger) !important; }
 
+/* ---------- Мобильная адаптация ---------- */
 @media (max-width: 640px) {
+    section[data-testid="stSidebar"] { min-width: min(320px, 86vw) !important; max-width: min(320px, 86vw) !important; }
+    .st-key-topnav [data-testid="stColumn"] { flex: 1 1 auto !important; width: auto !important; min-width: 0 !important; }
+    .st-key-topnav [data-testid="stColumn"]:has(.st-key-nav_meta_wrap) { display: none !important; }
     .st-key-composer { padding: 8px; }
     .st-key-plus_wrap button, .st-key-plus_wrap_on button,
     .st-key-mic_wrap button, .st-key-mic_wrap_on button,
@@ -348,13 +380,22 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
     .st-key-plus_wrap button::before, .st-key-plus_wrap_on button::before,
     .st-key-mic_wrap button::before, .st-key-mic_wrap_on button::before,
     .st-key-send_wrap button::before { width: 16px; height: 16px; }
-    .st-key-mode_wrap [data-testid="stPopover"] button { height: 34px !important; padding: 0 4px !important; }
-    .st-key-mode_wrap [data-testid="stPopover"] button p { font-size: 11.5px !important; }
-    .st-key-mode_wrap [data-testid="stPopover"] button::after { width: 9px; height: 9px; }
+    .st-key-mode_wrap button { height: 34px !important; padding: 0 4px !important; }
+    .st-key-mode_wrap button p { font-size: 11.5px !important; }
+    .st-key-mode_wrap button::after { width: 9px; height: 9px; }
+    .st-key-composer [data-testid="stTextInputRootElement"] { height: 34px !important; }
     .bubble { max-width: 88%; }
-    .nav-model { display: none; }
 }
 
+/* ---------- Диалог истории ---------- */
+[data-testid="stDialog"] > div { border-radius: 20px !important; border: 1px solid var(--line) !important; }
+.st-key-dlg_new button {
+    width: 100%; border: none !important; border-radius: 12px !important;
+    background: linear-gradient(135deg, #17161c, #3b2f63) !important; color: #fff !important;
+    padding: 10px !important; font-weight: 600 !important;
+}
+
+/* ---------- Карточка имени ---------- */
 .st-key-name_card {
     max-width: 430px; margin: 14vh auto 0 auto; background: var(--surface);
     border: 1px solid var(--line); border-radius: 22px; padding: 38px 36px;
@@ -742,7 +783,6 @@ def queue_user_message(display, full=None, attachment=None):
     st.session_state.pending_answer = True
 
 def start_fresh_chat():
-    """Новый чат по клику на логотип — без перезагрузки страницы."""
     cid = create_new_chat(st.session_state.username)
     st.session_state.current_chat_id = cid
     st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
@@ -752,6 +792,18 @@ def start_fresh_chat():
     st.session_state.show_attach = False
     st.session_state.show_voice = False
     st.session_state.up_nonce += 1
+
+def open_chat_by_id(chat_id):
+    chats = get_user_chats(st.session_state.username)
+    chat = next((c for c in chats if c["id"] == chat_id), None)
+    if chat:
+        st.session_state.current_chat_id = chat["id"]
+        st.session_state.messages = chat["messages"]
+        st.session_state.pending_file = None
+        st.session_state.pending_audio = None
+        st.session_state.pending_answer = False
+        st.session_state.show_attach = False
+        st.session_state.show_voice = False
 
 # ============================== СЕССИЯ ==============================
 if "username" not in st.session_state:
@@ -776,6 +828,62 @@ if "up_nonce" not in st.session_state:
     st.session_state.up_nonce = 0
 if "last_deleted" not in st.session_state:
     st.session_state.last_deleted = None
+if "show_chats_dialog" not in st.session_state:
+    st.session_state.show_chats_dialog = False
+
+# ============================== ДИАЛОГ ИСТОРИИ ==============================
+@st.dialog("История чатов", width="large")
+def chats_dialog():
+    st.text_input("Поиск", placeholder="Поиск в чатах…", key="dlg_search", label_visibility="collapsed")
+    with st.container(key="dlg_new"):
+        if st.button("＋  Новый чат", key="dlg_new_btn", use_container_width=True):
+            start_fresh_chat()
+            st.rerun()
+    if st.session_state.last_deleted:
+        ld = st.session_state.last_deleted
+        with st.container(key="undo_del_dlg"):
+            if st.button(f"↩ Восстановить «{ld['chat']['title'][:22]}»", key="dlg_undo", use_container_width=True):
+                restore_chat(st.session_state.username, ld["chat"], ld["index"])
+                st.session_state.last_deleted = None
+                st.rerun()
+
+    chats = get_user_chats(st.session_state.username)
+    q = (st.session_state.get("dlg_search") or "").strip().lower()
+    if q:
+        chats = [
+            c for c in chats
+            if q in c["title"].lower()
+            or any(q in (m.get("display") or m.get("content") or "").lower() for m in c["messages"])
+        ]
+    if not chats:
+        st.caption("Ничего не найдено" if q else "Пока пусто — начните диалог")
+        return
+    groups = {}
+    for c in chats:
+        groups.setdefault(chat_group(c.get("updated_at", "")), []).append(c)
+    for gname in ["Сегодня", "Вчера", "На этой неделе", "Ранее"]:
+        if gname not in groups:
+            continue
+        st.markdown(f'<div class="sidebar-title">{gname}</div>', unsafe_allow_html=True)
+        for chat in groups[gname]:
+            active = chat["id"] == st.session_state.current_chat_id
+            row_key = f"chatrow_active_dlg_{chat['id']}" if active else f"chatrow_dlg_{chat['id']}"
+            with st.container(key=row_key):
+                c1, c2 = st.columns([0.86, 0.14], vertical_alignment="center")
+                with c1:
+                    if st.button(chat["title"][:40], key=f"dlg_open_{chat['id']}", use_container_width=True):
+                        open_chat_by_id(chat["id"])
+                        st.rerun()
+                with c2:
+                    if st.button("✕", key=f"del_dlg_{chat['id']}", help="Удалить чат"):
+                        removed, idx = delete_chat(st.session_state.username, chat["id"])
+                        if removed:
+                            st.session_state.last_deleted = {"chat": removed, "index": idx}
+                        if st.session_state.current_chat_id == chat["id"]:
+                            st.session_state.current_chat_id = None
+                            st.session_state.messages = []
+                            st.session_state.pending_answer = False
+                        st.rerun()
 
 # ============================== ИМЯ ==============================
 if not st.session_state.username:
@@ -802,13 +910,8 @@ if not st.session_state.current_chat_id:
 
 # ============================== САЙДБАР ==============================
 with st.sidebar:
-    with st.container(key="logo_side"):
-        lc1, lc2 = st.columns([0.86, 0.14], vertical_alignment="center")
-        with lc1:
-            with st.container(key="logo_side_btn"):
-                logo_side_clicked = st.button("ИИ Ассистент", key="logo_side_click", help="Начать новый чат")
-        with lc2:
-            st.markdown('<div class="logo-amber-dot"></div>', unsafe_allow_html=True)
+    with st.container(key="logo_side_btn"):
+        logo_side_clicked = st.button("ИИ Ассистент", key="logo_side_click", help="Начать новый чат")
 
     if st.button("＋  Новый чат", key="new_chat", use_container_width=True):
         start_fresh_chat()
@@ -851,13 +954,7 @@ with st.sidebar:
                     c1, c2 = st.columns([0.86, 0.14], vertical_alignment="center")
                     with c1:
                         if st.button(chat["title"][:30], key=f"open_{chat['id']}", use_container_width=True):
-                            st.session_state.current_chat_id = chat["id"]
-                            st.session_state.messages = chat["messages"]
-                            st.session_state.pending_file = None
-                            st.session_state.pending_audio = None
-                            st.session_state.pending_answer = False
-                            st.session_state.show_attach = False
-                            st.session_state.show_voice = False
+                            open_chat_by_id(chat["id"])
                             st.rerun()
                     with c2:
                         if st.button("✕", key=f"del_{chat['id']}", help="Удалить чат"):
@@ -916,14 +1013,27 @@ with st.sidebar:
 
 # ============================== ВЕРХНЯЯ ПАНЕЛЬ ==============================
 with st.container(key="topnav"):
-    n1, n2, n3 = st.columns([0.42, 0.22, 0.36], vertical_alignment="center")
+    n1, n2, n3 = st.columns([0.46, 0.32, 0.22], vertical_alignment="center")
     with n1:
         with st.container(key="logo_nav_btn"):
             logo_nav_clicked = st.button("ИИ Ассистент", key="logo_nav_click", help="Начать новый чат")
     with n2:
-        st.markdown('<span class="nav-pill">Режим ИИ</span>', unsafe_allow_html=True)
+        with st.container(key="nav_meta_wrap"):
+            st.markdown(
+                '<div class="nav-meta"><span class="nav-pill">Режим ИИ</span>'
+                '<span class="nav-model"><span class="nav-dot"></span>GigaChat · онлайн</span></div>',
+                unsafe_allow_html=True,
+            )
     with n3:
-        st.markdown('<div class="nav-model"><span class="nav-dot"></span>GigaChat · онлайн</div>', unsafe_allow_html=True)
+        with st.container(key="nav_chats_wrap"):
+            chats_btn_clicked = st.button("Чаты", key="open_chats_btn", help="История чатов")
+
+if chats_btn_clicked:
+    st.session_state.show_chats_dialog = True
+
+if st.session_state.show_chats_dialog:
+    st.session_state.show_chats_dialog = False
+    chats_dialog()
 
 # ============================== ЛЕНТА ЧАТА ==============================
 visible = [m for m in st.session_state.messages if m["role"] in ("user", "assistant")]
