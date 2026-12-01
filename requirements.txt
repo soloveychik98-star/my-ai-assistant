@@ -1,2 +1,6 @@
-streamlit
+streamlit>=1.30
 requests
+pypdf
+python-docx
+pandas
+openpyxl
