@@ -2,10 +2,6 @@ import streamlit as st
 import requests
 import json
 import math
-import base64
-import io
-import os
-import tempfile
 from datetime import datetime
 from pathlib import Path
 import warnings
@@ -41,14 +37,14 @@ div[data-testid="stChatAvatar"] {
     max-width: 85%;
 }
 
-/* Пользователь — справа, голубой */
+/* Пользователь — справа */
 .msg-user {
     background-color: #f0f4ff !important;
     margin-left: auto !important;
     flex-direction: row-reverse;
 }
 
-/* Ассистент — слева, серый */
+/* Ассистент — слева */
 .msg-assistant {
     background-color: #f7f7f8 !important;
     margin-right: auto !important;
@@ -91,6 +87,36 @@ div[data-testid="stChatAvatar"] {
     font-size: 15px;
     line-height: 1.6;
     color: #1a1a1a;
+}
+
+/* ===== ФОРМА ВВОДА ИМЕНИ (по центру) ===== */
+.name-form-container {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 70vh;
+    padding: 20px;
+}
+
+.name-form-box {
+    background: white;
+    border-radius: 20px;
+    padding: 40px;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+    max-width: 450px;
+    width: 100%;
+    text-align: center;
+    border: 1px solid #e5e5e5;
+}
+
+.name-form-box h1 {
+    margin-bottom: 10px;
+    color: #1a1a1a;
+}
+
+.name-form-box p {
+    color: #666;
+    margin-bottom: 30px;
 }
 
 /* Сайдбар */
@@ -239,6 +265,49 @@ def delete_user_chat(username: str, chat_id: str):
         save_user_chats(all_chats)
 
 
+def clear_chat_messages(username: str, chat_id: str):
+    """Очищает сообщения чата, но оставляет его."""
+    all_chats = load_user_chats()
+    if username in all_chats:
+        for chat in all_chats[username]:
+            if chat["id"] == chat_id:
+                chat["messages"] = [{"role": "system", "content": SYSTEM_PROMPT}]
+                chat["updated_at"] = datetime.now().isoformat()
+                break
+        save_user_chats(all_chats)
+
+
+def export_chat_as_txt(username: str, chat_id: str) -> str:
+    """Экспортирует чат в текстовый формат."""
+    all_chats = load_user_chats()
+    if username not in all_chats:
+        return ""
+    chat = next((c for c in all_chats[username] if c["id"] == chat_id), None)
+    if not chat:
+        return ""
+    
+    lines = [f"Чат: {chat['title']}", f"Дата создания: {chat['created_at']}", "=" * 50, ""]
+    for msg in chat["messages"]:
+        if msg["role"] == "user":
+            lines.append(f"👤 Вы: {msg.get('content', '')}")
+        elif msg["role"] == "assistant":
+            lines.append(f"🤖 Ассистент: {msg.get('content', '')}")
+        lines.append("")
+    
+    return "\n".join(lines)
+
+
+def export_chat_as_json(username: str, chat_id: str) -> str:
+    """Экспортирует чат в JSON."""
+    all_chats = load_user_chats()
+    if username not in all_chats:
+        return "{}"
+    chat = next((c for c in all_chats[username] if c["id"] == chat_id), None)
+    if not chat:
+        return "{}"
+    return json.dumps(chat, ensure_ascii=False, indent=2)
+
+
 # ===== GIGACHAT API =====
 def get_gigachat_token():
     response = requests.post(
@@ -362,54 +431,35 @@ if "current_chat_id" not in st.session_state:
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
-# ===== САЙДБАР =====
-with st.sidebar:
-    st.markdown('<div class="sidebar-section-title">👤 Профиль</div>', unsafe_allow_html=True)
-    username = st.text_input(
-        "Имя",
-        value=st.session_state.username,
-        placeholder="Введите имя...",
-        key="username_input",
-        label_visibility="collapsed"
-    )
+# ===== ЭКРАН ВВОДА ИМЕНИ (если имя не введено) =====
+if not st.session_state.username:
+    st.markdown('<div class="name-form-container">', unsafe_allow_html=True)
+    st.markdown('<div class="name-form-box">', unsafe_allow_html=True)
+    st.markdown("<h1>🤖 ИИ Ассистент</h1>", unsafe_allow_html=True)
+    st.markdown("<p>Добро пожаловать! Как к вам обращаться?</p>", unsafe_allow_html=True)
     
-    # Обновляем имя только если оно изменилось
-    if username.strip() and username.strip() != st.session_state.username:
-        st.session_state.username = username.strip()
-        st.session_state.current_chat_id = None
-        st.session_state.messages = []
-
-    if st.session_state.username:
-        if st.button("➕ Новый чат", use_container_width=True):
+    # Форма ввода имени
+    with st.form(key="name_form", clear_on_submit=False):
+        name_input = st.text_input(
+            "Ваше имя",
+            placeholder="Например: Александр",
+            label_visibility="collapsed"
+        )
+        submitted = st.form_submit_button("Начать общение", use_container_width=True)
+        
+        if submitted and name_input.strip():
+            st.session_state.username = name_input.strip()
+            # Создаём первый чат
             chat_id = create_new_chat(st.session_state.username)
             st.session_state.current_chat_id = chat_id
             st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
-
-        st.markdown('<div class="sidebar-section-title">💬 Мои чаты</div>', unsafe_allow_html=True)
-        user_chats = get_user_chats(st.session_state.username)
-
-        if not user_chats:
-            st.caption("Нет сохранённых чатов")
-        else:
-            for chat in user_chats:
-                is_active = chat["id"] == st.session_state.current_chat_id
-                btn_type = "primary" if is_active else "secondary"
-                col1, col2 = st.columns([0.88, 0.12])
-                with col1:
-                    if st.button(f"{chat['title']}", key=f"chat_{chat['id']}", use_container_width=True, type=btn_type):
-                        st.session_state.current_chat_id = chat["id"]
-                        st.session_state.messages = chat["messages"]
-                with col2:
-                    if st.button("🗑️", key=f"del_{chat['id']}"):
-                        delete_user_chat(st.session_state.username, chat["id"])
-                        if st.session_state.current_chat_id == chat["id"]:
-                            st.session_state.current_chat_id = None
-                            st.session_state.messages = []
-
-# ===== ОСНОВНАЯ ОБЛАСТЬ =====
-if not st.session_state.username:
-    render_message("assistant", "Введите имя в панели слева, чтобы начать работу.")
+            st.rerun()
+    
+    st.markdown('</div>', unsafe_allow_html=True)
+    st.markdown('</div>', unsafe_allow_html=True)
     st.stop()
+
+# ===== ЕСЛИ ИМЯ ВВЕДЕНО — ПОКАЗЫВАЕМ ЧАТ =====
 
 # Если нет текущего чата — создаём или берём последний
 if not st.session_state.current_chat_id:
@@ -422,6 +472,84 @@ if not st.session_state.current_chat_id:
         st.session_state.current_chat_id = chat_id
         st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
 
+# ===== САЙДБАР (только управление чатами) =====
+with st.sidebar:
+    # Информация о пользователе
+    st.markdown(f'<div class="sidebar-section-title">👤 {st.session_state.username}</div>', unsafe_allow_html=True)
+    
+    # Кнопки управления текущим чатом (Шаг Д)
+    st.markdown('<div class="sidebar-section-title">⚙️ Управление чатом</div>', unsafe_allow_html=True)
+    
+    if st.button("➕ Новый чат", use_container_width=True):
+        chat_id = create_new_chat(st.session_state.username)
+        st.session_state.current_chat_id = chat_id
+        st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+        st.rerun()
+    
+    if st.button("🗑️ Очистить сообщения", use_container_width=True, help="Удалить все сообщения в текущем чате"):
+        if st.session_state.current_chat_id:
+            clear_chat_messages(st.session_state.username, st.session_state.current_chat_id)
+            st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+            st.success("✅ Чат очищен")
+            st.rerun()
+    
+    # Экспорт чата
+    st.markdown('<div class="sidebar-section-title">📥 Экспорт</div>', unsafe_allow_html=True)
+    
+    txt_content = export_chat_as_txt(st.session_state.username, st.session_state.current_chat_id)
+    if txt_content:
+        st.download_button(
+            label="📄 Скачать как TXT",
+            data=txt_content,
+            file_name=f"chat_{st.session_state.username}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt",
+            mime="text/plain",
+            use_container_width=True
+        )
+    
+    json_content = export_chat_as_json(st.session_state.username, st.session_state.current_chat_id)
+    if json_content:
+        st.download_button(
+            label="📋 Скачать как JSON",
+            data=json_content,
+            file_name=f"chat_{st.session_state.username}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json",
+            mime="application/json",
+            use_container_width=True
+        )
+    
+    # Смена пользователя
+    st.markdown('<div class="sidebar-section-title">🔄 Пользователь</div>', unsafe_allow_html=True)
+    if st.button("🚪 Сменить пользователя", use_container_width=True):
+        st.session_state.username = ""
+        st.session_state.current_chat_id = None
+        st.session_state.messages = []
+        st.rerun()
+    
+    # Список чатов
+    st.markdown('<div class="sidebar-section-title">💬 Мои чаты</div>', unsafe_allow_html=True)
+    user_chats = get_user_chats(st.session_state.username)
+    
+    if not user_chats:
+        st.caption("Нет сохранённых чатов")
+    else:
+        for chat in user_chats:
+            is_active = chat["id"] == st.session_state.current_chat_id
+            btn_type = "primary" if is_active else "secondary"
+            col1, col2 = st.columns([0.88, 0.12])
+            with col1:
+                if st.button(f"{chat['title']}", key=f"chat_{chat['id']}", use_container_width=True, type=btn_type):
+                    st.session_state.current_chat_id = chat["id"]
+                    st.session_state.messages = chat["messages"]
+                    st.rerun()
+            with col2:
+                if st.button("🗑️", key=f"del_{chat['id']}", help="Удалить чат"):
+                    delete_user_chat(st.session_state.username, chat["id"])
+                    if st.session_state.current_chat_id == chat["id"]:
+                        st.session_state.current_chat_id = None
+                        st.session_state.messages = []
+                    st.rerun()
+
+# ===== ОСНОВНАЯ ОБЛАСТЬ =====
+
 # Отображаем историю
 if len([m for m in st.session_state.messages if m["role"] != "system"]) == 0:
     render_message("assistant", f"Здравствуйте, {st.session_state.username}! Что вас интересует?", is_welcome=True)
@@ -432,15 +560,13 @@ for message in st.session_state.messages:
         if content:
             render_message(message["role"], content)
 
-# ===== ПОЛЕ ВВОДА (стандартное, надёжное) =====
+# ===== ПОЛЕ ВВОДА =====
 user_input = st.chat_input(f"Спросить ИИ-ассистента...")
 
 if user_input:
-    # Добавляем сообщение пользователя
     st.session_state.messages.append({"role": "user", "content": user_input})
     render_message("user", user_input)
     
-    # Генерируем ответ
     with st.spinner("🤖 Думаю..."):
         answer = call_gigachat_with_tools(st.session_state.messages)
     
