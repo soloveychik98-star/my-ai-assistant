@@ -591,7 +591,21 @@ def web_search(query: str) -> str:
     )
     return "\n".join(lines)[:4000]
 
+def web_search(query: str) -> str:
+    # ... код поиска ...
+    return "\n".join(lines)[:4000]
 
+# ВОТ СЮДА ВСТАВЛЯЕМ ФУНКЦИЮ ПАМЯТИ
+def save_memory(fact: str) -> str:
+    """Сохраняет важный факт в файл памяти."""
+    try:
+        with open("memory.txt", "a", encoding="utf-8") as f:
+            f.write(f"\n- {fact}")
+        return f"✅ Факт успешно сохранён в память: {fact}"
+    except Exception as e:
+        return f"❌ Ошибка сохранения памяти: {e}"
+
+# А ВОТ ТУТ УЖЕ ИДЕТ СЛОВАРЬ
 FUNCTION_MAP = {
     "calculate": calculate,
     "get_current_time": get_current_time,
@@ -737,15 +751,7 @@ def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
     except Exception as e:
         st.toast(f"⚠️ Ошибка анализа изображения: {str(e)[:120]}", icon="🖼️")
         return "❌ Ошибка анализа изображения: " + str(e)
-def save_memory(fact: str) -> str:
-    """Сохраняет важный факт в файл памяти."""
-    try:
-        with open("memory.txt", "a", encoding="utf-8") as f:
-            f.write(f"\n- {fact}")
-        return f"✅ Факт успешно сохранён в память: {fact}"
-    except Exception as e:
-        return f"❌ Ошибка сохранения памяти: {e}"
-        
+      
 # ============================== ХРАНИЛИЩЕ ==============================
 def load_all():
     if CHATS_FILE.exists():
