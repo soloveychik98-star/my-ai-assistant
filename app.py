@@ -32,7 +32,17 @@ GIGACHAT_AUTH_KEY = st.secrets.get("GIGACHAT_KEY", "")
 OAUTH_URL = "https://ngw.devices.sberbank.ru:9443/api/v2/oauth"
 API_URL   = "https://gigachat.devices.sberbank.ru/api/v1/chat/completions"
 FILES_URL = "https://gigachat.devices.sberbank.ru/api/v1/files"
-shield = PromptShieldEngine()
+shield = None
+for _kwargs in (
+    {"db_dir": Path(tempfile.gettempdir())},
+    {"db_path": str(Path(tempfile.gettempdir()) / "prompt_shield.db")},
+    {},
+):
+    try:
+        shield = PromptShieldEngine(**_kwargs)
+        break
+    except Exception:
+        continue
 
 st.set_page_config(
     page_title="ИИ Ассистент",
