@@ -847,12 +847,16 @@ def get_gigachat_token():
     )
     if resp.status_code != 200:
         raise Exception(f"Ошибка токена: {resp.status_code}")
+    
     data = resp.json()
     st.session_state.gc_token = data["access_token"]
-        exp = data.get("expires_at", 0)
+    
+    # ↓↓↓ ВНИМАНИЕ НА ОТСТУПЫ ЗДЕСЬ (ровно 4 пробела) ↓↓↓
+    exp = data.get("expires_at", 0)
     if exp > 1e12:
         exp = exp / 1000
     st.session_state.gc_token_exp = exp or (time.time() + 1500)
+    
     return st.session_state.gc_token
 
 def call_api(token, messages, functions=None, temperature=0.7):
