@@ -10,6 +10,9 @@ import html
 import re
 import tempfile
 import warnings
+from prompt_shield import PromptShieldEngine
+# Создаем щит (balanced = хороший баланс скорости и защиты)
+shield = PromptShieldEngine()
 from datetime import datetime, date, timedelta
 from pathlib import Path
 
@@ -428,7 +431,7 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
 """, unsafe_allow_html=True)
 
 # ============================== КЛЮЧИ / ПРОМПТ ==============================
-GIGACHAT_AUTH_KEY = "MDFhMjMwNmQtMzM4ZS03YjZjLWE3OTQtNDhhYjk1ZGJhNGZkOmUxOGQzMGJlLWJiOTAtNGFjNC1iNGQwLTg4M2Q5MTdiMjhiNQ=="
+GIGACHAT_AUTH_KEY = st.secrets["GIGACHAT_KEY"]
 
 SYSTEM_PROMPT = """
 Ты — высококвалифицированный ИИ-ассистент широкого профиля.
@@ -881,6 +884,52 @@ def call_api(token, messages, functions=None, temperature=0.7):
         st.session_state.pop("gc_token", None)
     raise Exception(f"REST API error: {resp.status_code} — {resp.text[:300]}")
 
+# --- Импорты для базы знаний ---
+from langchain_gigachat.embeddings import GigaChatEmbeddings
+from langchain_chroma import Chroma
+from langchain_core.documents import Document
+from pathlib import Path
+
+def get_knowledge_context(query: str) -> str:
+    """Ищет в папке docs информацию, похожую на запрос пользователя."""
+    try:
+        docs_path = Path("docs")
+        if not docs_path.exists():
+            return "" # Нет папки — нет контекста
+            
+        # Собираем все текстовые файлы из папки docs
+        documents = []
+        for file_path in docs_path.glob("*.txt"):
+            content = file_path.read_text(encoding="utf-8")
+            # Режем на куски по 500 символов, чтобы модель не подавилась
+            for i in range(0, len(content), 500):
+                chunk = content[i:i+500]
+                if chunk.strip():
+                    documents.append(Document(page_content=chunk))
+                    
+        if not documents:
+            return ""
+            
+        # Создаем временную базу (в памяти) и ищем
+        vectorstore = Chroma.from_documents(
+            documents, 
+            embedding=GigaChatEmbeddings(
+                credentials=GIGACHAT_AUTH_KEY, 
+                verify_ssl_certs=False
+            )
+        )
+        results = vectorstore.similarity_search(query, k=3)
+        
+        if not results:
+            return ""
+            
+        # Склеиваем найденное в один текст
+        context = "\n\n--- ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ ---\n"
+        for res in results:
+            context += res.page_content + "\n---\n"
+        return context
+    except Exception as e:
+        return "" # Если ошибка — просто не используем контекст
 def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
     tools_used = []
     try:
@@ -888,8 +937,15 @@ def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
         temperature = 0.3 if mode == "Быстрый" else (0.6 if mode == "Мышление" else 0.7)
         system = SYSTEM_PROMPT + MODE_EXTRA.get(mode, "")
         api_messages = [{"role": "system", "content": system}]
-        api_messages += [
-            {"role": m["role"], "content": m.get("content", "")}
+               system = SYSTEM_PROMPT + MODE_EXTRA.get(mode, "")
+        
+        # Ищем информацию в базе знаний
+        last_user_text = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
+        knowledge = get_knowledge_context(last_user_text)
+        if knowledge:
+            system += "\n\n" + knowledge
+            
+        api_messages = [{"role": "system", "content": system}]
             for m in messages if m["role"] != "system"
         ]
         last_text = None
@@ -1407,6 +1463,13 @@ if mic_clicked:
 
 if enter_submitted or send_clicked:
     text = (user_input or "").strip()
+        # Проверка текста на попытку взлома
+    if text:
+        # Проверяем входящий текст
+        report = shield.scan(text)
+        if report.action.name == "BLOCK":
+            st.error(f"🛡️ Запрос заблокирован системой безопасности: {report.reason}")
+            st.stop()  # Останавливаем выполнение, чтобы бот не ответил
     fname, file_text, image_bytes = None, None, None
 
     if st.session_state.pending_audio is not None:
