@@ -506,7 +506,6 @@ def web_search(query: str) -> str:
         return html.unescape(re.sub(r"<[^>]+>", "", text)).strip()
 
     def real_url(href):
-        # DuckDuckGo отдаёт ссылки-редиректы /l/?uddg=... — достаём настоящий адрес
         if "uddg=" in href:
             try:
                 return unquote(parse_qs(urlparse(href).query).get("uddg", [href])[0])
@@ -566,7 +565,8 @@ def web_search(query: str) -> str:
         return ("Поиск не дал результатов (сервис временно недоступен). "
                 "Честно скажи пользователю, что не смог получить данные, и предложи попробовать позже.")
 
-        lines = [f'Результаты поиска по запросу "{query}":', ""]
+    # ВНИМАНИЕ: вот здесь создается переменная lines! 
+    lines = [f'Результаты поиска по запросу "{query}":', ""]
     for i, (title, url, snippet) in enumerate(results[:5], 1):
         lines.append(f"{i}. {title}")
         if snippet:
@@ -574,6 +574,7 @@ def web_search(query: str) -> str:
         lines.append(f"   Источник: {url}")
         lines.append("")
 
+    # Инструкция вынесена ИЗ ЦИКЛА (на уровне с отступом 4 пробела)
     lines.append(
         "Используй эти данные для ответа. Оформляй ответ красиво: заголовки, списки, "
         "при сравнении нескольких объектов — Markdown-таблица, важные цифры жирным. "
