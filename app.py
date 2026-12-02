@@ -1435,7 +1435,7 @@ if enter_submitted or send_clicked:
     if not text and not file_text and image_bytes is None:
         st.toast("Введите сообщение, прикрепите файл/фото или запишите голос")
     else:
-        if image_bytes is not None:
+        if locals().get("image_bytes") is not None:
             display = text if text else "Что изображено на фото?"
             full = display
             st.session_state.pending_image = {
