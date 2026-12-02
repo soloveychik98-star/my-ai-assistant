@@ -930,6 +930,7 @@ def get_knowledge_context(query: str) -> str:
         return context
     except Exception as e:
         return "" # Если ошибка — просто не используем контекст
+get_knowledge_context
 def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
     tools_used = []
     try:
@@ -1463,14 +1464,16 @@ if mic_clicked:
 
 if enter_submitted or send_clicked:
     text = (user_input or "").strip()
-        # Проверка текста на попытку взлома
+    fname, file_text, image_bytes = None, None, None
+
+    # Проверка текста на попытку взлома (внутри if enter_submitted)
     if text:
-        # Проверяем входящий текст
         report = shield.scan(text)
         if report.action.name == "BLOCK":
             st.error(f"🛡️ Запрос заблокирован системой безопасности: {report.reason}")
-            st.stop()  # Останавливаем выполнение, чтобы бот не ответил
-    fname, file_text, image_bytes = None, None, None
+            st.stop()
+
+    if st.session_state.pending_audio is not None:
 
     if st.session_state.pending_audio is not None:
         audio_bytes = st.session_state.pending_audio.getvalue()
