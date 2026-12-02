@@ -13,17 +13,11 @@ import warnings
 from datetime import datetime, date, timedelta
 from pathlib import Path
 
-# --- Импорты для безопасности и RAG ---
 from prompt_shield import PromptShieldEngine
-from langchain_gigachat.embeddings import GigaChatEmbeddings
-from langchain_chroma import Chroma
-from langchain_core.documents import Document
 
 warnings.filterwarnings("ignore")
 
 CHATS_FILE = Path(__file__).parent / "user_chats.json"
-
-# Настройки
 CA_BUNDLE = os.environ.get("GIGACHAT_CA_BUNDLE", False)
 GIGACHAT_AUTH_KEY = st.secrets.get("GIGACHAT_KEY", "")
 
@@ -36,7 +30,7 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# ============================== ДИЗАЙН ==============================
+# ============================== СТИЛИ ==============================
 st.markdown("""
 <style>
 :root {
@@ -103,6 +97,7 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
     background: var(--amber); margin-left: 8px; vertical-align: 3px;
     box-shadow: 0 0 0 3px rgba(245,158,11,.18);
 }
+
 .st-key-new_chat button {
     width: 100%; border: none !important; border-radius: 14px !important;
     background: linear-gradient(135deg, #17161c 0%, #3b2f63 100%) !important;
@@ -110,7 +105,9 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
     box-shadow: 0 6px 16px rgba(59,47,99,.28);
 }
 .st-key-new_chat button:hover { transform: translateY(-1px); }
-.st-key-chat_search [data-testid="stTextInputRootElement"] { background: #ffffffb0 !important; border: 1px solid var(--line) !important; border-radius: 12px !important; }
+.st-key-chat_search [data-testid="stTextInputRootElement"] {
+    background: #ffffffb0 !important; border: 1px solid var(--line) !important; border-radius: 12px !important;
+}
 .st-key-chat_search input { font-size: 13px !important; }
 
 [class*="st-key-chatrow_"] [data-testid="stHorizontalBlock"] { gap: 4px; align-items: center; }
@@ -121,7 +118,10 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 }
 [class*="st-key-chatrow_"] .stButton button:hover { background: #e9e6f2 !important; }
 [class*="st-key-chatrow_"] .stButton button p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-[class*="st-key-chatrow_active_"] .stButton button { background: #ece9ff !important; color: #4f46e5 !important; font-weight: 600 !important; box-shadow: inset 3px 0 0 var(--violet); }
+[class*="st-key-chatrow_active_"] .stButton button {
+    background: #ece9ff !important; color: #4f46e5 !important; font-weight: 600 !important;
+    box-shadow: inset 3px 0 0 var(--violet);
+}
 [class*="st-key-del_"] button { opacity: 0; padding: 4px 6px !important; min-height: 0 !important; color: var(--muted) !important; font-size: 12px !important; }
 [class*="st-key-chatrow_"]:hover [class*="st-key-del_"] button { opacity: 1; }
 [class*="st-key-del_"] button:hover { color: var(--danger) !important; background: #fde8e8 !important; }
@@ -140,14 +140,22 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .st-key-clear_chat button:hover { color: var(--danger) !important; background: #fde8e8 !important; }
 
 .user-card { display: flex; align-items: center; gap: 10px; padding: 10px; background: #ffffffb0; border: 1px solid var(--line); border-radius: 14px; }
-.user-avatar { width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0; background: linear-gradient(135deg, var(--violet), var(--magenta)); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; }
+.user-avatar {
+    width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0;
+    background: linear-gradient(135deg, var(--violet), var(--magenta));
+    color: #fff; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700;
+}
 .user-card .uname { font-size: 14px; font-weight: 600; color: var(--ink); line-height: 1.1; }
 .user-card .usub { font-size: 11px; color: var(--muted); }
 
 .st-key-topnav { border-bottom: 1px solid var(--line); padding: 8px 0; position: sticky; top: 0; z-index: 60; background: rgba(250,249,247,.85); backdrop-filter: blur(8px); }
 .st-key-topnav [data-testid="stHorizontalBlock"] { align-items: center; gap: 10px; }
 .nav-meta { display: flex; align-items: center; gap: 12px; justify-content: flex-end; }
-.nav-pill { display: inline-block; padding: 6px 14px; border-radius: 999px; font-size: 13px; font-weight: 600; background: linear-gradient(135deg, rgba(109,94,252,.14), rgba(192,38,211,.12)); color: #5b4bd6; border: 1px solid rgba(109,94,252,.25); white-space: nowrap; }
+.nav-pill {
+    display: inline-block; padding: 6px 14px; border-radius: 999px; font-size: 13px; font-weight: 600;
+    background: linear-gradient(135deg, rgba(109,94,252,.14), rgba(192,38,211,.12));
+    color: #5b4bd6; border: 1px solid rgba(109,94,252,.25); white-space: nowrap;
+}
 .nav-model { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .nav-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 3px rgba(22,163,74,.15); }
 
@@ -161,7 +169,6 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .st-key-nav_chats_wrap button:hover { background: #ece9ff !important; border-color: rgba(109,94,252,.4) !important; transform: translateY(-1px); }
 .st-key-nav_chats_wrap button p { font-size: 13.5px !important; }
 
-/* Убираем подпись Enter to submit */
 .st-key-composer [data-testid="InputInstructions"] { display: none !important; }
 
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
@@ -169,10 +176,22 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .msg-row.user { justify-content: flex-end; }
 .msg-row.assistant { justify-content: flex-start; align-items: flex-start; gap: 10px; }
 .msg-row.welcome { justify-content: center; padding: 34px 0 10px 0; }
-.ai-avatar { width: 30px; height: 30px; border-radius: 50%; flex-shrink: 0; margin-top: 4px; background: linear-gradient(135deg, var(--violet), var(--purple) 55%, var(--magenta)); display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 12px rgba(109,94,252,.35); }
+.ai-avatar {
+    width: 30px; height: 30px; border-radius: 50%; flex-shrink: 0; margin-top: 4px;
+    background: linear-gradient(135deg, var(--violet), var(--purple) 55%, var(--magenta));
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 4px 12px rgba(109,94,252,.35);
+}
 .bubble { max-width: 78%; padding: 13px 17px; border-radius: 18px; font-size: 15px; line-height: 1.6; overflow-wrap: anywhere; }
-.user .bubble { background: linear-gradient(135deg, var(--violet) 0%, var(--purple) 60%, var(--magenta) 100%); color: #fff; border-bottom-right-radius: 6px; box-shadow: 0 8px 22px rgba(109,94,252,.28); }
-.assistant .bubble { background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-bottom-left-radius: 6px; box-shadow: 0 2px 10px rgba(28,27,34,.05); }
+.user .bubble {
+    background: linear-gradient(135deg, var(--violet) 0%, var(--purple) 60%, var(--magenta) 100%);
+    color: #fff; border-bottom-right-radius: 6px; box-shadow: 0 8px 22px rgba(109,94,252,.28);
+}
+.assistant .bubble {
+    background: var(--surface); color: var(--ink);
+    border: 1px solid var(--line); border-bottom-left-radius: 6px;
+    box-shadow: 0 2px 10px rgba(28,27,34,.05);
+}
 .sender { font-size: 11px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; margin-bottom: 5px; color: var(--muted); }
 .bubble p { margin: .35em 0; }
 .bubble h1, .bubble h2, .bubble h3 { margin: .7em 0 .35em; }
@@ -184,18 +203,39 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .bubble pre code { background: transparent; color: inherit; padding: 0; }
 .file-chip { display: inline-flex; margin-top: 9px; padding: 4px 11px; border-radius: 999px; font-size: 12px; font-weight: 600; background: rgba(255,255,255,.2); }
 .assistant .file-chip { background: #f1eefc; color: #4f46e5; }
-.tool-chip { display: inline-flex; align-items: center; gap: 6px; margin: 12px 6px 0 0; padding: 6px 13px; border-radius: 999px; font-size: 12px; font-weight: 600; letter-spacing: .2px; background: linear-gradient(135deg, rgba(20,184,166,.12), rgba(109,94,252,.12)); color: #0f766e; border: 1px solid rgba(20,184,166,.28); box-shadow: 0 1px 4px rgba(28,27,34,.05); }
+.tool-chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    margin: 12px 6px 0 0; padding: 6px 13px; border-radius: 999px;
+    font-size: 12px; font-weight: 600; letter-spacing: .2px;
+    background: linear-gradient(135deg, rgba(20,184,166,.12), rgba(109,94,252,.12));
+    color: #0f766e; border: 1px solid rgba(20,184,166,.28);
+    box-shadow: 0 1px 4px rgba(28,27,34,.05);
+}
 .bubble table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 14px; }
 .bubble th, .bubble td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; }
 .bubble th { background: #f1eefc; font-weight: 700; }
 .bubble tr:nth-child(even) td { background: #faf9ff; }
 
 .welcome-wrap { text-align: center; }
-.welcome-hi { font-size: 34px; font-weight: 800; letter-spacing: -.6px; line-height: 1.15; background: linear-gradient(120deg, var(--violet), var(--purple) 45%, var(--magenta) 80%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.welcome-hi {
+    font-size: 34px; font-weight: 800; letter-spacing: -.6px; line-height: 1.15;
+    background: linear-gradient(120deg, var(--violet), var(--purple) 45%, var(--magenta) 80%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+}
 .welcome-sub { color: var(--muted); font-size: 15px; margin-top: 8px; }
-[class*="st-key-sug_"] button { width: 100%; text-align: left !important; justify-content: flex-start !important; background: var(--surface) !important; border: 1px solid var(--line) !important; border-radius: 16px !important; padding: 14px 16px 14px 40px !important; min-height: 66px; white-space: normal !important; position: relative; box-shadow: 0 2px 8px rgba(28,27,34,.04); transition: transform .16s ease, box-shadow .16s ease; }
+[class*="st-key-sug_"] button {
+    width: 100%; text-align: left !important; justify-content: flex-start !important;
+    background: var(--surface) !important; border: 1px solid var(--line) !important;
+    border-radius: 16px !important; padding: 14px 16px 14px 40px !important;
+    min-height: 66px; white-space: normal !important; position: relative;
+    box-shadow: 0 2px 8px rgba(28,27,34,.04); transition: transform .16s ease, box-shadow .16s ease;
+}
 [class*="st-key-sug_"] button:hover { transform: translateY(-2px); border-color: rgba(109,94,252,.45) !important; box-shadow: 0 10px 24px rgba(109,94,252,.14); }
-[class*="st-key-sug_"] button::before { content: ""; position: absolute; left: 16px; top: 50%; transform: translateY(-50%); width: 10px; height: 10px; border-radius: 3px; background: linear-gradient(135deg, var(--violet), var(--magenta)); }
+[class*="st-key-sug_"] button::before {
+    content: ""; position: absolute; left: 16px; top: 50%; transform: translateY(-50%);
+    width: 10px; height: 10px; border-radius: 3px;
+    background: linear-gradient(135deg, var(--violet), var(--magenta));
+}
 [class*="st-key-sug_"] button p { font-size: 13.5px !important; color: var(--ink); line-height: 1.35; }
 
 .typing { display: inline-flex; gap: 5px; padding: 4px 2px; }
@@ -219,19 +259,24 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .st-key-composer [data-testid="stHorizontalBlock"] { align-items: center !important; gap: 8px !important; }
 .st-key-composer [data-testid="stColumn"] > div { width: 100%; }
 .st-key-composer [data-testid="stForm"] { border: none !important; padding: 0 !important; margin: 0 !important; }
-.st-key-composer [data-testid="stTextInputRootElement"] { border: none !important; background: transparent !important; box-shadow: none !important; height: 42px !important; display: flex !important; align-items: center !important; }
+.st-key-composer [data-testid="stTextInputRootElement"] {
+    border: none !important; background: transparent !important; box-shadow: none !important;
+    height: 42px !important; display: flex !important; align-items: center !important;
+}
 .st-key-composer [data-testid="stTextInput"] input { font-size: 15px !important; color: var(--ink); height: 40px !important; }
 .st-key-composer [data-testid="stTextInput"] input::placeholder { color: #9a97a8; }
-.st-key-composer [data-testid="stFormSubmitButton"] { position: absolute !important; width: 1px !important; height: 1px !important; overflow: hidden !important; opacity: 0 !important; pointer-events: none !important; }
+.st-key-composer [data-testid="stFormSubmitButton"] {
+    position: absolute !important; width: 1px !important; height: 1px !important;
+    overflow: hidden !important; opacity: 0 !important; pointer-events: none !important;
+}
 
-/* ИСПРАВЛЕНИЕ ИКОНОК В КОМПОЗЕРЕ */
 .st-key-plus_wrap button, .st-key-plus_wrap_on button,
 .st-key-mic_wrap button, .st-key-mic_wrap_on button,
 .st-key-send_wrap button {
     width: 42px !important; height: 42px !important; min-height: 0 !important;
     padding: 0 !important; border-radius: 50% !important; border: none !important;
     display: flex !important; align-items: center !important; justify-content: center !important;
-    margin: 0 auto !important; /* Центрируем */
+    margin: 0 auto !important;
     transition: background .15s ease, transform .12s ease;
 }
 .st-key-plus_wrap button p, .st-key-plus_wrap_on button p,
@@ -266,7 +311,6 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
     mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.7'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%2019V5'/%3E%3Cpath%20d='M5%2012l7-7%207%207'/%3E%3C/svg%3E");
 }
 
-/* ИСПРАВЛЕНИЕ КНОПКИ РЕЖИМА (убираем двойную стрелку) */
 .st-key-mode_wrap button {
     height: 42px !important; width: 100% !important;
     background: transparent !important; border: none !important;
@@ -276,7 +320,7 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 }
 .st-key-mode_wrap button:hover { background: #f2f0f7 !important; color: var(--ink) !important; }
 .st-key-mode_wrap button p { font-size: 13px !important; font-weight: 600 !important; }
-.st-key-mode_wrap button svg { display: none !important; } /* Убираем стандартную стрелку */
+.st-key-mode_wrap button svg { display: none !important; }
 .st-key-mode_wrap button::after {
     content: ""; width: 12px; height: 12px; background: currentColor; flex-shrink: 0;
     -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-size: contain; mask-size: contain;
@@ -372,7 +416,6 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
 [data-testid="stToast"] { border-radius: 14px !important; border: 1px solid var(--line) !important; }
 </style>
 """, unsafe_allow_html=True)
-""", unsafe_allow_html=True)
 
 # ============================== КЛЮЧИ / ПРОМПТ ==============================
 SYSTEM_PROMPT = """
@@ -443,7 +486,6 @@ def get_current_time() -> str:
     return f"{now.strftime('%d.%m.%Y %H:%M:%S')}, {days[now.weekday()]}"
 
 def web_search(query: str) -> str:
-    """Поиск в интернете через DuckDuckGo (без API-ключа), 3 запасных источника."""
     import re
     from urllib.parse import unquote, urlparse, parse_qs
 
@@ -669,38 +711,6 @@ def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
         st.toast(f"⚠️ Ошибка анализа изображения: {str(e)[:120]}", icon="🖼️")
         return "❌ Ошибка анализа изображения: " + str(e)
 
-# ============================== RAG (БАЗА ЗНАНИЙ) ==============================
-def get_knowledge_context(query: str) -> str:
-    try:
-        docs_path = Path("docs")
-        if not docs_path.exists():
-            return ""
-        documents = []
-        for file_path in docs_path.glob("*.txt"):
-            content = file_path.read_text(encoding="utf-8")
-            for i in range(0, len(content), 500):
-                chunk = content[i:i+500]
-                if chunk.strip():
-                    documents.append(Document(page_content=chunk))
-        if not documents:
-            return ""
-        vectorstore = Chroma.from_documents(
-            documents,
-            embedding=GigaChatEmbeddings(
-                credentials=GIGACHAT_AUTH_KEY,
-                verify_ssl_certs=False
-            )
-        )
-        results = vectorstore.similarity_search(query, k=3)
-        if not results:
-            return ""
-        context = "\n\n--- ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ ---\n"
-        for res in results:
-            context += res.page_content + "\n---\n"
-        return context
-    except Exception:
-        return ""
-
 # ============================== ХРАНИЛИЩЕ ==============================
 def load_all():
     if CHATS_FILE.exists():
@@ -858,11 +868,6 @@ def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
         
         system = SYSTEM_PROMPT + MODE_EXTRA.get(mode, "")
         
-        last_user_text = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
-        knowledge = get_knowledge_context(last_user_text)
-        if knowledge:
-            system += "\n\n" + knowledge
-            
         api_messages = [{"role": "system", "content": system}]
         api_messages += [
             {"role": m["role"], "content": m.get("content", "")}
@@ -1386,10 +1391,13 @@ if enter_submitted or send_clicked:
     fname, file_text, image_bytes = None, None, None
 
     if text:
-        report = shield.scan(text)
-        if report.action.name == "BLOCK":
-            st.error(f"🛡️ Запрос заблокирован системой безопасности: {report.reason}")
-            st.stop()
+        try:
+            report = shield.scan(text)
+            if report.action.name == "BLOCK":
+                st.error(f"🛡️ Запрос заблокирован системой безопасности: {report.reason}")
+                st.stop()
+        except Exception:
+            pass
 
     if st.session_state.pending_audio is not None:
         audio_bytes = st.session_state.pending_audio.getvalue()
