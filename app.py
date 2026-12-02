@@ -15,6 +15,7 @@ from datetime import datetime, date, timedelta
 from pathlib import Path
 
 from prompt_shield import PromptShieldEngine
+from market_tools import market_chart
 
 warnings.filterwarnings("ignore")
 
@@ -515,6 +516,18 @@ AVAILABLE_FUNCTIONS = [
             "required": ["fact"],
         },
     },
+    {
+        "name": "market_chart",
+        "description": "Получает РЕАЛЬНЫЕ исторические котировки и строит график цены. Используй для любых вопросов о цене и динамике золота, серебра, нефти, биткоина, курса доллара и евро, индексов и акций. Это единственный источник точных биржевых данных — не используй для них web_search.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "asset": {"type": "string", "description": "Актив: gold, silver, brent, btc, usd, eur, sp500 или биржевой тикер (AAPL, TSLA, SBER.ME)"},
+                "period": {"type": "string", "description": "Период: 1w, 2w, 1mo, 3mo, 6mo, 1y. По умолчанию 1mo"},
+            },
+            "required": ["asset"],
+        },
+    },
 ]
 
 def calculate(expression: str) -> str:
@@ -684,6 +697,7 @@ FUNCTION_MAP = {
     "get_current_time": get_current_time,
     "web_search": web_search,
     "save_memory": save_memory,
+    "market_chart": market_chart,
 }
 
 TOOL_LABELS = {
@@ -691,6 +705,7 @@ TOOL_LABELS = {
     "get_current_time": ("🕐", "Дата и время"),
     "web_search": ("🌐", "Поиск в интернете"),
     "analyze_image": ("🖼️", "Анализ фото"),
+    "market_chart": ("📈", "График котировок"),
 }
 
 
@@ -1158,13 +1173,14 @@ def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
         return "❌ Ошибка GigaChat: " + str(e), tools_used
 
 # ============================== РЕНДЕР ==============================
-def render_message(role, content, attachment=None, tools=None, welcome=False):
+def render_message(role, content, attachment=None, tools=None, welcome=False, charts=None):
     if welcome:
         st.markdown(
             f'<div class="msg-row welcome"><div class="welcome-wrap">{content}</div></div>',
             unsafe_allow_html=True,
         )
         return
+
     if role == "user":
         body = html.escape(content).replace("\n", "<br>")
         chip = f'<div class="file-chip">Файл · {html.escape(attachment)}</div>' if attachment else ""
@@ -1177,14 +1193,19 @@ def render_message(role, content, attachment=None, tools=None, welcome=False):
         chips = []
         for t in (tools or []):
             icon, label = TOOL_LABELS.get(t, ("ƒ", t))
-            chips.append(f'<span class="tool-chip">{icon}&nbsp;{html.escape(label)}</span>')
-        tool_html = "".join(chips)
+            chips.append(f'<span class="tool-chip">{icon} {html.escape(label)}</span>')
+        tool_html = " ".join(chips)
+        imgs = "".join(
+            '<img src="data:image/png;base64,' + c + '" '
+            'style="width:100%;border-radius:12px;margin-top:10px;border:1px solid #e9e6f2;" />'
+            for c in (charts or [])
+        )
         st.markdown(
             '<div class="msg-row assistant">'
             f'<div class="ai-avatar">{SPARKLE_SVG}</div>'
             '<div class="bubble">'
             '<div class="sender">Ассистент</div>'
-            f'\n\n{polish_answer(content)}\n\n{chip}{tool_html}'
+            f'\n\n{polish_answer(content)}\n\n{chip}{tool_html}{imgs}'
             '</div></div>',
             unsafe_allow_html=True,
         )
@@ -1474,12 +1495,15 @@ if not visible and not st.session_state.pending_answer:
 for m in visible:
     text = m.get("display") or m.get("content", "")
     if text:
-        render_message(m["role"], text, attachment=m.get("attachment"), tools=m.get("tools"))
+        render_message(m["role"], text, attachment=m.get("attachment"),
+                       tools=m.get("tools"), charts=m.get("charts"))
 
-# ============================== ГЕНЕРАЦИЯ ОТВЕТА ==============================
+# ===== ГЕНЕРАЦИЯ ОТВЕТА =====
 if st.session_state.pending_answer:
     st.session_state.pending_answer = False
+    st.session_state["_pending_charts"] = []
     render_typing()
+
     img = st.session_state.pop("pending_image", None)
     if img and img.get("chat_id") == st.session_state.current_chat_id:
         last_user = next((m for m in reversed(st.session_state.messages) if m["role"] == "user"), {})
@@ -1490,7 +1514,12 @@ if st.session_state.pending_answer:
         answer, tools_used = call_gigachat_with_tools(
             st.session_state.messages, mode=st.session_state.thinking_mode
         )
-    st.session_state.messages.append({"role": "assistant", "content": answer, "tools": tools_used})
+
+    charts = st.session_state.pop("_pending_charts", [])
+    msg = {"role": "assistant", "content": answer, "tools": tools_used}
+    if charts:
+        msg["charts"] = charts
+    st.session_state.messages.append(msg)
     update_chat(st.session_state.username, st.session_state.current_chat_id, st.session_state.messages)
     st.rerun()
 
