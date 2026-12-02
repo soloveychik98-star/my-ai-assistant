@@ -280,14 +280,39 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
     overflow: hidden !important; opacity: 0 !important; pointer-events: none !important;
 }
 
+/* Исправляем центровку иконок в композере */
 .st-key-plus_wrap button, .st-key-plus_wrap_on button,
 .st-key-mic_wrap button, .st-key-mic_wrap_on button,
 .st-key-send_wrap button {
-    width: 42px !important; height: 42px !important; min-height: 0 !important;
-    padding: 0 !important; border-radius: 50% !important; border: none !important;
-    display: flex !important; align-items: center !important; justify-content: center !important;
-    margin: 0 auto !important;
+    width: 42px !important; 
+    height: 42px !important; 
+    min-height: 0 !important;
+    padding: 0 !important; 
+    border-radius: 50% !important; 
+    border: none !important;
+    display: flex !important; 
+    align-items: center !important; 
+    justify-content: center !important;
+    margin: 0 !important; /* Убрали auto, чтобы кнопка не прилипала к краю */
     transition: background .15s ease, transform .12s ease;
+}
+
+/* Исправляем дублирование стрелки в кнопке "Авто" */
+.st-key-mode_wrap button svg { 
+    display: none !important; 
+}
+.st-key-mode_wrap button::after {
+    content: ""; 
+    width: 12px; 
+    height: 12px; 
+    background: currentColor; 
+    flex-shrink: 0;
+    -webkit-mask-repeat: no-repeat; 
+    mask-repeat: no-repeat; 
+    -webkit-mask-size: contain; 
+    mask-size: contain;
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.6'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M6%209l6%206%206-6'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.6'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M6%209l6%206%206-6'/%3E%3C/svg%3E");
 }
 .st-key-plus_wrap button p, .st-key-plus_wrap_on button p,
 .st-key-mic_wrap button p, .st-key-mic_wrap_on button p,
