@@ -952,59 +952,112 @@ def chat_group(updated_iso):
 # ============================== GIGACHAT API ==============================
 import base64  # Убедитесь, что эта строка есть в самом верху файла среди импортов!
 
-def get_gigachat_token():
-    """Получает и кэширует токен GigaChat. Ключ: сырой или Base64."""
-    if not GIGACHAT_AUTH_KEY or len(GIGACHAT_AUTH_KEY.strip()) < 10:
-        raise Exception("Ключ GigaChat пустой или слишком короткий. Проверьте Secrets.")
+OAUTH_ENDPOINTS = (
+    ("sber-ngw", "https://ngw.devices.sberbank.ru:9443/api/v2/oauth"),
+    ("giga.chat", "https://api.giga.chat/v2/oauth"),
+)
+GIGACHAT_SCOPES = ("GIGACHAT_API_PERS", "GIGACHAT_API_CORP")
 
-    tok = st.session_state.get("gc_token")
-    exp = st.session_state.get("gc_token_exp", 0)
-    if tok and time.time() < exp - 60:
-        return tok
 
-    auth_value = GIGACHAT_AUTH_KEY.strip()
+@st.cache_resource(show_spinner=False)
+def _token_store():
+    """Общий кэш токена на всё приложение (не на сессию) — меньше запросов к OAuth."""
+    return {}
+
+
+def _auth_header_from_key(raw: str) -> str:
+    """Готовит значение для заголовка Basic: принимает и Base64, и client_id:secret."""
+    value = "".join((raw or "").split()).strip('"').strip("'")
+    if value.lower().startswith("basic"):
+        value = value[5:].strip()
     try:
-        decoded = base64.b64decode(auth_value)
+        decoded = base64.b64decode(value, validate=True)
         if b":" in decoded and len(decoded) > 20:
-            auth_header_value = auth_value
-        else:
-            raise ValueError("not base64")
+            return value
     except Exception:
-        if ":" in auth_value:
-            auth_header_value = base64.b64encode(auth_value.encode("utf-8")).decode("utf-8")
-        else:
-            auth_header_value = base64.b64encode(f":{auth_value}".encode("utf-8")).decode("utf-8")
+        pass
+    if ":" in value:
+        return base64.b64encode(value.encode("utf-8")).decode("utf-8")
+    return base64.b64encode((":" + value).encode("utf-8")).decode("utf-8")
 
-    last_error = ""
-    for scope in ("GIGACHAT_API_PERS", "GIGACHAT_API_CORP", "GIGACHAT_API_B2B"):
-        try:
-            resp = requests.post(
-                "https://api.giga.chat/v2/oauth",
-                headers={
-                    "Content-Type": "application/x-www-form-urlencoded",
-                    "Accept": "application/json",
-                    "RqUID": str(uuid.uuid4()),
-                    "Authorization": "Basic " + auth_header_value,
-                    "User-Agent": "Mozilla/5.0",
-                },
-                data={"scope": scope},
-                verify=CA_BUNDLE, timeout=15,
-            )
+
+def get_gigachat_token():
+    """Получает токен. При провале показывает отчёт по КАЖДОЙ попытке."""
+    raw_key = (GIGACHAT_AUTH_KEY or "").strip()
+    if len(raw_key) < 10:
+        raise Exception(
+            f"Ключ GigaChat не найден или слишком короткий (длина {len(raw_key)}). "
+            "Проверьте Streamlit → Settings → Secrets → GIGACHAT_KEY."
+        )
+
+    store = _token_store()
+    if store.get("token") and time.time() < store.get("exp", 0) - 90:
+        return store["token"]
+
+    auth = _auth_header_from_key(raw_key)
+    report = []
+    html_blocks = 0
+
+    for scope in GIGACHAT_SCOPES:
+        for label, url in OAUTH_ENDPOINTS:
+            try:
+                resp = requests.post(
+                    url,
+                    headers={
+                        "Content-Type": "application/x-www-form-urlencoded",
+                        "Accept": "application/json",
+                        "RqUID": str(uuid.uuid4()),
+                        "Authorization": "Basic " + auth,
+                        "User-Agent": "Mozilla/5.0",
+                    },
+                    data={"scope": scope},
+                    verify=CA_BUNDLE, timeout=20,
+                )
+            except Exception as e:
+                report.append(f"{scope} / {label}: {type(e).__name__} — {str(e)[:120]}")
+                continue
+
             if resp.status_code == 200:
-                data = resp.json()
-                st.session_state.gc_token = data["access_token"]
-                exp_val = data.get("expires_at", 0)
-                if exp_val > 1e12:
-                    exp_val = exp_val / 1000
-                st.session_state.gc_token_exp = exp_val or (time.time() + 1500)
-                return st.session_state.gc_token
-            last_error = f"[{scope}] {resp.status_code}: {resp.text[:200]}"
-            if resp.status_code not in (400, 401, 403):
-                break
-        except Exception as e:
-            last_error = f"[{scope}] {type(e).__name__}: {str(e)[:200]}"
+                try:
+                    data = resp.json()
+                except Exception:
+                    report.append(f"{scope} / {label}: 200, но ответ не JSON")
+                    continue
+                token = data.get("access_token")
+                if token:
+                    exp = data.get("expires_at", 0) or 0
+                    if exp > 1e12:
+                        exp = exp / 1000
+                    store["token"] = token
+                    store["exp"] = exp or (time.time() + 1500)
+                    store["scope"] = scope
+                    st.session_state.gc_token = token
+                    st.session_state.gc_token_exp = store["exp"]
+                    return token
+                report.append(f"{scope} / {label}: 200, но access_token отсутствует")
+                continue
 
-    raise Exception(f"Ошибка получения токена GigaChat. {last_error}")
+            body = resp.text or ""
+            if "<html" in body.lower() or "nginx" in body.lower():
+                html_blocks += 1
+                report.append(f"{scope} / {label}: {resp.status_code} — HTML от nginx (сетевая блокировка)")
+                time.sleep(1.0)
+            else:
+                report.append(f"{scope} / {label}: {resp.status_code} — {body[:160]}")
+
+        if html_blocks >= 2:
+            break
+
+    details = "\n".join("• " + r for r in report) or "нет данных"
+    if html_blocks:
+        raise Exception(
+            "Запрос отклонён на сетевом уровне (HTML-ответ nginx), до авторизации дело не доходит.\n\n"
+            + details
+            + "\n\nКлюч, вероятнее всего, в порядке. Частые причины: временный бан после серии запросов, "
+              "зарубежный IP (Streamlit Cloud), прокси/файрвол. Подождите 10–15 минут и повторите; "
+              "если не поможет — нужен запуск с российского IP."
+        )
+    raise Exception("Не удалось получить токен GigaChat.\n\n" + details)
 
 
 def get_available_models(token: str) -> list:
@@ -1093,7 +1146,7 @@ def call_api(token, messages, functions=None, temperature=0.7):
 
         if resp.status_code in (401, 403):
             # Проблема в токене — сбрасываем его, перебор моделей не поможет
-            st.session_state.pop("gc_token", None)
+            _token_store().clear()
             break
         if resp.status_code == 404:
             # Модель недоступна — сбрасываем кэш и пробуем следующую
