@@ -906,7 +906,17 @@ def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
         token = get_gigachat_token()
         temperature = 0.3 if mode == "Быстрый" else (0.6 if mode == "Мышление" else 0.7)
         
-        system = SYSTEM_PROMPT + MODE_EXTRA.get(mode, "")
+                system = SYSTEM_PROMPT + MODE_EXTRA.get(mode, "")
+        
+        # Читаем сохраненную память и добавляем её в контекст
+        try:
+            if os.path.exists("memory.txt"):
+                with open("memory.txt", "r", encoding="utf-8") as f:
+                    memory_content = f.read().strip()
+                if memory_content:
+                    system += f"\n\nВАЖНЫЕ ФАКТЫ О ПОЛЬЗОВАТЕЛЕ (используй их в ответе):\n{memory_content}"
+        except Exception:
+            pass
         
         api_messages = [{"role": "system", "content": system}]
         api_messages += [
