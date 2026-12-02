@@ -985,6 +985,53 @@ def get_gigachat_token():
                 st.session_state.gc_token_exp = exp_val or (time.time() + 1500)
                 return st.session_state.gc_token
 
+ def get_available_models(token: str) -> list:
+    """Спрашивает у GigaChat, какие модели доступны именно вашему ключу."""
+    cached = st.session_state.get("gc_models")
+    cached_at = st.session_state.get("gc_models_at", 0)
+    if cached and time.time() - cached_at < 3600:
+        return cached
+
+    for base in ("https://api.giga.chat/v1",
+                 "https://gigachat.devices.sberbank.ru/api/v1"):
+        try:
+            r = requests.get(
+                base + "/models",
+                headers={
+                    "Accept": "application/json",
+                    "Authorization": "Bearer " + token,
+                    "RqUID": str(uuid.uuid4()),
+                },
+                verify=CA_BUNDLE, timeout=15,
+            )
+            if r.status_code == 200:
+                data = r.json().get("data", [])
+                ids = [m["id"] for m in data
+                       if m.get("id")
+                       and m["id"].lower().startswith("gigachat")
+                       and "embed" not in m["id"].lower()]
+                if ids:
+                    st.session_state.gc_models = ids
+                    st.session_state.gc_models_at = time.time()
+                    return ids
+        except Exception:
+            continue
+    return []
+
+
+def get_best_model(token: str) -> str:
+    """Выбирает самую мощную модель из доступных вашему ключу."""
+    preferred = [
+        "GigaChat-3-Ultra", "GigaChat-3-Max", "GigaChat-3-Pro",
+        "GigaChat-2-Max", "GigaChat-Max",
+        "GigaChat-2-Pro", "GigaChat-Pro",
+        "GigaChat-2", "GigaChat",
+    ]
+    available = get_available_models(token)
+    for m in preferred:
+        if m in available:
+            return m
+    return available[0] if available else "GigaChat"           
             last_error = f"[{scope}] {resp.status_code}: {resp.text[:200]}"
             if resp.status_code not in (400, 401, 403):
                 break                        # ошибка не про ключ/scope — дальше перебирать бессмысленно
