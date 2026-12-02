@@ -480,6 +480,17 @@ AVAILABLE_FUNCTIONS = [
             "required": ["query"],
         },
     },
+    {
+        "name": "save_memory",
+        "description": "Сохраняет важный факт о пользователе в долговременную память. Используй, если пользователь просит запомнить что-то (например: 'Меня зовут Александр', 'Я люблю Python').",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "fact": {"type": "string", "description": "Факт, который нужно запомнить"}
+            },
+            "required": ["fact"],
+        },
+    },
 ]
 
 def calculate(expression: str) -> str:
@@ -585,6 +596,7 @@ FUNCTION_MAP = {
     "calculate": calculate,
     "get_current_time": get_current_time,
     "web_search": web_search,
+    "save_memory": save_memory,
 }
 
 TOOL_LABELS = {
@@ -725,7 +737,15 @@ def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
     except Exception as e:
         st.toast(f"⚠️ Ошибка анализа изображения: {str(e)[:120]}", icon="🖼️")
         return "❌ Ошибка анализа изображения: " + str(e)
-
+def save_memory(fact: str) -> str:
+    """Сохраняет важный факт в файл памяти."""
+    try:
+        with open("memory.txt", "a", encoding="utf-8") as f:
+            f.write(f"\n- {fact}")
+        return f"✅ Факт успешно сохранён в память: {fact}"
+    except Exception as e:
+        return f"❌ Ошибка сохранения памяти: {e}"
+        
 # ============================== ХРАНИЛИЩЕ ==============================
 def load_all():
     if CHATS_FILE.exists():
