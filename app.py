@@ -10,6 +10,7 @@ import html
 import re
 import tempfile
 import warnings
+import base64
 from datetime import datetime, date, timedelta
 from pathlib import Path
 
@@ -18,9 +19,18 @@ from prompt_shield import PromptShieldEngine
 warnings.filterwarnings("ignore")
 
 CHATS_FILE = Path(__file__).parent / "user_chats.json"
-CA_BUNDLE = os.environ.get("GIGACHAT_CA_BUNDLE", False)
+_ca_env = os.environ.get("GIGACHAT_CA_BUNDLE")
+_ca_local = Path(__file__).parent / "russian_trusted_bundle.pem"
+if _ca_env and Path(_ca_env).exists():
+    CA_BUNDLE = _ca_env                      # путь задан вручную через переменную окружения
+elif _ca_local.exists():
+    CA_BUNDLE = str(_ca_local)               # российский сертификат лежит рядом с app.py
+else:
+    CA_BUNDLE = False                        # запасной вариант (как в официальном SDK GigaChat)
 GIGACHAT_AUTH_KEY = st.secrets.get("GIGACHAT_KEY", "")
-
+OAUTH_URL = "https://ngw.devices.sberbank.ru:9443/api/v2/oauth"
+API_URL   = "https://gigachat.devices.sberbank.ru/api/v1/chat/completions"
+FILES_URL = "https://gigachat.devices.sberbank.ru/api/v1/files"
 shield = PromptShieldEngine()
 
 st.set_page_config(
@@ -796,7 +806,7 @@ def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
                 "max_tokens": 1500,
             }
             r = requests.post(
-                "https://api.giga.chat/v1/chat/completions",
+                "https://gigachat.devices.sberbank.ru/api/v1/files",
                 headers={
                     "Content-Type": "application/json",
                     "Accept": "application/json",
@@ -915,61 +925,107 @@ def chat_group(updated_iso):
     return "Ранее"
 
 # ============================== GIGACHAT API ==============================
+import base64  # Убедитесь, что эта строка есть в самом верху файла среди импортов!
+
 def get_gigachat_token():
-    # Проверяем, видит ли программа ключ из настроек Streamlit
-    if not GIGACHAT_AUTH_KEY or len(GIGACHAT_AUTH_KEY) < 10:
-        raise Exception(f"ОШИБКА: Ключ не найден или пустой! (Длина: {len(GIGACHAT_AUTH_KEY)}). Проверьте Secrets на Streamlit.")
-    
+    """Получает и кэширует access-токен GigaChat (живёт ~30 минут)."""
+    if not GIGACHAT_AUTH_KEY or len(GIGACHAT_AUTH_KEY.strip()) < 10:
+        raise Exception(
+            "Ключ GIGACHAT_KEY не найден или пустой. Добавьте его в .streamlit/secrets.toml "
+            "(локально) или в Settings → Secrets (Streamlit Cloud)."
+        )
+
+    # Кэш: не запрашиваем новый токен, пока жив старый
     tok = st.session_state.get("gc_token")
     exp = st.session_state.get("gc_token_exp", 0)
     if tok and time.time() < exp - 60:
         return tok
-        
-    resp = requests.post(
-        "https://api.giga.chat/v2/oauth",
-        headers={
-            "Content-Type": "application/x-www-form-urlencoded",
-            "Accept": "application/json",
-            "RqUID": str(uuid.uuid4()),
-            "Authorization": "Basic " + GIGACHAT_AUTH_KEY,
-            "User-Agent": "Mozilla/5.0"
-        },
-        data={"scope": "GIGACHAT_API_PERS"},
-        verify=CA_BUNDLE, timeout=15,
+
+    # Ключ из кабинета УЖЕ в Base64. Но поддержим и формат client_id:client_secret.
+    auth_value = GIGACHAT_AUTH_KEY.strip()
+    auth_header = None
+    try:
+        decoded = base64.b64decode(auth_value, validate=True).decode("utf-8", "ignore")
+        if ":" in decoded:
+            auth_header = auth_value          # уже готовый Base64 — используем как есть
+    except Exception:
+        pass
+    if auth_header is None and ":" in auth_value:
+        auth_header = base64.b64encode(auth_value.encode("utf-8")).decode("utf-8")
+    if auth_header is None:
+        raise Exception(
+            "Неверный формат ключа. Вставьте «Авторизационные данные» (Base64) из кабинета "
+            "developers.sber.ru либо строку вида client_id:client_secret."
+        )
+
+    base_headers = {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json",
+        "Authorization": f"Basic {auth_header}",
+    }
+
+    def _post(scope, verify):
+        h = dict(base_headers, RqUID=str(uuid.uuid4()))  # RqUID должен быть уникальным на каждый запрос
+        return requests.post(OAUTH_URL, headers=h, data={"scope": scope}, verify=verify, timeout=20)
+
+    last_error = ""
+    for scope in ("GIGACHAT_API_PERS", "GIGACHAT_API_B2B", "GIGACHAT_API_CORP"):
+        try:
+            try:
+                resp = _post(scope, CA_BUNDLE)
+            except requests.exceptions.SSLError:
+                resp = _post(scope, False)   # сертификат Минцифры не установлен — повторяем без проверки
+
+            if resp.status_code == 200:
+                data = resp.json()
+                st.session_state.gc_token = data["access_token"]
+                exp_val = data.get("expires_at", 0)
+                if exp_val > 1e12:           # иногда приходит в миллисекундах
+                    exp_val /= 1000
+                st.session_state.gc_token_exp = exp_val or (time.time() + 1500)
+                return st.session_state.gc_token
+
+            last_error = f"[{scope}] {resp.status_code}: {resp.text[:200]}"
+            if resp.status_code not in (400, 401, 403):
+                break                        # ошибка не про ключ/scope — дальше перебирать бессмысленно
+        except Exception as e:
+            last_error = f"[{scope}] {type(e).__name__}: {str(e)[:200]}"
+
+    hint = ""
+    if "403" in last_error and "html" in last_error.lower():
+        hint = ("\n\nОтвет пришёл от nginx (HTML) — запрос блокируется на сетевом уровне. "
+                "Частые причины: зарубежный IP (Streamlit Cloud), прокси/файрвол.")
+    raise Exception(f"Не удалось получить токен GigaChat. {last_error}{hint}")
+    
+    raise Exception(
+        f"❌ Ошибка получения токена.\n\n"
+        f"Детали: {last_error}\n\n"
+        f"💡 Чек-лист:\n"
+        f"1. Ключ должен быть в формате 'client_id:client_secret'\n"
+        f"2. Проверьте активацию ключа в кабинете developers.sber.ru\n"
+        f"3. Убедитесь, что IP не заблокирован"
     )
-    if resp.status_code != 200:
-        raise Exception(f"Ошибка токена: {resp.status_code} — {resp.text}")
-    
-    data = resp.json()
-    st.session_state.gc_token = data["access_token"]
-    
-    exp = data.get("expires_at", 0)
-    if exp > 1e12:
-        exp = exp / 1000
-    st.session_state.gc_token_exp = exp or (time.time() + 1500)
-    
-    return st.session_state.gc_token
 
 def call_api(token, messages, functions=None, temperature=0.7):
-    payload = {"model": "GigaChat-3-Ultra", "messages": messages, "temperature": temperature, "max_tokens": 4096}
+    payload = {"model": "GigaChat-3-Ultra", "messages": messages,
+               "temperature": temperature, "max_tokens": 4096}
     if functions:
         payload["functions"] = functions
         payload["function_call"] = "auto"
     resp = requests.post(
-        "https://api.giga.chat/v1/chat/completions",
+        API_URL,
         headers={
             "Content-Type": "application/json",
             "Accept": "application/json",
             "Authorization": "Bearer " + token,
             "RqUID": str(uuid.uuid4()),
-            "User-Agent": "Mozilla/5.0"
         },
         json=payload, verify=CA_BUNDLE, timeout=120,
     )
     if resp.status_code == 200:
         return resp.json()
     if resp.status_code in (401, 403):
-        st.session_state.pop("gc_token", None)
+        st.session_state.pop("gc_token", None)   # сбрасываем протухший токен
     raise Exception(f"REST API error: {resp.status_code} — {resp.text[:300]}")
 
 def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
