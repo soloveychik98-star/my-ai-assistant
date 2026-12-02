@@ -5,3 +5,6 @@ pypdf
 python-docx
 pandas
 openpyxl
+prompt-shield-ai
+langchain-gigachat
+langchain-chroma
