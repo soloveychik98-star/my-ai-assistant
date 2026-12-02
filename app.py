@@ -16,7 +16,7 @@ from pathlib import Path
 warnings.filterwarnings("ignore")
 
 CHATS_FILE = Path(__file__).parent / "user_chats.json"
-CA_BUNDLE = os.environ.get("GIGACHAT_CA_BUNDLE", True)
+CA_BUNDLE = os.environ.get("GIGACHAT_CA_BUNDLE", False)
 st.set_page_config(
     page_title="ИИ Ассистент",
     page_icon="✦",
