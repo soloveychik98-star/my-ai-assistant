@@ -393,12 +393,23 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
     .st-key-topnav [data-testid="stColumn"] { flex: 1 1 auto !important; width: auto !important; min-width: 0 !important; }
     .st-key-topnav [data-testid="stColumn"]:has(.st-key-nav_meta_wrap) { display: none !important; }
     .st-key-composer { padding: 8px; }
-    .st-key-plus_wrap button, .st-key-plus_wrap_on button,
+        .st-key-plus_wrap button, .st-key-plus_wrap_on button,
     .st-key-mic_wrap button, .st-key-mic_wrap_on button,
-    .st-key-send_wrap button { width: 34px !important; height: 34px !important; }
+    .st-key-send_wrap button { 
+        width: 34px !important; 
+        height: 34px !important; 
+        min-height: 34px !important;
+        display: flex !important; 
+        align-items: center !important; 
+        justify-content: center !important;
+        margin: 0 auto !important;
+    }
     .st-key-plus_wrap button::before, .st-key-plus_wrap_on button::before,
     .st-key-mic_wrap button::before, .st-key-mic_wrap_on button::before,
-    .st-key-send_wrap button::before { width: 16px; height: 16px; }
+    .st-key-send_wrap button::before { 
+        width: 16px !important; 
+        height: 16px !important; 
+    }
     .st-key-mode_wrap button { height: 34px !important; padding: 0 4px !important; }
     .st-key-mode_wrap button p { font-size: 11.5px !important; }
     .st-key-mode_wrap button::after { width: 9px; height: 9px; }
