@@ -785,7 +785,7 @@ def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
             return "❌ GigaChat не вернул ID загруженного файла."
 
         last_error = ""
-        for model in ("GigaChat", "GigaChat-Max", "GigaChat-2-Max"):
+        for model in ("GigaChat-3-Ultra", "GigaChat", "GigaChat-Max", "GigaChat-2-Max"):
             payload = {
                 "model": model,
                 "messages": [
@@ -796,7 +796,7 @@ def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
                 "max_tokens": 1500,
             }
             r = requests.post(
-                "https://gigachat.devices.sberbank.ru/api/v1/chat/completions",
+                "https://api.giga.chat/v1/chat/completions",
                 headers={
                     "Content-Type": "application/json",
                     "Accept": "application/json",
@@ -925,7 +925,7 @@ def get_gigachat_token():
         return tok
         
     resp = requests.post(
-        "https://ngw.devices.sberbank.ru:9443/api/v2/oauth",
+        "https://api.giga.chat/v2/oauth",
         headers={
             "Content-Type": "application/x-www-form-urlencoded",
             "Accept": "application/json",
@@ -949,12 +949,12 @@ def get_gigachat_token():
     return st.session_state.gc_token
 
 def call_api(token, messages, functions=None, temperature=0.7):
-    payload = {"model": "GigaChat-Pro", "messages": messages, "temperature": temperature, "max_tokens": 2048}
+    payload = {"model": "GigaChat-3-Ultra", "messages": messages, "temperature": temperature, "max_tokens": 4096}
     if functions:
         payload["functions"] = functions
         payload["function_call"] = "auto"
     resp = requests.post(
-        "https://gigachat.devices.sberbank.ru/api/v1/chat/completions",
+        "https://api.giga.chat/v1/chat/completions",
         headers={
             "Content-Type": "application/json",
             "Accept": "application/json",
