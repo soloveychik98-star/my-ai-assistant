@@ -271,40 +271,43 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 }
 
 /* ЧИСТЫЙ КОМПОЗЕР */
-.st-key-plus_wrap, .st-key-plus_wrap_on,
-.st-key-mic_wrap, .st-key-mic_wrap_on,
-.st-key-send_wrap {
-    display: flex !important;
-    justify-content: center !important;
-    align-items: center !important;
-}
-
+/* ЖЕСТКИЙ ФИКС КНОПОК (ЧТОБЫ СТОЯЛИ ПО ЦЕНТРУ) */
 .st-key-plus_wrap button, .st-key-plus_wrap_on button,
 .st-key-mic_wrap button, .st-key-mic_wrap_on button,
 .st-key-send_wrap button {
     width: 42px !important; 
     height: 42px !important; 
     min-height: 42px !important;
-    max-width: 42px !important;
+    max-height: 42px !important;
     padding: 0 !important; 
     border-radius: 50% !important; 
     border: none !important;
     display: flex !important; 
     align-items: center !important; 
     justify-content: center !important;
-    margin: 0 !important;
+    margin: 0 auto !important;
+    position: relative !important;
 }
 
-/* Скрываем стандартный текст внутри кнопок */
+/* Убираем стандартный текст внутри кнопок */
 .st-key-plus_wrap button p, .st-key-plus_wrap_on button p,
 .st-key-mic_wrap button p, .st-key-mic_wrap_on button p,
 .st-key-send_wrap button p { display: none !important; }
 
-/* Рисуем иконки вручную через SVG */
+/* Рисуем иконки */
 .st-key-plus_wrap button::before, .st-key-plus_wrap_on button::before,
 .st-key-mic_wrap button::before, .st-key-mic_wrap_on button::before,
 .st-key-send_wrap button::before {
-    content: ""; width: 18px; height: 18px; background: currentColor; display: block;
+    content: ""; 
+    width: 18px; 
+    height: 18px; 
+    background: currentColor; 
+    display: block;
+    position: absolute !important;
+    top: 50% !important;
+    left: 50% !important;
+    transform: translate(-50%, -50%) !important; /* ЖЕСТКОЕ ЦЕНТРИРОВАНИЕ */
+    
     -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
     -webkit-mask-position: center; mask-position: center;
     -webkit-mask-size: contain; mask-size: contain;
@@ -323,7 +326,7 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
     mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.7'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%2019V5'/%3E%3Cpath%20d='M5%2012l7-7%207%207'/%3E%3C/svg%3E");
 }
 
-/* Цвета кнопок */
+/* Цвета */
 .st-key-plus_wrap button, .st-key-plus_wrap_on button,
 .st-key-mic_wrap button, .st-key-mic_wrap_on button { background: #f2f0f7 !important; color: #3c3a46 !important; }
 .st-key-plus_wrap button:hover, .st-key-mic_wrap button:hover { background: #e9e6f2 !important; }
@@ -600,10 +603,6 @@ def web_search(query: str) -> str:
         "В конце добавь блок «Источники:» со списком ссылок. Не вставляй в текст "
         "технические пометки вида [sources=...] или номера источников в квадратных скобках."
     )
-    return "\n".join(lines)[:4000]
-
-def web_search(query: str) -> str:
-    # ... код поиска ...
     return "\n".join(lines)[:4000]
 
 # ВОТ СЮДА ВСТАВЛЯЕМ ФУНКЦИЮ ПАМЯТИ
