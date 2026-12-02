@@ -944,7 +944,7 @@ def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
         if knowledge:
             system += "\n\n" + knowledge
             
-                api_messages = [{"role": "system", "content": system}]
+        api_messages = [{"role": "system", "content": system}]
         api_messages += [
             {"role": m["role"], "content": m.get("content", "")}
             for m in messages if m["role"] != "system"
