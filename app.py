@@ -16,7 +16,7 @@ from pathlib import Path
 warnings.filterwarnings("ignore")
 
 CHATS_FILE = Path(__file__).parent / "user_chats.json"
-
+CA_BUNDLE = os.environ.get("GIGACHAT_CA_BUNDLE", True)
 st.set_page_config(
     page_title="ИИ Ассистент",
     page_icon="✦",
@@ -566,21 +566,21 @@ def web_search(query: str) -> str:
         return ("Поиск не дал результатов (сервис временно недоступен). "
                 "Честно скажи пользователю, что не смог получить данные, и предложи попробовать позже.")
 
-    lines = [f'Результаты поиска по запросу "{query}":', ""]
+        lines = [f'Результаты поиска по запросу "{query}":', ""]
     for i, (title, url, snippet) in enumerate(results[:5], 1):
         lines.append(f"{i}. {title}")
         if snippet:
             lines.append(f"   {snippet[:300]}")
         lines.append(f"   Источник: {url}")
         lines.append("")
-        lines.append(
+
+    lines.append(
         "Используй эти данные для ответа. Оформляй ответ красиво: заголовки, списки, "
         "при сравнении нескольких объектов — Markdown-таблица, важные цифры жирным. "
         "В конце добавь блок «Источники:» со списком ссылок. Не вставляй в текст "
         "технические пометки вида [sources=...] или номера источников в квадратных скобках."
     )
     return "\n".join(lines)[:4000]
-
 
 FUNCTION_MAP = {
     "calculate": calculate,
@@ -598,7 +598,11 @@ TOOL_LABELS = {
 
 def polish_answer(text: str) -> str:
     """Убирает технические пометки модели и наводит типографику."""
-    text = re.sub(r"\[\s*(?:sources?|источники?)\s*=\s*[\d,\s]+\]", "", text, flags=re.I)
+    text = re.sub(
+        r"\[\s*(?:sources?|источники?)\s*[=:]\s*[\d,\s;]+\]",
+        "", text, flags=re.I
+    )
+    text = re.sub(r"\[\s*\d+(?:\s*,\s*\d+)*\s*\]", "", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
 
@@ -686,7 +690,7 @@ def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
             headers={"Authorization": "Bearer " + token, "RqUID": str(uuid.uuid4())},
             files={"file": (filename, image_bytes, mime)},
             data={"purpose": "general"},
-            verify=False, timeout=60,
+            verify=CA_BUNDLE, timeout=60,
         )
         if up.status_code != 200:
             return f"❌ Не удалось загрузить изображение: {up.status_code} — {up.text[:200]}"
@@ -713,13 +717,15 @@ def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
                     "Authorization": "Bearer " + token,
                     "RqUID": str(uuid.uuid4()),
                 },
-                json=payload, verify=False, timeout=120,
+                json=payload, verify=CA_BUNDLE, timeout=120,
             )
             if r.status_code == 200:
                 return r.json()["choices"][0]["message"].get("content", "") or "❌ Пустой ответ."
             last_error = f"{r.status_code} — {r.text[:200]}"
+                st.toast(f"⚠️ Не удалось проанализировать фото: {last_error[:120]}", icon="🖼️")
         return f"❌ Модели с поддержкой изображений недоступны: {last_error}"
     except Exception as e:
+        st.toast(f"⚠️ Ошибка анализа изображения: {str(e)[:120]}", icon="🖼️")
         return "❌ Ошибка анализа изображения: " + str(e)
 
 # ============================== ХРАНИЛИЩЕ ==============================
@@ -835,13 +841,16 @@ def get_gigachat_token():
             "Authorization": "Basic " + GIGACHAT_AUTH_KEY,
         },
         data={"scope": "GIGACHAT_API_PERS"},
-        verify=False, timeout=15,
+        verify=CA_BUNDLE, timeout=15,
     )
     if resp.status_code != 200:
         raise Exception(f"Ошибка токена: {resp.status_code}")
     data = resp.json()
     st.session_state.gc_token = data["access_token"]
-    st.session_state.gc_token_exp = data.get("expires_at", 0) / 1000 or (time.time() + 1500)
+        exp = data.get("expires_at", 0)
+    if exp > 1e12:
+        exp = exp / 1000
+    st.session_state.gc_token_exp = exp or (time.time() + 1500)
     return st.session_state.gc_token
 
 def call_api(token, messages, functions=None, temperature=0.7):
@@ -857,7 +866,7 @@ def call_api(token, messages, functions=None, temperature=0.7):
             "Authorization": "Bearer " + token,
             "RqUID": str(uuid.uuid4()),
         },
-        json=payload, verify=False, timeout=120,
+        json=payload, verify=CA_BUNDLE, timeout=120,
     )
     if resp.status_code == 200:
         return resp.json()
@@ -896,7 +905,7 @@ def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
                 else:
                     result = f"Функция '{name}' не найдена"
                 tools_used.append(name)
-                state_id = message.get("functions_state_id") or fc.get("id")
+                state_id = message.get("functions_state_id")
                 assistant_msg = {
                     "role": "assistant",
                     "content": message.get("content") or "",
@@ -1000,7 +1009,8 @@ def open_chat_by_id(chat_id):
         st.session_state.pending_answer = False
         st.session_state.show_attach = False
         st.session_state.show_voice = False
-
+        update_chat(st.session_state.username, chat_id, chat["messages"])
+        
 # ============================== СЕССИЯ ==============================
 if "username" not in st.session_state:
     st.session_state.username = get_last_active_user() or ""
@@ -1028,6 +1038,41 @@ if "show_chats_dialog" not in st.session_state:
     st.session_state.show_chats_dialog = False
 
 # ============================== ДИАЛОГ ИСТОРИИ ==============================
+def render_chat_list(chats, key_prefix="side"):
+    """Рендерит список чатов. key_prefix: 'side' для сайдбара, 'dlg' для диалога."""
+    if not chats:
+        st.caption("Ничего не найдено" if st.session_state.get(f"{key_prefix}_search") else "Пока пусто — начните диалог")
+        return
+
+    groups = {}
+    for c in chats:
+        groups.setdefault(chat_group(c.get("updated_at", "")), []).append(c)
+
+    for gname in ["Сегодня", "Вчера", "На этой неделе", "Ранее"]:
+        if gname not in groups:
+            continue
+        st.markdown(f'<div class="sidebar-title" style="margin-top:10px;">{gname}</div>', unsafe_allow_html=True)
+        for chat in groups[gname]:
+            active = chat["id"] == st.session_state.current_chat_id
+            row_key = f"chatrow_active_{key_prefix}_{chat['id']}" if active else f"chatrow_{key_prefix}_{chat['id']}"
+            with st.container(key=row_key):
+                c1, c2 = st.columns([0.86, 0.14], vertical_alignment="center")
+                with c1:
+                    if st.button(chat["title"][:40], key=f"open_{key_prefix}_{chat['id']}", use_container_width=True):
+                        open_chat_by_id(chat["id"])
+                        st.rerun()
+                with c2:
+                    if st.button("✕", key=f"del_{key_prefix}_{chat['id']}", help="Удалить чат"):
+                        removed, idx = delete_chat(st.session_state.username, chat["id"])
+                        if removed:
+                            st.session_state.last_deleted = {"chat": removed, "index": idx}
+                        if st.session_state.current_chat_id == chat["id"]:
+                            st.session_state.current_chat_id = None
+                            st.session_state.messages = []
+                            st.session_state.pending_answer = False
+                        st.toast("Чат удалён — можно восстановить")
+                        st.rerun()
+
 @st.dialog("История чатов", width="large")
 def chats_dialog():
     st.text_input("Поиск", placeholder="Поиск в чатах…", key="dlg_search", label_visibility="collapsed")
@@ -1051,35 +1096,7 @@ def chats_dialog():
             if q in c["title"].lower()
             or any(q in (m.get("display") or m.get("content") or "").lower() for m in c["messages"])
         ]
-    if not chats:
-        st.caption("Ничего не найдено" if q else "Пока пусто — начните диалог")
-        return
-    groups = {}
-    for c in chats:
-        groups.setdefault(chat_group(c.get("updated_at", "")), []).append(c)
-    for gname in ["Сегодня", "Вчера", "На этой неделе", "Ранее"]:
-        if gname not in groups:
-            continue
-        st.markdown(f'<div class="sidebar-title">{gname}</div>', unsafe_allow_html=True)
-        for chat in groups[gname]:
-            active = chat["id"] == st.session_state.current_chat_id
-            row_key = f"chatrow_active_dlg_{chat['id']}" if active else f"chatrow_dlg_{chat['id']}"
-            with st.container(key=row_key):
-                c1, c2 = st.columns([0.86, 0.14], vertical_alignment="center")
-                with c1:
-                    if st.button(chat["title"][:40], key=f"dlg_open_{chat['id']}", use_container_width=True):
-                        open_chat_by_id(chat["id"])
-                        st.rerun()
-                with c2:
-                    if st.button("✕", key=f"del_dlg_{chat['id']}", help="Удалить чат"):
-                        removed, idx = delete_chat(st.session_state.username, chat["id"])
-                        if removed:
-                            st.session_state.last_deleted = {"chat": removed, "index": idx}
-                        if st.session_state.current_chat_id == chat["id"]:
-                            st.session_state.current_chat_id = None
-                            st.session_state.messages = []
-                            st.session_state.pending_answer = False
-                        st.rerun()
+    render_chat_list(chats, key_prefix="dlg")
 
 # ============================== ИМЯ ==============================
 if not st.session_state.username:
@@ -1133,36 +1150,7 @@ with st.sidebar:
         ]
 
     st.markdown('<div class="sidebar-title">История чатов</div>', unsafe_allow_html=True)
-    if not chats:
-        st.caption("Ничего не найдено" if query else "Пока пусто — начните диалог")
-    else:
-        groups = {}
-        for c in chats:
-            groups.setdefault(chat_group(c.get("updated_at", "")), []).append(c)
-        for gname in ["Сегодня", "Вчера", "На этой неделе", "Ранее"]:
-            if gname not in groups:
-                continue
-            st.markdown(f'<div class="sidebar-title" style="margin-top:10px;">{gname}</div>', unsafe_allow_html=True)
-            for chat in groups[gname]:
-                active = chat["id"] == st.session_state.current_chat_id
-                row_key = f"chatrow_active_{chat['id']}" if active else f"chatrow_{chat['id']}"
-                with st.container(key=row_key):
-                    c1, c2 = st.columns([0.86, 0.14], vertical_alignment="center")
-                    with c1:
-                        if st.button(chat["title"][:30], key=f"open_{chat['id']}", use_container_width=True):
-                            open_chat_by_id(chat["id"])
-                            st.rerun()
-                    with c2:
-                        if st.button("✕", key=f"del_{chat['id']}", help="Удалить чат"):
-                            removed, idx = delete_chat(st.session_state.username, chat["id"])
-                            if removed:
-                                st.session_state.last_deleted = {"chat": removed, "index": idx}
-                            if st.session_state.current_chat_id == chat["id"]:
-                                st.session_state.current_chat_id = None
-                                st.session_state.messages = []
-                                st.session_state.pending_answer = False
-                            st.toast("Чат удалён — можно восстановить")
-                            st.rerun()
+    render_chat_list(chats, key_prefix="side")
 
     st.markdown("<hr>", unsafe_allow_html=True)
     st.markdown('<div class="sidebar-title">Текущий чат</div>', unsafe_allow_html=True)
@@ -1250,9 +1238,9 @@ if not visible and not st.session_state.pending_answer:
     r1 = st.columns(2)
     r2 = st.columns(2)
     clicked = None
-    for col, text in zip([r1[0], r1[1], r2[0], r2[1]], suggestions):
+    for i, (col, text) in enumerate(zip([r1[0], r1[1], r2[0], r2[1]], suggestions)):
         with col:
-            if st.button(text, key=f"sug_{suggestions.index(text)}", use_container_width=True):
+            if st.button(text, key=f"sug_{i}", use_container_width=True):
                 clicked = text
     if clicked:
         queue_user_message(clicked)
@@ -1412,7 +1400,7 @@ if mic_clicked:
 
 if enter_submitted or send_clicked:
     text = (user_input or "").strip()
-    fname, file_text = None, None
+    fname, file_text, image_bytes = None, None, None
 
     if st.session_state.pending_audio is not None:
         audio_bytes = st.session_state.pending_audio.getvalue()
@@ -1424,7 +1412,6 @@ if enter_submitted or send_clicked:
             else:
                 st.toast(t or "Не удалось распознать голос")
 
-        image_bytes = None
     if st.session_state.pending_file is not None:
         fname = st.session_state.pending_file.name
         if fname.lower().endswith((".jpg", ".jpeg", ".png", ".webp", ".bmp")):
@@ -1435,7 +1422,7 @@ if enter_submitted or send_clicked:
     if not text and not file_text and image_bytes is None:
         st.toast("Введите сообщение, прикрепите файл/фото или запишите голос")
     else:
-        if locals().get("image_bytes") is not None:
+        if image_bytes is not None:
             display = text if text else "Что изображено на фото?"
             full = display
             st.session_state.pending_image = {
