@@ -270,13 +270,29 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
     overflow: hidden !important; opacity: 0 !important; pointer-events: none !important;
 }
 
+/* ИСПРАВЛЕНИЕ ИКОНОК В КОМПОЗЕРЕ */
+.st-key-plus_wrap, .st-key-plus_wrap_on,
+.st-key-mic_wrap, .st-key-mic_wrap_on,
+.st-key-send_wrap {
+    display: flex !important; 
+    justify-content: center !important; 
+    align-items: center !important;
+}
+
 .st-key-plus_wrap button, .st-key-plus_wrap_on button,
 .st-key-mic_wrap button, .st-key-mic_wrap_on button,
 .st-key-send_wrap button {
-    width: 42px !important; height: 42px !important; min-height: 0 !important;
-    padding: 0 !important; border-radius: 50% !important; border: none !important;
-    display: flex !important; align-items: center !important; justify-content: center !important;
-    margin: 0 auto !important;
+    width: 42px !important; 
+    height: 42px !important; 
+    min-height: 42px !important;
+    max-width: 42px !important;
+    padding: 0 !important; 
+    border-radius: 50% !important; 
+    border: none !important;
+    display: flex !important; 
+    align-items: center !important; 
+    justify-content: center !important;
+    margin: 0 !important;
     transition: background .15s ease, transform .12s ease;
 }
 .st-key-plus_wrap button p, .st-key-plus_wrap_on button p,
@@ -320,6 +336,7 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 }
 .st-key-mode_wrap button:hover { background: #f2f0f7 !important; color: var(--ink) !important; }
 .st-key-mode_wrap button p { font-size: 13px !important; font-weight: 600 !important; }
+.st-key-mode_wrap button > div:last-child { display: none !important; }
 .st-key-mode_wrap button svg { display: none !important; }
 .st-key-mode_wrap button::after {
     content: ""; width: 12px; height: 12px; background: currentColor; flex-shrink: 0;
