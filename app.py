@@ -937,8 +937,6 @@ def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
         token = get_gigachat_token()
         temperature = 0.3 if mode == "Быстрый" else (0.6 if mode == "Мышление" else 0.7)
         system = SYSTEM_PROMPT + MODE_EXTRA.get(mode, "")
-        api_messages = [{"role": "system", "content": system}]
-               system = SYSTEM_PROMPT + MODE_EXTRA.get(mode, "")
         
         # Ищем информацию в базе знаний
         last_user_text = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
@@ -946,8 +944,11 @@ def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
         if knowledge:
             system += "\n\n" + knowledge
             
-        api_messages = [{"role": "system", "content": system}]
+                api_messages = [{"role": "system", "content": system}]
+        api_messages += [
+            {"role": m["role"], "content": m.get("content", "")}
             for m in messages if m["role"] != "system"
+        ]
         ]
         last_text = None
         for _ in range(max_rounds):
