@@ -802,6 +802,7 @@ def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
                     "Accept": "application/json",
                     "Authorization": "Bearer " + token,
                     "RqUID": str(uuid.uuid4()),
+                    "User-Agent": "Mozilla/5.0"
                 },
                 json=payload, verify=CA_BUNDLE, timeout=120,
             )
@@ -931,6 +932,7 @@ def get_gigachat_token():
             "Accept": "application/json",
             "RqUID": str(uuid.uuid4()),
             "Authorization": "Basic " + GIGACHAT_AUTH_KEY,
+            "User-Agent": "Mozilla/5.0"
         },
         data={"scope": "GIGACHAT_API_PERS"},
         verify=CA_BUNDLE, timeout=15,
@@ -960,6 +962,7 @@ def call_api(token, messages, functions=None, temperature=0.7):
             "Accept": "application/json",
             "Authorization": "Bearer " + token,
             "RqUID": str(uuid.uuid4()),
+            "User-Agent": "Mozilla/5.0"
         },
         json=payload, verify=CA_BUNDLE, timeout=120,
     )
