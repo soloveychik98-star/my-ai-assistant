@@ -8,6 +8,7 @@ import time
 import uuid
 import html
 import re
+import operator
 import tempfile
 import warnings
 from datetime import datetime, date, timedelta
