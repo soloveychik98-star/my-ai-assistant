@@ -977,21 +977,22 @@ def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
               # 1. Базовый промпт
         system = SYSTEM_PROMPT + MODE_EXTRA.get(mode, "")
         
-        # 2. Читаем сохраненную память и добавляем её в контекст
+                # 2. Читаем сохраненную память и добавляем её в контекст
         try:
             if os.path.exists("memory.txt"):
-                        # 3. Ищем информацию в базе знаний (RAG)
+                with open("memory.txt", "r", encoding="utf-8") as f:
+                    memory_content = f.read().strip()
+                if memory_content:
+                    system += f"\n\nВАЖНЫЕ ФАКТЫ О ПОЛЬЗОВАТЕЛЕ (используй их в ответе):\n{memory_content}"
+        except Exception:
+            pass
+
+        # 3. Ищем информацию в базе знаний (RAG)
         try:
             last_user_msg = messages[-1]["content"] if messages else ""
             knowledge = get_knowledge_context(last_user_msg)
             if knowledge:
                 system += knowledge
-        except Exception:
-            pass
-                with open("memory.txt", "r", encoding="utf-8") as f:
-                    memory_content = f.read().strip()
-                if memory_content:
-                    system += f"\n\nВАЖНЫЕ ФАКТЫ О ПОЛЬЗОВАТЕЛЕ (используй их в ответе):\n{memory_content}"
         except Exception:
             pass
         
