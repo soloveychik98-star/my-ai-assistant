@@ -10,16 +10,25 @@ import html
 import re
 import tempfile
 import warnings
-from prompt_shield import PromptShieldEngine
-# Создаем щит (balanced = хороший баланс скорости и защиты)
-shield = PromptShieldEngine()
 from datetime import datetime, date, timedelta
 from pathlib import Path
+
+# --- Импорты для безопасности и RAG ---
+from prompt_shield import PromptShieldEngine
+from langchain_gigachat.embeddings import GigaChatEmbeddings
+from langchain_chroma import Chroma
+from langchain_core.documents import Document
 
 warnings.filterwarnings("ignore")
 
 CHATS_FILE = Path(__file__).parent / "user_chats.json"
+
+# Настройки
 CA_BUNDLE = os.environ.get("GIGACHAT_CA_BUNDLE", False)
+GIGACHAT_AUTH_KEY = st.secrets.get("GIGACHAT_KEY", "")
+
+shield = PromptShieldEngine()
+
 st.set_page_config(
     page_title="ИИ Ассистент",
     page_icon="✦",
@@ -48,7 +57,6 @@ header[data-testid="stHeader"] { background: transparent !important; height: aut
 footer { display: none !important; }
 .block-container { max-width: 880px; padding-top: .4rem; padding-bottom: 190px !important; }
 
-/* Родные кнопки сайдбара — всегда видимы */
 [data-testid="stSidebarCollapsedControl"] { display: flex !important; visibility: visible !important; opacity: 1 !important; z-index: 1001; }
 [data-testid="stSidebarCollapsedControl"] button {
     background: #fff !important; border: 1px solid var(--line) !important;
@@ -63,7 +71,6 @@ footer { display: none !important; }
 ::-webkit-scrollbar-thumb { background: #d9d4ea; border-radius: 8px; border: 2px solid transparent; background-clip: content-box; }
 * { scrollbar-width: thin; scrollbar-color: #d9d4ea transparent; }
 
-/* ---------- Сайдбар ---------- */
 section[data-testid="stSidebar"] {
     background: linear-gradient(180deg, #f5f3ef 0%, #f2f0f7 100%) !important;
     border-right: 1px solid var(--line) !important;
@@ -72,7 +79,6 @@ section[data-testid="stSidebar"] {
 section[data-testid="stSidebar"] hr { border-color: var(--line) !important; margin: 12px 6px !important; }
 .sidebar-title { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; font-weight: 700; margin: 14px 6px 6px 6px; }
 
-/* Большая кликабельная кнопка-логотип */
 .st-key-logo_side_btn button, .st-key-logo_nav_btn button {
     background: transparent !important; border: none !important; box-shadow: none !important;
     padding: 10px 14px !important; min-height: 46px !important; border-radius: 14px !important;
@@ -147,7 +153,6 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .user-card .uname { font-size: 14px; font-weight: 600; color: var(--ink); line-height: 1.1; }
 .user-card .usub { font-size: 11px; color: var(--muted); }
 
-/* ---------- Верхняя панель ---------- */
 .st-key-topnav { border-bottom: 1px solid var(--line); padding: 8px 0; position: sticky; top: 0; z-index: 60; background: rgba(250,249,247,.85); backdrop-filter: blur(8px); }
 .st-key-topnav [data-testid="stHorizontalBlock"] { align-items: center; gap: 10px; }
 .nav-meta { display: flex; align-items: center; gap: 12px; justify-content: flex-end; }
@@ -159,7 +164,6 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .nav-model { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .nav-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 3px rgba(22,163,74,.15); }
 
-/* Кнопка "Чаты" в шапке */
 .st-key-nav_chats_wrap button {
     width: 100%; min-height: 42px !important; border-radius: 999px !important;
     background: #fff !important; border: 1px solid var(--line) !important; color: var(--ink) !important;
@@ -176,7 +180,6 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
     mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%3E%3Cpath%20d='M4%206h16M4%2012h16M4%2018h10'/%3E%3C/svg%3E") no-repeat center / contain;
 }
 
-/* ---------- Сообщения ---------- */
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 .msg-row { display: flex; width: 100%; margin: 14px 0; animation: rise .38s cubic-bezier(.2,.7,.3,1) both; }
 .msg-row.user { justify-content: flex-end; }
@@ -250,7 +253,6 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .typing span:nth-child(3) { animation-delay: .36s; }
 @keyframes blink { 0%, 70%, 100% { opacity: .25; } 35% { opacity: 1; transform: translateY(-3px); } }
 
-/* ---------- Композер ---------- */
 .st-key-composer {
     position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
     width: min(760px, calc(100vw - 24px));
@@ -261,7 +263,6 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .st-key-composer:focus-within { border-color: rgba(109,94,252,.55); box-shadow: 0 14px 40px rgba(109,94,252,.18); }
 @media (min-width: 992px) { .st-key-composer { left: calc(50% + 145px); width: min(760px, calc(100vw - 360px)); } }
 
-/* Жёсткое выравнивание строки композера */
 .st-key-composer [data-testid="stVerticalBlock"] { gap: 0 !important; }
 .st-key-composer [data-testid="stElementContainer"] { margin: 0 !important; }
 .st-key-composer [data-testid="stHorizontalBlock"] { align-items: center !important; gap: 8px !important; }
@@ -320,7 +321,6 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
     mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.7'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%2019V5'/%3E%3Cpath%20d='M5%2012l7-7%207%207'/%3E%3C/svg%3E");
 }
 
-/* Режим: одна стрелка (встроенный svg скрыт) */
 .st-key-mode_wrap button {
     height: 42px !important; width: 100% !important;
     background: transparent !important; border: none !important;
@@ -383,7 +383,6 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
 }
 [class*="st-key-chip_"] button:hover { background: #fde8e8 !important; border-color: rgba(220,38,38,.35) !important; color: var(--danger) !important; }
 
-/* ---------- Мобильная адаптация ---------- */
 @media (max-width: 640px) {
     section[data-testid="stSidebar"] { min-width: min(320px, 86vw) !important; max-width: min(320px, 86vw) !important; }
     .st-key-topnav [data-testid="stColumn"] { flex: 1 1 auto !important; width: auto !important; min-width: 0 !important; }
@@ -402,7 +401,6 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
     .bubble { max-width: 88%; }
 }
 
-/* ---------- Диалог истории ---------- */
 [data-testid="stDialog"] > div { border-radius: 20px !important; border: 1px solid var(--line) !important; }
 .st-key-dlg_new button {
     width: 100%; border: none !important; border-radius: 12px !important;
@@ -410,7 +408,6 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
     padding: 10px !important; font-weight: 600 !important;
 }
 
-/* ---------- Карточка имени ---------- */
 .st-key-name_card {
     max-width: 430px; margin: 14vh auto 0 auto; background: var(--surface);
     border: 1px solid var(--line); border-radius: 22px; padding: 38px 36px;
@@ -431,8 +428,6 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
 """, unsafe_allow_html=True)
 
 # ============================== КЛЮЧИ / ПРОМПТ ==============================
-GIGACHAT_AUTH_KEY = st.secrets["GIGACHAT_KEY"]
-
 SYSTEM_PROMPT = """
 Ты — высококвалифицированный ИИ-ассистент широкого профиля.
 ПРИНЦИПЫ:
@@ -443,7 +438,7 @@ SYSTEM_PROMPT = """
 5. Обращайся к пользователю по имени, если оно известно.
 6. Для точных вычислений, времени и АКТУАЛЬНЫХ данных (погода, новости, курсы валют, свежие события) используй доступные функции. Результаты поиска сопровождай ссылками на источники. Никогда не выдумывай актуальные данные.
 7. Если прикреплён файл — изучи содержимое и ответь по существу. Если приложено изображение — внимательно рассмотри его, опиши ключевые детали и ответь на вопрос пользователя по картинке.
-8. 8. Всегда давай полный завершённый ответ ОДНИМ сообщением.
+8. Всегда давай полный завершённый ответ ОДНИМ сообщением.
 9. ОФОРМЛЕНИЕ: структурируй ответ заголовками и списками; при сравнении нескольких объектов используй Markdown-таблицы; важные цифры выделяй жирным. Источники перечисляй списком ссылок в конце ответа под заголовком «Источники:». Никогда не вставляй в текст технические пометки вида [sources=...] или [1, 3].
 """
 
@@ -464,7 +459,7 @@ AVAILABLE_FUNCTIONS = [
             "required": ["expression"],
         },
     },
-        {
+    {
         "name": "get_current_time",
         "description": "Возвращает текущие дату и время.",
         "parameters": {"type": "object", "properties": {}, "required": []},
@@ -521,7 +516,6 @@ def web_search(query: str) -> str:
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
     results = []
 
-    # Источник 1: HTML-версия DuckDuckGo
     try:
         r = requests.get("https://html.duckduckgo.com/html/",
                          params={"q": query}, headers=headers, timeout=15)
@@ -534,7 +528,6 @@ def web_search(query: str) -> str:
     except Exception:
         pass
 
-    # Источник 2: lite-версия (запасной)
     if not results:
         try:
             r = requests.get("https://lite.duckduckgo.com/lite/",
@@ -548,7 +541,6 @@ def web_search(query: str) -> str:
         except Exception:
             pass
 
-    # Источник 3: Instant Answer API (последний запасной)
     if not results:
         try:
             r = requests.get("https://api.duckduckgo.com/",
@@ -568,7 +560,6 @@ def web_search(query: str) -> str:
         return ("Поиск не дал результатов (сервис временно недоступен). "
                 "Честно скажи пользователю, что не смог получить данные, и предложи попробовать позже.")
 
-    # ВНИМАНИЕ: вот здесь создается переменная lines! 
     lines = [f'Результаты поиска по запросу "{query}":', ""]
     for i, (title, url, snippet) in enumerate(results[:5], 1):
         lines.append(f"{i}. {title}")
@@ -577,7 +568,6 @@ def web_search(query: str) -> str:
         lines.append(f"   Источник: {url}")
         lines.append("")
 
-    # Инструкция вынесена ИЗ ЦИКЛА (на уровне с отступом 4 пробела)
     lines.append(
         "Используй эти данные для ответа. Оформляй ответ красиво: заголовки, списки, "
         "при сравнении нескольких объектов — Markdown-таблица, важные цифры жирным. "
@@ -585,6 +575,7 @@ def web_search(query: str) -> str:
         "технические пометки вида [sources=...] или номера источников в квадратных скобках."
     )
     return "\n".join(lines)[:4000]
+
 
 FUNCTION_MAP = {
     "calculate": calculate,
@@ -601,7 +592,6 @@ TOOL_LABELS = {
 
 
 def polish_answer(text: str) -> str:
-    """Убирает технические пометки модели и наводит типографику."""
     text = re.sub(
         r"\[\s*(?:sources?|источники?)\s*[=:]\s*[\d,\s;]+\]",
         "", text, flags=re.I
@@ -683,7 +673,6 @@ def transcribe_audio(audio_bytes: bytes) -> str:
         return "⚠️ Не удалось распознать речь — попробуйте говорить чётче"
 
 def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
-    """Загружает фото в GigaChat и просит модель проанализировать его."""
     try:
         token = get_gigachat_token()
         ext = filename.lower().rsplit(".", 1)[-1]
@@ -729,10 +718,41 @@ def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
 
         st.toast(f"⚠️ Не удалось проанализировать фото: {last_error[:120]}", icon="🖼️")
         return f"❌ Модели с поддержкой изображений недоступны: {last_error}"
-        
     except Exception as e:
         st.toast(f"⚠️ Ошибка анализа изображения: {str(e)[:120]}", icon="🖼️")
         return "❌ Ошибка анализа изображения: " + str(e)
+
+# ============================== RAG (БАЗА ЗНАНИЙ) ==============================
+def get_knowledge_context(query: str) -> str:
+    try:
+        docs_path = Path("docs")
+        if not docs_path.exists():
+            return ""
+        documents = []
+        for file_path in docs_path.glob("*.txt"):
+            content = file_path.read_text(encoding="utf-8")
+            for i in range(0, len(content), 500):
+                chunk = content[i:i+500]
+                if chunk.strip():
+                    documents.append(Document(page_content=chunk))
+        if not documents:
+            return ""
+        vectorstore = Chroma.from_documents(
+            documents,
+            embedding=GigaChatEmbeddings(
+                credentials=GIGACHAT_AUTH_KEY,
+                verify_ssl_certs=False
+            )
+        )
+        results = vectorstore.similarity_search(query, k=3)
+        if not results:
+            return ""
+        context = "\n\n--- ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ ---\n"
+        for res in results:
+            context += res.page_content + "\n---\n"
+        return context
+    except Exception:
+        return ""
 
 # ============================== ХРАНИЛИЩЕ ==============================
 def load_all():
@@ -855,7 +875,6 @@ def get_gigachat_token():
     data = resp.json()
     st.session_state.gc_token = data["access_token"]
     
-    # ↓↓↓ ВНИМАНИЕ НА ОТСТУПЫ ЗДЕСЬ (ровно 4 пробела) ↓↓↓
     exp = data.get("expires_at", 0)
     if exp > 1e12:
         exp = exp / 1000
@@ -884,61 +903,14 @@ def call_api(token, messages, functions=None, temperature=0.7):
         st.session_state.pop("gc_token", None)
     raise Exception(f"REST API error: {resp.status_code} — {resp.text[:300]}")
 
-# --- Импорты для базы знаний ---
-from langchain_gigachat.embeddings import GigaChatEmbeddings
-from langchain_chroma import Chroma
-from langchain_core.documents import Document
-from pathlib import Path
-
-def get_knowledge_context(query: str) -> str:
-    """Ищет в папке docs информацию, похожую на запрос пользователя."""
-    try:
-        docs_path = Path("docs")
-        if not docs_path.exists():
-            return "" # Нет папки — нет контекста
-            
-        # Собираем все текстовые файлы из папки docs
-        documents = []
-        for file_path in docs_path.glob("*.txt"):
-            content = file_path.read_text(encoding="utf-8")
-            # Режем на куски по 500 символов, чтобы модель не подавилась
-            for i in range(0, len(content), 500):
-                chunk = content[i:i+500]
-                if chunk.strip():
-                    documents.append(Document(page_content=chunk))
-                    
-        if not documents:
-            return ""
-            
-        # Создаем временную базу (в памяти) и ищем
-        vectorstore = Chroma.from_documents(
-            documents, 
-            embedding=GigaChatEmbeddings(
-                credentials=GIGACHAT_AUTH_KEY, 
-                verify_ssl_certs=False
-            )
-        )
-        results = vectorstore.similarity_search(query, k=3)
-        
-        if not results:
-            return ""
-            
-        # Склеиваем найденное в один текст
-        context = "\n\n--- ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ ---\n"
-        for res in results:
-            context += res.page_content + "\n---\n"
-        return context
-    except Exception as e:
-        return "" # Если ошибка — просто не используем контекст
-get_knowledge_context
 def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
     tools_used = []
     try:
         token = get_gigachat_token()
         temperature = 0.3 if mode == "Быстрый" else (0.6 if mode == "Мышление" else 0.7)
+        
         system = SYSTEM_PROMPT + MODE_EXTRA.get(mode, "")
         
-        # Ищем информацию в базе знаний
         last_user_text = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
         knowledge = get_knowledge_context(last_user_text)
         if knowledge:
@@ -949,7 +921,7 @@ def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
             {"role": m["role"], "content": m.get("content", "")}
             for m in messages if m["role"] != "system"
         ]
-        ]
+        
         last_text = None
         for _ in range(max_rounds):
             data = call_api(token, api_messages, AVAILABLE_FUNCTIONS, temperature)
@@ -1075,7 +1047,7 @@ def open_chat_by_id(chat_id):
         st.session_state.show_attach = False
         st.session_state.show_voice = False
         update_chat(st.session_state.username, chat_id, chat["messages"])
-        
+
 # ============================== СЕССИЯ ==============================
 if "username" not in st.session_state:
     st.session_state.username = get_last_active_user() or ""
@@ -1104,7 +1076,6 @@ if "show_chats_dialog" not in st.session_state:
 
 # ============================== ДИАЛОГ ИСТОРИИ ==============================
 def render_chat_list(chats, key_prefix="side"):
-    """Рендерит список чатов. key_prefix: 'side' для сайдбара, 'dlg' для диалога."""
     if not chats:
         st.caption("Ничего не найдено" if st.session_state.get(f"{key_prefix}_search") else "Пока пусто — начните диалог")
         return
@@ -1467,14 +1438,11 @@ if enter_submitted or send_clicked:
     text = (user_input or "").strip()
     fname, file_text, image_bytes = None, None, None
 
-    # Проверка текста на попытку взлома (внутри if enter_submitted)
     if text:
         report = shield.scan(text)
         if report.action.name == "BLOCK":
             st.error(f"🛡️ Запрос заблокирован системой безопасности: {report.reason}")
             st.stop()
-
-    if st.session_state.pending_audio is not None:
 
     if st.session_state.pending_audio is not None:
         audio_bytes = st.session_state.pending_audio.getvalue()
