@@ -826,10 +826,15 @@ def chat_group(updated_iso):
 
 # ============================== GIGACHAT API ==============================
 def get_gigachat_token():
+    # Проверяем, видит ли программа ключ из настроек Streamlit
+    if not GIGACHAT_AUTH_KEY or len(GIGACHAT_AUTH_KEY) < 10:
+        raise Exception(f"ОШИБКА: Ключ не найден или пустой! (Длина: {len(GIGACHAT_AUTH_KEY)}). Проверьте Secrets на Streamlit.")
+    
     tok = st.session_state.get("gc_token")
     exp = st.session_state.get("gc_token_exp", 0)
     if tok and time.time() < exp - 60:
         return tok
+        
     resp = requests.post(
         "https://ngw.devices.sberbank.ru:9443/api/v2/oauth",
         headers={
@@ -842,7 +847,7 @@ def get_gigachat_token():
         verify=CA_BUNDLE, timeout=15,
     )
     if resp.status_code != 200:
-        raise Exception(f"Ошибка токена: {resp.status_code}")
+        raise Exception(f"Ошибка токена: {resp.status_code} — {resp.text}")
     
     data = resp.json()
     st.session_state.gc_token = data["access_token"]
