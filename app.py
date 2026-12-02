@@ -531,6 +531,16 @@ def chat_group(updated_iso: str) -> str:
     return "Ранее"
 
 # ============================== GIGACHAT API ==============================
+def safe_json(resp: requests.Response, context: str) -> dict:
+    """Безопасно парсит JSON и выбрасывает понятную ошибку при пустом ответе сервера."""
+    body = (resp.text or "").strip()
+    if not body:
+        raise RuntimeError(f"{context}: сервер вернул пустой ответ (HTTP {resp.status_code})")
+    try:
+        return resp.json()
+    except Exception:
+        raise RuntimeError(f"{context}: ответ не в формате JSON (HTTP {resp.status_code}) — {body[:150]}")
+
 def get_gigachat_token(force_refresh: bool = False) -> str:
     auth_key = get_auth_key()
     if not auth_key:
@@ -542,49 +552,64 @@ def get_gigachat_token(force_refresh: bool = False) -> str:
     if not force_refresh and tok and time.time() < exp - 60:
         return tok
 
-    resp = HTTP.post(
-        "https://sberbank.ru",
-        headers={
-            "Content-Type": "application/x-www-form-urlencoded",
-            "Accept": "application/json",
-            "RqUID": str(uuid.uuid4()),
-            "Authorization": "Basic " + auth_key,
-        },
-        data={"scope": "GIGACHAT_API_PERS"},
-        verify=False,
-        timeout=15,
-    )
-    if resp.status_code != 200:
-        raise RuntimeError(f"Ошибка авторизации GigaChat ({resp.status_code}): {resp.text[:200]}")
-    data = resp.json()
-    st.session_state.gc_token = data["access_token"]
-    st.session_state.gc_token_exp = data.get("expires_at", 0) / 1000 or (time.time() + 1500)
-    return st.session_state.gc_token
+    last_err = None
+    for attempt in range(3):
+        try:
+            resp = HTTP.post(
+                "https://sberbank.ru",
+                headers={
+                    "Content-Type": "application/x-www-form-urlencoded",
+                    "Accept": "application/json",
+                    "RqUID": str(uuid.uuid4()),
+                    "Authorization": "Basic " + auth_key,
+                },
+                data={"scope": "GIGACHAT_API_PERS"},
+                verify=False,
+                timeout=15,
+            )
+            if resp.status_code != 200:
+                raise RuntimeError(f"HTTP {resp.status_code} — {resp.text[:200]}")
+            data = safe_json(resp, "OAuth")
+            st.session_state.gc_token = data["access_token"]
+            st.session_state.gc_token_exp = data.get("expires_at", 0) / 1000 or (time.time() + 1500)
+            return st.session_state.gc_token
+        except Exception as e:
+            last_err = e
+            logger.warning(f"Попытка получения токена {attempt + 1}/3 не удалась: {e}")
+            time.sleep(0.8 * (attempt + 1))
+
+    raise RuntimeError(f"Ошибка авторизации GigaChat: {last_err}")
 
 def call_api(token: str, messages: list, functions=None, temperature: float = 0.7, retry_auth: bool = True) -> dict:
     payload = {"model": "GigaChat-Pro", "messages": messages, "temperature": temperature, "max_tokens": 2048}
     if functions:
         payload["functions"] = functions
         payload["function_call"] = "auto"
-    resp = HTTP.post(
-        "https://sberbank.ru",
-        headers={
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-            "Authorization": "Bearer " + token,
-            "RqUID": str(uuid.uuid4()),
-        },
-        json=payload,
-        verify=False,
-        timeout=120,
-    )
-    if resp.status_code == 200:
-        return resp.json()
-    if resp.status_code in (401, 403) and retry_auth:
-        logger.info("Токен GigaChat устарел, обновляю автоматически…")
-        new_token = get_gigachat_token(force_refresh=True)
-        return call_api(new_token, messages, functions=functions, temperature=temperature, retry_auth=False)
-    raise RuntimeError(f"REST API error: {resp.status_code} — {resp.text[:300]}")
+
+    for attempt in range(2):
+        resp = HTTP.post(
+            "https://sberbank.ru",
+            headers={
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "Authorization": "Bearer " + token,
+                "RqUID": str(uuid.uuid4()),
+            },
+            json=payload,
+            verify=False,
+            timeout=120,
+        )
+        if resp.status_code == 200:
+            if not (resp.text or "").strip() and attempt == 0:
+                logger.warning("GigaChat вернул пустой ответ 200 OK, повторяю запрос…")
+                time.sleep(1.0)
+                continue
+            return safe_json(resp, "ChatCompletions")
+        if resp.status_code in (401, 403) and retry_auth:
+            logger.info("Токен GigaChat устарел, обновляю автоматически…")
+            new_token = get_gigachat_token(force_refresh=True)
+            return call_api(new_token, messages, functions=functions, temperature=temperature, retry_auth=False)
+        raise RuntimeError(f"REST API error: {resp.status_code} — {resp.text[:300]}")
 
 def call_gigachat_with_tools(messages: list, mode: str = "Авто", max_rounds: int = 5):
     tools_used = []
@@ -593,7 +618,6 @@ def call_gigachat_with_tools(messages: list, mode: str = "Авто", max_rounds:
         temperature = 0.3 if mode == "Быстрый" else (0.6 if mode == "Мышление" else 0.7)
         system = SYSTEM_PROMPT + MODE_EXTRA.get(mode, "")
 
-        # Ограничиваем историю последними MAX_HISTORY_MESSAGES сообщениями
         history = [
             {"role": m["role"], "content": m.get("content", "")}
             for m in messages if m["role"] != "system"
@@ -648,6 +672,7 @@ def call_gigachat_with_tools(messages: list, mode: str = "Авто", max_rounds:
     except Exception as e:
         logger.error(f"GigaChat call failed: {e}")
         return "❌ Ошибка GigaChat: " + str(e), tools_used
+
 # ============================== ДИЗАЙН (ЧАСТЬ 5А-1) ==============================
 st.markdown("""
 <style>
