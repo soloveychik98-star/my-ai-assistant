@@ -559,84 +559,50 @@ def get_current_time() -> str:
     return f"{now.strftime('%d.%m.%Y %H:%M:%S')}, {days[now.weekday()]}"
 
 def web_search(query: str) -> str:
-    import re
-    from urllib.parse import unquote, urlparse, parse_qs
-
-    def clean(text):
-        return html.unescape(re.sub(r"<[^>]+>", "", text)).strip()
-
-    def real_url(href):
-        if "uddg=" in href:
-            try:
-                return unquote(parse_qs(urlparse(href).query).get("uddg", [href])[0])
-            except Exception:
-                return href
-        if href.startswith("//"):
-            return "https:" + href
-        return href
-
-    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
-    results = []
-
+    """Поиск через библиотеку ddgs: несколько поисковых систем с автоперебором."""
     try:
-        r = requests.get("https://html.duckduckgo.com/html/",
-                         params={"q": query}, headers=headers, timeout=15)
-        if r.status_code == 200:
-            links = re.findall(r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', r.text, re.S)
-            snippets = re.findall(r'class="result__snippet"[^>]*>(.*?)</a>', r.text, re.S)
-            for i, (href, title) in enumerate(links[:5]):
-                snippet = clean(snippets[i]) if i < len(snippets) else ""
-                results.append((clean(title), real_url(href), snippet))
-    except Exception:
-        pass
+        from ddgs import DDGS
+    except ImportError:
+        return ("⚠️ Библиотека ddgs не установлена. "
+                "Добавь строку 'ddgs' в requirements.txt и перезапусти приложение.")
 
-    if not results:
+    results = []
+    errors = []
+    for backend in ("auto", "duckduckgo", "brave", "google", "yahoo"):
         try:
-            r = requests.get("https://lite.duckduckgo.com/lite/",
-                             params={"q": query}, headers=headers, timeout=15)
-            if r.status_code == 200:
-                links = re.findall(r'<a[^>]+rel="nofollow"[^>]+href="([^"]+)"[^>]*>(.*?)</a>', r.text, re.S)
-                snippets = re.findall(r'class="result-snippet"[^>]*>(.*?)</td>', r.text, re.S)
-                for i, (href, title) in enumerate(links[:5]):
-                    snippet = clean(snippets[i]) if i < len(snippets) else ""
-                    results.append((clean(title), real_url(href), snippet))
-        except Exception:
-            pass
+            with DDGS(timeout=10) as ddgs:
+                results = list(ddgs.text(
+                    query, region="ru-ru", max_results=5, backend=backend
+                ))
+            if results:
+                break
+        except Exception as e:
+            errors.append(f"{backend}: {type(e).__name__}")
+            continue
 
     if not results:
-        try:
-            r = requests.get("https://api.duckduckgo.com/",
-                             params={"q": query, "format": "json", "no_html": 1, "skip_disambig": 1},
-                             headers=headers, timeout=15)
-            if r.status_code == 200:
-                data = r.json()
-                if data.get("AbstractText"):
-                    results.append((data.get("Heading", query), data.get("AbstractURL", ""), data["AbstractText"]))
-                for topic in data.get("RelatedTopics", [])[:4]:
-                    if isinstance(topic, dict) and topic.get("Text"):
-                        results.append((topic["Text"][:80], topic.get("FirstURL", ""), topic["Text"]))
-        except Exception:
-            pass
-
-    if not results:
-        return ("Поиск не дал результатов (сервис временно недоступен). "
-                "Честно скажи пользователю, что не смог получить данные, и предложи попробовать позже.")
+        detail = ", ".join(errors) if errors else "пустые ответы"
+        return ("Поиск не дал результатов — поисковые системы недоступны с этого сервера ("
+                + detail + "). Честно скажи пользователю, что не смог получить данные, "
+                "и предложи попробовать позже. Не выдумывай факты.")
 
     lines = [f'Результаты поиска по запросу "{query}":', ""]
-    for i, (title, url, snippet) in enumerate(results[:5], 1):
+    for i, r in enumerate(results[:5], 1):
+        title = r.get("title") or "Без названия"
+        url = r.get("href") or r.get("url") or ""
+        snippet = r.get("body") or r.get("description") or ""
         lines.append(f"{i}. {title}")
         if snippet:
             lines.append(f"   {snippet[:300]}")
         lines.append(f"   Источник: {url}")
         lines.append("")
-
     lines.append(
         "Используй эти данные для ответа. Оформляй ответ красиво: заголовки, списки, "
         "при сравнении нескольких объектов — Markdown-таблица, важные цифры жирным. "
         "В конце добавь блок «Источники:» со списком ссылок. Не вставляй в текст "
         "технические пометки вида [sources=...] или номера источников в квадратных скобках."
     )
-    return "\n".join(lines)[:4000]
+    return "\n".join(lines)[:4000]]
 
 # ВОТ СЮДА ВСТАВЛЯЕМ ФУНКЦИЮ ПАМЯТИ
 @st.cache_resource(show_spinner=False)
