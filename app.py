@@ -795,7 +795,7 @@ def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
             return "❌ GigaChat не вернул ID загруженного файла."
 
         last_error = ""
-        for model in ("GigaChat-3-Ultra", "GigaChat", "GigaChat-Max", "GigaChat-2-Max"):
+           for model in (get_available_models(token) or ["GigaChat"]):
             payload = {
                 "model": model,
                 "messages": [
@@ -1005,28 +1005,52 @@ def get_gigachat_token():
         f"2. Проверьте активацию ключа в кабинете developers.sber.ru\n"
         f"3. Убедитесь, что IP не заблокирован"
     )
-
 def call_api(token, messages, functions=None, temperature=0.7):
-    payload = {"model": "GigaChat-3-Ultra", "messages": messages,
-               "temperature": temperature, "max_tokens": 4096}
+    """Отправляет запрос в GigaChat. Модель выбирается автоматически."""
+    best = get_best_model(token)
+    # Запасные варианты на случай, если основная модель вдруг отвалится
+    models_to_try = [best] + [m for m in ("GigaChat", "GigaChat-2") if m != best]
+
+    payload = {
+        "model": best,
+        "messages": messages,
+        "temperature": temperature,
+        "max_tokens": 4096,
+    }
     if functions:
         payload["functions"] = functions
         payload["function_call"] = "auto"
-    resp = requests.post(
-        API_URL,
-        headers={
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-            "Authorization": "Bearer " + token,
-            "RqUID": str(uuid.uuid4()),
-        },
-        json=payload, verify=CA_BUNDLE, timeout=120,
-    )
-    if resp.status_code == 200:
-        return resp.json()
-    if resp.status_code in (401, 403):
-        st.session_state.pop("gc_token", None)   # сбрасываем протухший токен
-    raise Exception(f"REST API error: {resp.status_code} — {resp.text[:300]}")
+
+    last_error = ""
+    for model in models_to_try:
+        payload["model"] = model
+        resp = requests.post(
+            "https://api.giga.chat/v1/chat/completions",
+            headers={
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "Authorization": "Bearer " + token,
+                "RqUID": str(uuid.uuid4()),
+                "User-Agent": "Mozilla/5.0",
+            },
+            json=payload, verify=CA_BUNDLE, timeout=120,
+        )
+        if resp.status_code == 200:
+            return resp.json()
+
+        last_error = f"{resp.status_code} — {resp.text[:300]}"
+
+        if resp.status_code in (401, 403):
+            # Проблема в токене — сбрасываем его, перебор моделей не поможет
+            st.session_state.pop("gc_token", None)
+            break
+        if resp.status_code == 404:
+            # Модель недоступна — сбрасываем кэш и пробуем следующую
+            st.session_state.pop("gc_models", None)
+            continue
+        break  # прочие ошибки — перебор бессмысленен
+
+    raise Exception(f"REST API error: {last_error}")
 
 def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
     tools_used = []
