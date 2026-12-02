@@ -795,7 +795,7 @@ def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
             return "❌ GigaChat не вернул ID загруженного файла."
 
         last_error = ""
-           for model in (get_available_models(token) or ["GigaChat"]):
+        for model in (get_available_models(token) or ["GigaChat"]):
             payload = {
                 "model": model,
                 "messages": [
@@ -806,13 +806,13 @@ def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
                 "max_tokens": 1500,
             }
             r = requests.post(
-                "https://gigachat.devices.sberbank.ru/api/v1/files",
+                "https://api.giga.chat/v1/chat/completions",
                 headers={
                     "Content-Type": "application/json",
                     "Accept": "application/json",
                     "Authorization": "Bearer " + token,
                     "RqUID": str(uuid.uuid4()),
-                    "User-Agent": "Mozilla/5.0"
+                    "User-Agent": "Mozilla/5.0",
                 },
                 json=payload, verify=CA_BUNDLE, timeout=120,
             )
