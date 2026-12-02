@@ -1409,7 +1409,10 @@ if mic_clicked:
 if enter_submitted or send_clicked:
     text = (user_input or "").strip()
     fname, file_text, image_bytes = None, None, None
-
+    # Ограничение длины сообщения для экономии токенов
+if len(text) > 4000:
+        st.error("⚠️ Сообщение слишком длинное (максимум 4000 символов). Пожалуйста, сократите текст.")
+        st.stop()
     if text:
         try:
             report = shield.scan(text)
