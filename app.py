@@ -722,10 +722,10 @@ def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
             if r.status_code == 200:
                 return r.json()["choices"][0]["message"].get("content", "") or "❌ Пустой ответ."
             last_error = f"{r.status_code} — {r.text[:200]}"
-                st.toast(f"⚠️ Не удалось проанализировать фото: {last_error[:120]}", icon="🖼️")
+        st.toast(f"⚠️ Не удалось проанализировать фото: {last_error[:120]}", icon="🖼️")
         return f"❌ Модели с поддержкой изображений недоступны: {last_error}"
     except Exception as e:
-               st.toast(f"⚠️ Ошибка анализа изображения: {str(e)[:120]}", icon="🖼️")
+        st.toast(f"⚠️ Ошибка анализа изображения: {str(e)[:120]}", icon="🖼️")
         return "❌ Ошибка анализа изображения: " + str(e)
 
 # ============================== ХРАНИЛИЩЕ ==============================
