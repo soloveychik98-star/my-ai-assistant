@@ -270,12 +270,12 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
     overflow: hidden !important; opacity: 0 !important; pointer-events: none !important;
 }
 
-/* ИСПРАВЛЕНИЕ ИКОНОК В КОМПОЗЕРЕ */
+/* ЧИСТЫЙ КОМПОЗЕР */
 .st-key-plus_wrap, .st-key-plus_wrap_on,
 .st-key-mic_wrap, .st-key-mic_wrap_on,
 .st-key-send_wrap {
-    display: flex !important; 
-    justify-content: center !important; 
+    display: flex !important;
+    justify-content: center !important;
     align-items: center !important;
 }
 
@@ -293,23 +293,22 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
     align-items: center !important; 
     justify-content: center !important;
     margin: 0 !important;
-    transition: background .15s ease, transform .12s ease;
 }
+
+/* Скрываем стандартный текст внутри кнопок */
 .st-key-plus_wrap button p, .st-key-plus_wrap_on button p,
 .st-key-mic_wrap button p, .st-key-mic_wrap_on button p,
 .st-key-send_wrap button p { display: none !important; }
+
+/* Рисуем иконки вручную через SVG */
 .st-key-plus_wrap button::before, .st-key-plus_wrap_on button::before,
 .st-key-mic_wrap button::before, .st-key-mic_wrap_on button::before,
 .st-key-send_wrap button::before {
-    content: ""; width: 20px; height: 20px; background: currentColor; display: block;
+    content: ""; width: 18px; height: 18px; background: currentColor; display: block;
     -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
     -webkit-mask-position: center; mask-position: center;
     -webkit-mask-size: contain; mask-size: contain;
 }
-.st-key-plus_wrap button, .st-key-plus_wrap_on button,
-.st-key-mic_wrap button, .st-key-mic_wrap_on button { background: #f2f0f7 !important; color: #3c3a46 !important; }
-.st-key-plus_wrap button:hover, .st-key-mic_wrap button:hover { background: #e9e6f2 !important; transform: scale(1.05); }
-.st-key-plus_wrap_on button, .st-key-mic_wrap_on button { background: #ece9ff !important; color: #4f46e5 !important; }
 
 .st-key-plus_wrap button::before, .st-key-plus_wrap_on button::before {
     -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.6'%20stroke-linecap='round'%3E%3Cpath%20d='M12%205v14M5%2012h14'/%3E%3C/svg%3E");
@@ -319,14 +318,20 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
     -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%202a3%203%200%200%201%203%203v6a3%203%200%200%201-6%200V5a3%203%200%200%201%203-3z'/%3E%3Cpath%20d='M19%2010v1a7%207%200%200%201-14%200v-1'/%3E%3Cpath%20d='M12%2018v4'/%3E%3C/svg%3E");
     mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%202a3%203%200%200%201%203%203v6a3%203%200%200%201-6%200V5a3%203%200%200%201%203-3z'/%3E%3Cpath%20d='M19%2010v1a7%207%200%200%201-14%200v-1'/%3E%3Cpath%20d='M12%2018v4'/%3E%3C/svg%3E");
 }
-.st-key-send_wrap button { background: #17161c !important; color: #fff !important; box-shadow: 0 6px 16px rgba(23,22,28,.3); }
-.st-key-send_wrap button:hover { background: #2c2a36 !important; transform: scale(1.06); }
 .st-key-send_wrap button::before {
-    width: 19px; height: 19px;
     -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.7'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%2019V5'/%3E%3Cpath%20d='M5%2012l7-7%207%207'/%3E%3C/svg%3E");
     mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.7'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%2019V5'/%3E%3Cpath%20d='M5%2012l7-7%207%207'/%3E%3C/svg%3E");
 }
 
+/* Цвета кнопок */
+.st-key-plus_wrap button, .st-key-plus_wrap_on button,
+.st-key-mic_wrap button, .st-key-mic_wrap_on button { background: #f2f0f7 !important; color: #3c3a46 !important; }
+.st-key-plus_wrap button:hover, .st-key-mic_wrap button:hover { background: #e9e6f2 !important; }
+.st-key-plus_wrap_on button, .st-key-mic_wrap_on button { background: #ece9ff !important; color: #4f46e5 !important; }
+.st-key-send_wrap button { background: #17161c !important; color: #fff !important; box-shadow: 0 6px 16px rgba(23,22,28,.3); }
+.st-key-send_wrap button:hover { background: #2c2a36 !important; }
+
+/* ИСПРАВЛЕНИЕ КНОПКИ РЕЖИМА */
 .st-key-mode_wrap button {
     height: 42px !important; width: 100% !important;
     background: transparent !important; border: none !important;
@@ -335,15 +340,8 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
     color: var(--muted) !important; margin: 0 !important;
 }
 .st-key-mode_wrap button:hover { background: #f2f0f7 !important; color: var(--ink) !important; }
-.st-key-mode_wrap button p { font-size: 13px !important; font-weight: 600 !important; }
-.st-key-mode_wrap button > div:last-child { display: none !important; }
+.st-key-mode_wrap button p { font-size: 13px !important; font-weight: 600 !important; display: block !important; }
 .st-key-mode_wrap button svg { display: none !important; }
-.st-key-mode_wrap button::after {
-    content: ""; width: 12px; height: 12px; background: currentColor; flex-shrink: 0;
-    -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-size: contain; mask-size: contain;
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.6'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M6%209l6%206%206-6'/%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.6'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M6%209l6%206%206-6'/%3E%3C/svg%3E");
-}
 div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px solid var(--line) !important; box-shadow: 0 12px 30px rgba(28,27,34,.14) !important; }
 .st-key-mode_menu { padding: 4px; }
 .st-key-mode_menu [class*="st-key-mode_"] button {
