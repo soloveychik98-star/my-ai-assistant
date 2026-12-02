@@ -818,62 +818,25 @@ def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
         return "❌ Ошибка анализа изображения: " + str(e)
       
 # ============================== ХРАНИЛИЩЕ ==============================
-def load_all():
-    if CHATS_FILE.exists():
-        try:
-            with open(CHATS_FILE, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            return {}
-    return {}
+from chat_storage import (
+    init_storage,
+    get_user_chats,
+    update_chat,
+    delete_chat,
+    restore_chat,
+    get_last_active_user,
+)
+from chat_storage import create_new_chat as _create_new_chat_sqlite
 
-def save_all(data):
-    with open(CHATS_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
+init_storage()
 
-def get_user_chats(user):
-    return load_all().get(user, [])
 
 def create_new_chat(user, title="Новый чат"):
-    data = load_all()
-    data.setdefault(user, [])
-    chat = {
-        "id": f"chat_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}",
-        "title": title,
-        "created_at": datetime.now().isoformat(),
-        "updated_at": datetime.now().isoformat(),
-        "messages": [{"role": "system", "content": SYSTEM_PROMPT}],
-    }
-    data[user].insert(0, chat)
-    save_all(data)
-    return chat["id"]
+    return _create_new_chat_sqlite(
+        user, title,
+        initial_messages=[{"role": "system", "content": SYSTEM_PROMPT}],
+    )
 
-def update_chat(user, chat_id, messages, new_title=None):
-    data = load_all()
-    for chat in data.get(user, []):
-        if chat["id"] == chat_id:
-            chat["messages"] = messages
-            chat["updated_at"] = datetime.now().isoformat()
-            if new_title:
-                chat["title"] = new_title
-            break
-    save_all(data)
-
-def delete_chat(user, chat_id):
-    data = load_all()
-    chats = data.get(user, [])
-    for i, c in enumerate(chats):
-        if c["id"] == chat_id:
-            removed = chats.pop(i)
-            save_all(data)
-            return removed, i
-    return None, None
-
-def restore_chat(user, chat, index):
-    data = load_all()
-    data.setdefault(user, [])
-    data[user].insert(min(index, len(data[user])), chat)
-    save_all(data)
 
 def export_txt(user, chat_id):
     chat = next((c for c in get_user_chats(user) if c["id"] == chat_id), None)
@@ -888,18 +851,11 @@ def export_txt(user, chat_id):
         lines.append("")
     return "\n".join(lines)
 
+
 def export_json(user, chat_id):
     chat = next((c for c in get_user_chats(user) if c["id"] == chat_id), None)
     return json.dumps(chat, ensure_ascii=False, indent=2) if chat else "{}"
 
-def get_last_active_user():
-    data = load_all()
-    best_user, best_time = None, ""
-    for user, chats in data.items():
-        if chats and chats[0].get("updated_at", "") > best_time:
-            best_time = chats[0]["updated_at"]
-            best_user = user
-    return best_user
 
 def chat_group(updated_iso):
     try:
