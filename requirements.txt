@@ -10,3 +10,4 @@ langchain-gigachat
 langchain-chroma
 yfinance
 matplotlib
+ddgs
