@@ -1,22 +1,36 @@
 import streamlit as st
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 import json
 import math
+import ast
+import operator
 import io
 import os
 import time
 import uuid
 import html
 import re
-import operator
+import logging
 import tempfile
 import warnings
+from urllib.parse import unquote, urlparse, parse_qs
 from datetime import datetime, date, timedelta
 from pathlib import Path
 
 warnings.filterwarnings("ignore")
 
+# Системное логирование для автономного контроля работы бота
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+)
+logger = logging.getLogger("ai_assistant")
+
 CHATS_FILE = Path(__file__).parent / "user_chats.json"
+MAX_HISTORY_MESSAGES = 24
+MAX_FILE_BYTES = 10 * 1024 * 1024  # 10 МБ
 
 st.set_page_config(
     page_title="ИИ Ассистент",
@@ -25,7 +39,616 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# ============================== ДИЗАЙН ==============================
+# ============================== HTTP-СЕССИЯ С АВТОПОВТОРАМИ ==============================
+def create_resilient_session() -> requests.Session:
+    session = requests.Session()
+    retry = Retry(
+        total=3,
+        backoff_factor=0.8,
+        status_forcelist=[429, 500, 502, 503, 504],
+        allowed_methods=["GET", "POST"],
+    )
+    adapter = HTTPAdapter(max_retries=retry)
+    session.mount("https://", adapter)
+    session.mount("http://", adapter)
+    return session
+
+HTTP = create_resilient_session()
+
+# ============================== КЛЮЧИ / ПРОМПТЫ ==============================
+def get_auth_key() -> str:
+    """Безопасное получение ключа из переменных окружения или secrets.toml."""
+    key = os.getenv("GIGACHAT_AUTH_KEY", "")
+    if not key:
+        try:
+            key = st.secrets.get("GIGACHAT_AUTH_KEY", "")
+        except Exception:
+            pass
+    return key.strip()
+
+SYSTEM_PROMPT = """
+Ты — высококвалифицированный ИИ-ассистент широкого профиля.
+ПРИНЦИПЫ:
+1. Разбираешься в программировании, науке, бизнесе, творчестве.
+2. Используй заголовки, списки, жирный шрифт для акцентов.
+3. Если не знаешь — скажи прямо. Не выдумывай факты.
+4. Не генерируй вредоносный код или опасные инструкции.
+5. Обращайся к пользователю по имени, если оно известно.
+6. Для точных вычислений, времени и АКТУАЛЬНЫХ данных (погода, новости, курсы валют, свежие события) используй доступные функции. Результаты поиска сопровождай ссылками на источники. Никогда не выдумывай актуальные данные.
+7. Если прикреплён файл — изучи содержимое и ответь по существу. Если приложено изображение — внимательно рассмотри его, опиши ключевые детали и ответь на вопрос пользователя по картинке.
+8. Всегда давай полный завершённый ответ ОДНИМ сообщением.
+9. ОФОРМЛЕНИЕ: структурируй ответ заголовками и списками; при сравнении нескольких объектов используй Markdown-таблицы; важные цифры выделяй жирным. Источники перечисляй списком ссылок в конце ответа под заголовком «Источники:». Никогда не вставляй в текст технические пометки вида [sources=...] или.
+"""
+
+MODES = ["Авто", "Мышление", "Быстрый"]
+MODE_EXTRA = {
+    "Авто": "",
+    "Мышление": "\nРЕЖИМ МЫШЛЕНИЕ: рассуждай пошагово, глубоко анализируй задачу, показывай логику решения.",
+    "Быстрый": "\nРЕЖИМ БЫСТРЫЙ: отвечай максимально кратко и по делу, без длинных вступлений.",
+}
+
+AVAILABLE_FUNCTIONS = [
+    {
+        "name": "calculate",
+        "description": "Вычисляет математическое выражение.",
+        "parameters": {
+            "type": "object",
+            "properties": {"expression": {"type": "string", "description": "Математическое выражение"}},
+            "required": ["expression"],
+        },
+    },
+    {
+        "name": "get_current_time",
+        "description": "Возвращает текущие дату и время.",
+        "parameters": {"type": "object", "properties": {}, "required": []},
+    },
+    {
+        "name": "web_search",
+        "description": "Ищет актуальную информацию в интернете: погода, новости, курсы валют, факты, события. Используй, когда вопрос требует свежих данных из сети.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Поисковый запрос, например: 'погода Москва сегодня'"}
+            },
+            "required": ["query"],
+        },
+    },
+]
+# ============================== БЕЗОПАСНЫЕ ИНСТРУМЕНТЫ ==============================
+_SAFE_OPS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.FloorDiv: operator.floordiv,
+    ast.Mod: operator.mod,
+    ast.Pow: operator.pow,
+    ast.USub: operator.neg,
+    ast.UAdd: operator.pos,
+}
+
+_SAFE_FUNCS = {
+    "abs": abs, "round": round, "min": min, "max": max,
+    "pow": pow, "int": int, "float": float,
+    "sqrt": math.sqrt, "sin": math.sin, "cos": math.cos, "tan": math.tan,
+    "log": math.log, "log10": math.log10, "ceil": math.ceil, "floor": math.floor,
+}
+
+_SAFE_CONSTS = {"pi": math.pi, "e": math.e}
+
+def _eval_ast(node):
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+        return node.value
+    if isinstance(node, ast.Name) and node.id in _SAFE_CONSTS:
+        return _SAFE_CONSTS[node.id]
+    if isinstance(node, ast.BinOp) and type(node.op) in _SAFE_OPS:
+        if isinstance(node.op, ast.Pow) and isinstance(node.right, ast.Constant) and abs(node.right.value) > 1000:
+            raise ValueError("Слишком большая степень")
+        return _SAFE_OPS[type(node.op)](_eval_ast(node.left), _eval_ast(node.right))
+    if isinstance(node, ast.UnaryOp) and type(node.op) in _SAFE_OPS:
+        return _SAFE_OPS[type(node.op)](_eval_ast(node.operand))
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in _SAFE_FUNCS:
+        args = [_eval_ast(a) for a in node.args]
+        return _SAFE_FUNCS[node.func.id](*args)
+    raise ValueError("Недопустимая операция в выражении")
+
+def calculate(expression: str) -> str:
+    try:
+        clean_expr = expression.replace("^", "**").replace("×", "*").replace("÷", "/")
+        tree = ast.parse(clean_expr, mode="eval")
+        result = _eval_ast(tree.body)
+        return str(result)
+    except Exception as e:
+        logger.warning(f"Ошибка вычисления '{expression}': {e}")
+        return f"Ошибка вычисления: {e}"
+
+def get_current_time() -> str:
+    now = datetime.now()
+    days = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"]
+    return f"{now.strftime('%d.%m.%Y %H:%M:%S')}, {days[now.weekday()]}"
+
+@st.cache_data(ttl=600, show_spinner=False)
+def web_search(query: str) -> str:
+    """Поиск в интернете через DuckDuckGo с кэшированием на 10 минут и 3 источниками."""
+    def clean(text):
+        return html.unescape(re.sub(r"<[^>]+>", "", text)).strip()
+
+    def real_url(href):
+        if "uddg=" in href:
+            try:
+                return unquote(parse_qs(urlparse(href).query).get("uddg", [href])[0])
+            except Exception:
+                return href
+        if href.startswith("//"):
+            return "https:" + href
+        return href
+
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+    results = []
+
+    # Источник 1: HTML-версия DuckDuckGo
+    try:
+        r = HTTP.get("https://duckduckgo.com", params={"q": query}, headers=headers, timeout=12)
+        if r.status_code == 200:
+            links = re.findall(r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', r.text, re.S)
+            snippets = re.findall(r'class="result__snippet"[^>]*>(.*?)</a>', r.text, re.S)
+            for i, (href, title) in enumerate(links[:5]):
+                snippet = clean(snippets[i]) if i < len(snippets) else ""
+                results.append((clean(title), real_url(href), snippet))
+    except Exception as e:
+        logger.warning(f"DDG HTML search failed: {e}")
+
+    # Источник 2: lite-версия (запасной)
+    if not results:
+        try:
+            r = HTTP.get("https://duckduckgo.com", params={"q": query}, headers=headers, timeout=12)
+            if r.status_code == 200:
+                links = re.findall(r'<a[^>]+rel="nofollow"[^>]+href="([^"]+)"[^>]*>(.*?)</a>', r.text, re.S)
+                snippets = re.findall(r'class="result-snippet"[^>]*>(.*?)</td>', r.text, re.S)
+                for i, (href, title) in enumerate(links[:5]):
+                    snippet = clean(snippets[i]) if i < len(snippets) else ""
+                    results.append((clean(title), real_url(href), snippet))
+        except Exception as e:
+            logger.warning(f"DDG Lite search failed: {e}")
+
+    # Источник 3: Instant Answer API (последний запасной)
+    if not results:
+        try:
+            r = HTTP.get(
+                "https://duckduckgo.com",
+                params={"q": query, "format": "json", "no_html": 1, "skip_disambig": 1},
+                headers=headers,
+                timeout=12,
+            )
+            if r.status_code == 200:
+                data = r.json()
+                if data.get("AbstractText"):
+                    results.append((data.get("Heading", query), data.get("AbstractURL", ""), data["AbstractText"]))
+                for topic in data.get("RelatedTopics", [])[:4]:
+                    if isinstance(topic, dict) and topic.get("Text"):
+                        results.append((topic["Text"][:80], topic.get("FirstURL", ""), topic["Text"]))
+        except Exception as e:
+            logger.warning(f"DDG API search failed: {e}")
+
+    if not results:
+        return (
+            "Поиск не дал результатов (сервис временно недоступен). "
+            "Честно скажи пользователю, что не смог получить данные, и предложи попробовать позже."
+        )
+
+    lines = [f'Результаты поиска по запросу "{query}":', ""]
+    for i, (title, url, snippet) in enumerate(results[:5], 1):
+        lines.append(f"{i}. {title}")
+        if snippet:
+            lines.append(f"   {snippet[:300]}")
+        lines.append(f"   Источник: {url}")
+        lines.append("")
+
+    lines.append(
+        "Используй эти данные для ответа. Оформляй ответ красиво: заголовки, списки, "
+        "при сравнении нескольких объектов — Markdown-таблица, важные цифры жирным. "
+        "В конце добавь блок «Источники:» со списком ссылок. Не вставляй в текст "
+        "технические пометки вида [sources=...] или номера источников в квадратных скобках."
+    )
+    return "\n".join(lines)[:4000]
+
+FUNCTION_MAP = {
+    "calculate": calculate,
+    "get_current_time": get_current_time,
+    "web_search": web_search,
+}
+
+TOOL_LABELS = {
+    "calculate": ("🧮", "Калькулятор"),
+    "get_current_time": ("🕐", "Дата и время"),
+    "web_search": ("🌐", "Поиск в интернете"),
+    "analyze_image": ("🖼️", "Анализ фото"),
+}
+
+def polish_answer(text: str) -> str:
+    """Убирает технические пометки, защищает от XSS-тегов и наводит типографику."""
+    text = re.sub(r"\[\s*(?:sources?|источники?)\s*=\s*[\d,\s]+\]", "", text, flags=re.I)
+    text = re.sub(r"<\s*/?\s*(script|iframe|object|embed|style|link|meta|form)\b[^>]*>", "", text, flags=re.I)
+    text = re.sub(r"\son\w+\s*=", " data-blocked=", text, flags=re.I)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+SPARKLE_SVG = (
+    "<svg width='15' height='15' viewBox='0 0 24 24' fill='white' xmlns='http://w3.org'>"
+    "<path d='M12 2l2.3 6.2L20.5 10l-6.2 2.3L12 18.5l-2.3-6.2L3.5 10l6.2-1.8z'/></svg>"
+)
+LOGO_SVG = (
+    "<svg width='24' height='24' viewBox='0 0 24 24' xmlns='http://w3.org'>"
+    "<defs><linearGradient id='lg' x1='0' y1='0' x2='1' y2='1'>"
+    "<stop offset='0' stop-color='#6d5efc'/><stop offset='.55' stop-color='#a855f7'/><stop offset='1' stop-color='#c026d3'/>"
+    "</linearGradient></defs>"
+    "<path fill='url(#lg)' d='M12 1.5l2.6 6.9 6.9 2.6-6.9 2.6L12 20.5l-2.6-6.9-6.9-2.6 6.9-2.6z'/>"
+    "<circle cx='19.5' cy='4.5' r='1.6' fill='#f59e0b'/></svg>"
+)
+
+# ============================== ФАЙЛЫ / ГОЛОС / VISION ==============================
+def extract_text_from_file(uploaded_file) -> str:
+    try:
+        if getattr(uploaded_file, "size", 0) > MAX_FILE_BYTES:
+            mb = uploaded_file.size / (1024 * 1024)
+            return f"⚠️ Файл слишком большой ({mb:.1f} МБ). Максимум 10 МБ."
+
+        name = uploaded_file.name.lower()
+        data = uploaded_file.getvalue()
+        if len(data) > MAX_FILE_BYTES:
+            return "⚠️ Файл превышает лимит 10 МБ."
+
+        if name.endswith((".txt", ".md", ".py", ".js", ".html", ".css", ".json", ".csv", ".xml", ".yaml", ".yml", ".log")):
+            text = data.decode("utf-8", errors="ignore")
+            if len(text) > 8000:
+                text = text[:8000] + "\n\n… [файл обрезан]"
+            return f"[Файл: {uploaded_file.name}]\n\n{text}"
+
+        if name.endswith(".pdf"):
+            try:
+                from pypdf import PdfReader
+                reader = PdfReader(io.BytesIO(data))
+                pages = min(len(reader.pages), 15)
+                text = "\n\n".join((reader.pages[i].extract_text() or "") for i in range(pages))
+                return f"[PDF: {uploaded_file.name}, {len(reader.pages)} стр.]\n\n{text[:8000]}"
+            except ImportError:
+                return "⚠️ Для PDF установите: pip install pypdf"
+
+        if name.endswith(".docx"):
+            try:
+                from docx import Document
+                doc = Document(io.BytesIO(data))
+                text = "\n".join(p.text for p in doc.paragraphs if p.text.strip())
+                return f"[DOCX: {uploaded_file.name}]\n\n{text[:8000]}"
+            except ImportError:
+                return "⚠️ Для DOCX установите: pip install python-docx"
+
+        if name.endswith((".xlsx", ".xls")):
+            try:
+                import pandas as pd
+                df = pd.read_excel(io.BytesIO(data))
+                return f"[Excel: {uploaded_file.name}, {df.shape[0]} строк]\n\nКолонки: {list(df.columns)}\n\n{df.head(30).to_string()}"
+            except ImportError:
+                return "⚠️ Для Excel установите: pip install pandas openpyxl"
+
+        return f"⚠️ Неподдерживаемый формат: {uploaded_file.name}"
+    except Exception as e:
+        logger.error(f"Ошибка чтения файла {getattr(uploaded_file, 'name', '?')}: {e}")
+        return f"Ошибка чтения файла: {e}"
+
+def transcribe_audio(audio_bytes: bytes) -> str:
+    path = None
+    try:
+        import speech_recognition as sr
+        r = sr.Recognizer()
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+            tmp.write(audio_bytes)
+            path = tmp.name
+        with sr.AudioFile(path) as src:
+            audio = r.record(src)
+        return r.recognize_google(audio, language="ru-RU")
+    except ImportError:
+        return "⚠️ Голос недоступен: добавьте SpeechRecognition в requirements.txt"
+    except Exception as e:
+        logger.warning(f"Ошибка распознавания речи: {e}")
+        return "⚠️ Не удалось распознать речь — попробуйте говорить чётче"
+    finally:
+        if path and os.path.exists(path):
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
+    """Загружает фото в GigaChat и просит модель проанализировать его."""
+    try:
+        token = get_gigachat_token()
+        ext = filename.lower().rsplit(".", 1)[-1] if "." in filename else "jpg"
+        mime = {"png": "image/png", "webp": "image/webp", "bmp": "image/bmp"}.get(ext, "image/jpeg")
+
+        up = HTTP.post(
+            "https://sberbank.ru",
+            headers={"Authorization": "Bearer " + token, "RqUID": str(uuid.uuid4())},
+            files={"file": (filename, image_bytes, mime)},
+            data={"purpose": "general"},
+            verify=False,
+            timeout=60,
+        )
+        if up.status_code != 200:
+            return f"❌ Не удалось загрузить изображение: {up.status_code} — {up.text[:200]}"
+        file_id = up.json().get("id")
+        if not file_id:
+            return "❌ GigaChat не вернул ID загруженного файла."
+
+        last_error = ""
+        for model in ("GigaChat-Pro", "GigaChat-Max", "GigaChat-2-Max", "GigaChat"):
+            payload = {
+                "model": model,
+                "messages": [
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "user", "content": question, "attachments": [file_id]},
+                ],
+                "temperature": 0.5,
+                "max_tokens": 1500,
+            }
+            r = HTTP.post(
+                "https://sberbank.ru",
+                headers={
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                    "Authorization": "Bearer " + token,
+                    "RqUID": str(uuid.uuid4()),
+                },
+                json=payload,
+                verify=False,
+                timeout=120,
+            )
+            if r.status_code == 200:
+                return r.json()["choices"][0]["message"].get("content", "") or "❌ Пустой ответ."
+            last_error = f"{r.status_code} — {r.text[:200]}"
+        return f"❌ Модели с поддержкой изображений недоступны: {last_error}"
+    except Exception as e:
+        logger.error(f"Vision error: {e}")
+        return "❌ Ошибка анализа изображения: " + str(e)
+# ============================== АТОМАРНОЕ ХРАНИЛИЩЕ ==============================
+def load_all() -> dict:
+    if not CHATS_FILE.exists():
+        return {}
+    try:
+        with open(CHATS_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            return data if isinstance(data, dict) else {}
+    except Exception as e:
+        logger.error(f"Повреждён файл истории {CHATS_FILE}: {e}")
+        try:
+            backup = CHATS_FILE.with_suffix(f".corrupted_{int(time.time())}.bak")
+            CHATS_FILE.replace(backup)
+            logger.info(f"Создан бэкап повреждённого файла: {backup}")
+        except OSError:
+            pass
+        return {}
+
+def save_all(data: dict) -> None:
+    """Атомарная запись JSON через временный файл для защиты от повреждения при сбоях."""
+    tmp_path = None
+    try:
+        CHATS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=CHATS_FILE.parent, delete=False, suffix=".tmp"
+        ) as tmp:
+            json.dump(data, tmp, ensure_ascii=False, indent=2)
+            tmp_path = Path(tmp.name)
+        tmp_path.replace(CHATS_FILE)
+    except Exception as e:
+        logger.error(f"Ошибка сохранения истории чатов: {e}")
+        if tmp_path and tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+
+def get_user_chats(user: str) -> list:
+    return load_all().get(user, [])
+
+def create_new_chat(user: str, title: str = "Новый чат") -> str:
+    data = load_all()
+    data.setdefault(user, [])
+    chat = {
+        "id": f"chat_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}",
+        "title": title,
+        "created_at": datetime.now().isoformat(),
+        "updated_at": datetime.now().isoformat(),
+        "messages": [{"role": "system", "content": SYSTEM_PROMPT}],
+    }
+    data[user].insert(0, chat)
+    save_all(data)
+    return chat["id"]
+
+def update_chat(user: str, chat_id: str, messages: list, new_title: str = None) -> None:
+    data = load_all()
+    for chat in data.get(user, []):
+        if chat["id"] == chat_id:
+            chat["messages"] = messages
+            chat["updated_at"] = datetime.now().isoformat()
+            if new_title:
+                chat["title"] = new_title
+            break
+    save_all(data)
+
+def delete_chat(user: str, chat_id: str):
+    data = load_all()
+    chats = data.get(user, [])
+    for i, c in enumerate(chats):
+        if c["id"] == chat_id:
+            removed = chats.pop(i)
+            save_all(data)
+            return removed, i
+    return None, None
+
+def restore_chat(user: str, chat: dict, index: int) -> None:
+    data = load_all()
+    data.setdefault(user, [])
+    data[user].insert(min(index, len(data[user])), chat)
+    save_all(data)
+
+def export_txt(user: str, chat_id: str) -> str:
+    chat = next((c for c in get_user_chats(user) if c["id"] == chat_id), None)
+    if not chat:
+        return ""
+    lines = [f"Чат: {chat['title']}", f"Дата: {chat['created_at']}", "=" * 50, ""]
+    for m in chat["messages"]:
+        if m["role"] == "user":
+            lines.append("Вы: " + (m.get("display") or m.get("content", "")))
+        elif m["role"] == "assistant":
+            lines.append("Ассистент: " + m.get("content", ""))
+        lines.append("")
+    return "\n".join(lines)
+
+def export_json(user: str, chat_id: str) -> str:
+    chat = next((c for c in get_user_chats(user) if c["id"] == chat_id), None)
+    return json.dumps(chat, ensure_ascii=False, indent=2) if chat else "{}"
+
+def get_last_active_user():
+    data = load_all()
+    best_user, best_time = None, ""
+    for user, chats in data.items():
+        if chats and chats[0].get("updated_at", "") > best_time:
+            best_time = chats[0]["updated_at"]
+            best_user = user
+    return best_user
+
+def chat_group(updated_iso: str) -> str:
+    try:
+        d = datetime.fromisoformat(updated_iso).date()
+    except Exception:
+        return "Ранее"
+    today = date.today()
+    if d == today:
+        return "Сегодня"
+    if d == today - timedelta(days=1):
+        return "Вчера"
+    if d >= today - timedelta(days=7):
+        return "На этой неделе"
+    return "Ранее"
+
+# ============================== GIGACHAT API ==============================
+def get_gigachat_token(force_refresh: bool = False) -> str:
+    auth_key = get_auth_key()
+    if not auth_key:
+        raise RuntimeError(
+            "Не задан GIGACHAT_AUTH_KEY. Укажите его в переменных окружения или в .streamlit/secrets.toml"
+        )
+    tok = st.session_state.get("gc_token")
+    exp = st.session_state.get("gc_token_exp", 0)
+    if not force_refresh and tok and time.time() < exp - 60:
+        return tok
+
+    resp = HTTP.post(
+        "https://sberbank.ru",
+        headers={
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Accept": "application/json",
+            "RqUID": str(uuid.uuid4()),
+            "Authorization": "Basic " + auth_key,
+        },
+        data={"scope": "GIGACHAT_API_PERS"},
+        verify=False,
+        timeout=15,
+    )
+    if resp.status_code != 200:
+        raise RuntimeError(f"Ошибка авторизации GigaChat ({resp.status_code}): {resp.text[:200]}")
+    data = resp.json()
+    st.session_state.gc_token = data["access_token"]
+    st.session_state.gc_token_exp = data.get("expires_at", 0) / 1000 or (time.time() + 1500)
+    return st.session_state.gc_token
+
+def call_api(token: str, messages: list, functions=None, temperature: float = 0.7, retry_auth: bool = True) -> dict:
+    payload = {"model": "GigaChat-Pro", "messages": messages, "temperature": temperature, "max_tokens": 2048}
+    if functions:
+        payload["functions"] = functions
+        payload["function_call"] = "auto"
+    resp = HTTP.post(
+        "https://sberbank.ru",
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "Authorization": "Bearer " + token,
+            "RqUID": str(uuid.uuid4()),
+        },
+        json=payload,
+        verify=False,
+        timeout=120,
+    )
+    if resp.status_code == 200:
+        return resp.json()
+    if resp.status_code in (401, 403) and retry_auth:
+        logger.info("Токен GigaChat устарел, обновляю автоматически…")
+        new_token = get_gigachat_token(force_refresh=True)
+        return call_api(new_token, messages, functions=functions, temperature=temperature, retry_auth=False)
+    raise RuntimeError(f"REST API error: {resp.status_code} — {resp.text[:300]}")
+
+def call_gigachat_with_tools(messages: list, mode: str = "Авто", max_rounds: int = 5):
+    tools_used = []
+    try:
+        token = get_gigachat_token()
+        temperature = 0.3 if mode == "Быстрый" else (0.6 if mode == "Мышление" else 0.7)
+        system = SYSTEM_PROMPT + MODE_EXTRA.get(mode, "")
+
+        # Ограничиваем историю последними MAX_HISTORY_MESSAGES сообщениями
+        history = [
+            {"role": m["role"], "content": m.get("content", "")}
+            for m in messages if m["role"] != "system"
+        ][-MAX_HISTORY_MESSAGES:]
+
+        api_messages = [{"role": "system", "content": system}] + history
+        last_text = None
+
+        for _ in range(max_rounds):
+            data = call_api(token, api_messages, AVAILABLE_FUNCTIONS, temperature)
+            message = data["choices"][0]["message"]
+            fc = message.get("function_call")
+            if fc:
+                name = fc.get("name", "")
+                raw = fc.get("arguments", "{}")
+                try:
+                    args = json.loads(raw) if isinstance(raw, str) else (raw or {})
+                except Exception:
+                    args = {}
+                if name in FUNCTION_MAP:
+                    try:
+                        result = FUNCTION_MAP[name](**args)
+                    except TypeError:
+                        result = FUNCTION_MAP[name]()
+                else:
+                    result = f"Функция '{name}' не найдена"
+                tools_used.append(name)
+                state_id = message.get("functions_state_id") or fc.get("id")
+                assistant_msg = {
+                    "role": "assistant",
+                    "content": message.get("content") or "",
+                    "function_call": {"name": name, "arguments": args},
+                }
+                function_msg = {
+                    "role": "function",
+                    "name": name,
+                    "content": json.dumps({"result": str(result)}, ensure_ascii=False),
+                }
+                if state_id:
+                    assistant_msg["functions_state_id"] = state_id
+                    function_msg["function_call_id"] = state_id
+                api_messages.append(assistant_msg)
+                api_messages.append(function_msg)
+                continue
+            last_text = message.get("content", "")
+            break
+
+        if last_text:
+            return last_text, tools_used
+        data = call_api(token, api_messages, None, temperature)
+        return data["choices"][0]["message"].get("content", "") or "❌ Пустой ответ.", tools_used
+    except Exception as e:
+        logger.error(f"GigaChat call failed: {e}")
+        return "❌ Ошибка GigaChat: " + str(e), tools_used
+# ============================== ДИЗАЙН (ЧАСТЬ 5А-1) ==============================
 st.markdown("""
 <style>
 :root {
@@ -46,7 +669,6 @@ header[data-testid="stHeader"] { background: transparent !important; height: aut
 footer { display: none !important; }
 .block-container { max-width: 880px; padding-top: .4rem; padding-bottom: 190px !important; }
 
-/* Родные кнопки сайдбара — всегда видимы */
 [data-testid="stSidebarCollapsedControl"] { display: flex !important; visibility: visible !important; opacity: 1 !important; z-index: 1001; }
 [data-testid="stSidebarCollapsedControl"] button {
     background: #fff !important; border: 1px solid var(--line) !important;
@@ -61,7 +683,6 @@ footer { display: none !important; }
 ::-webkit-scrollbar-thumb { background: #d9d4ea; border-radius: 8px; border: 2px solid transparent; background-clip: content-box; }
 * { scrollbar-width: thin; scrollbar-color: #d9d4ea transparent; }
 
-/* ---------- Сайдбар ---------- */
 section[data-testid="stSidebar"] {
     background: linear-gradient(180deg, #f5f3ef 0%, #f2f0f7 100%) !important;
     border-right: 1px solid var(--line) !important;
@@ -69,8 +690,11 @@ section[data-testid="stSidebar"] {
 }
 section[data-testid="stSidebar"] hr { border-color: var(--line) !important; margin: 12px 6px !important; }
 .sidebar-title { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; font-weight: 700; margin: 14px 6px 6px 6px; }
-
-/* Большая кликабельная кнопка-логотип */
+</style>
+""", unsafe_allow_html=True)
+# ============================== ДИЗАЙН (ЧАСТЬ 5А-2) ==============================
+st.markdown("""
+<style>
 .st-key-logo_side_btn button, .st-key-logo_nav_btn button {
     background: transparent !important; border: none !important; box-shadow: none !important;
     padding: 10px 14px !important; min-height: 46px !important; border-radius: 14px !important;
@@ -86,8 +710,8 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .st-key-logo_side_btn button p::before, .st-key-logo_nav_btn button p::before {
     content: ""; display: inline-block; width: 22px; height: 22px; margin-right: 9px; vertical-align: -5px;
     background: linear-gradient(135deg, #6d5efc, #a855f7 55%, #c026d3);
-    -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%3E%3Cpath%20d='M12%201.5l2.6%206.9%206.9%202.6-6.9%202.6L12%2020.5l-2.6-6.9-6.9-2.6%206.9-2.6z'/%3E%3C/svg%3E") no-repeat center / contain;
-    mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%3E%3Cpath%20d='M12%201.5l2.6%206.9%206.9%202.6-6.9%202.6L12%2020.5l-2.6-6.9-6.9-2.6%206.9-2.6z'/%3E%3C/svg%3E") no-repeat center / contain;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://w3.org") no-repeat center / contain;
+    mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://w3.org") no-repeat center / contain;
 }
 .st-key-logo_side_btn button p::after, .st-key-logo_nav_btn button p::after {
     content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
@@ -135,7 +759,11 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 }
 .side-ghost button:hover, section[data-testid="stSidebar"] .stDownloadButton button:hover { background: #e9e6f2 !important; }
 .st-key-clear_chat button:hover { color: var(--danger) !important; background: #fde8e8 !important; }
-
+</style>
+""", unsafe_allow_html=True)
+# ============================== ДИЗАЙН (ЧАСТЬ 5А-3) ==============================
+st.markdown("""
+<style>
 .user-card { display: flex; align-items: center; gap: 10px; padding: 10px; background: #ffffffb0; border: 1px solid var(--line); border-radius: 14px; }
 .user-avatar {
     width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0;
@@ -145,7 +773,6 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .user-card .uname { font-size: 14px; font-weight: 600; color: var(--ink); line-height: 1.1; }
 .user-card .usub { font-size: 11px; color: var(--muted); }
 
-/* ---------- Верхняя панель ---------- */
 .st-key-topnav { border-bottom: 1px solid var(--line); padding: 8px 0; position: sticky; top: 0; z-index: 60; background: rgba(250,249,247,.85); backdrop-filter: blur(8px); }
 .st-key-topnav [data-testid="stHorizontalBlock"] { align-items: center; gap: 10px; }
 .nav-meta { display: flex; align-items: center; gap: 12px; justify-content: flex-end; }
@@ -157,7 +784,6 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .nav-model { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .nav-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 3px rgba(22,163,74,.15); }
 
-/* Кнопка "Чаты" в шапке */
 .st-key-nav_chats_wrap button {
     width: 100%; min-height: 42px !important; border-radius: 999px !important;
     background: #fff !important; border: 1px solid var(--line) !important; color: var(--ink) !important;
@@ -170,11 +796,10 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .st-key-nav_chats_wrap button p::before {
     content: ""; display: inline-block; width: 15px; height: 15px; margin-right: 7px; vertical-align: -3px;
     background: currentColor;
-    -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%3E%3Cpath%20d='M4%206h16M4%2012h16M4%2018h10'/%3E%3C/svg%3E") no-repeat center / contain;
-    mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%3E%3Cpath%20d='M4%206h16M4%2012h16M4%2018h10'/%3E%3C/svg%3E") no-repeat center / contain;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://w3.org") no-repeat center / contain;
+    mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://w3.org") no-repeat center / contain;
 }
 
-/* ---------- Сообщения ---------- */
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 .msg-row { display: flex; width: 100%; margin: 14px 0; animation: rise .38s cubic-bezier(.2,.7,.3,1) both; }
 .msg-row.user { justify-content: flex-end; }
@@ -219,7 +844,11 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .bubble th, .bubble td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; }
 .bubble th { background: #f1eefc; font-weight: 700; }
 .bubble tr:nth-child(even) td { background: #faf9ff; }
-
+</style>
+""", unsafe_allow_html=True)
+# ============================== ДИЗАЙН (ЧАСТЬ 5Б-1) ==============================
+st.markdown("""
+<style>
 .welcome-wrap { text-align: center; }
 .welcome-hi {
     font-size: 34px; font-weight: 800; letter-spacing: -.6px; line-height: 1.15;
@@ -248,7 +877,6 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .typing span:nth-child(3) { animation-delay: .36s; }
 @keyframes blink { 0%, 70%, 100% { opacity: .25; } 35% { opacity: 1; transform: translateY(-3px); } }
 
-/* ---------- Композер ---------- */
 .st-key-composer {
     position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
     width: min(760px, calc(100vw - 24px));
@@ -259,7 +887,6 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .st-key-composer:focus-within { border-color: rgba(109,94,252,.55); box-shadow: 0 14px 40px rgba(109,94,252,.18); }
 @media (min-width: 992px) { .st-key-composer { left: calc(50% + 145px); width: min(760px, calc(100vw - 360px)); } }
 
-/* Жёсткое выравнивание строки композера */
 .st-key-composer [data-testid="stVerticalBlock"] { gap: 0 !important; }
 .st-key-composer [data-testid="stElementContainer"] { margin: 0 !important; }
 .st-key-composer [data-testid="stHorizontalBlock"] { align-items: center !important; gap: 8px !important; }
@@ -276,7 +903,11 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
     position: absolute !important; width: 1px !important; height: 1px !important;
     overflow: hidden !important; opacity: 0 !important; pointer-events: none !important;
 }
-
+</style>
+""", unsafe_allow_html=True)
+# ============================== ДИЗАЙН (ЧАСТЬ 5Б-2) ==============================
+st.markdown("""
+<style>
 .st-key-plus_wrap button, .st-key-plus_wrap_on button,
 .st-key-mic_wrap button, .st-key-mic_wrap_on button,
 .st-key-send_wrap button {
@@ -303,22 +934,21 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .st-key-plus_wrap_on button, .st-key-mic_wrap_on button { background: #ece9ff !important; color: #4f46e5 !important; }
 
 .st-key-plus_wrap button::before, .st-key-plus_wrap_on button::before {
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.6'%20stroke-linecap='round'%3E%3Cpath%20d='M12%205v14M5%2012h14'/%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.6'%20stroke-linecap='round'%3E%3Cpath%20d='M12%205v14M5%2012h14'/%3E%3C/svg%3E");
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://w3.org");
+    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://w3.org");
 }
 .st-key-mic_wrap button::before, .st-key-mic_wrap_on button::before {
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%202a3%203%200%200%201%203%203v6a3%203%200%200%201-6%200V5a3%203%200%200%201%203-3z'/%3E%3Cpath%20d='M19%2010v1a7%207%200%200%201-14%200v-1'/%3E%3Cpath%20d='M12%2018v4'/%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%202a3%203%200%200%201%203%203v6a3%203%200%200%201-6%200V5a3%203%200%200%201%203-3z'/%3E%3Cpath%20d='M19%2010v1a7%207%200%200%201-14%200v-1'/%3E%3Cpath%20d='M12%2018v4'/%3E%3C/svg%3E");
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://w3.org");
+    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://w3.org");
 }
 .st-key-send_wrap button { background: #17161c !important; color: #fff !important; box-shadow: 0 6px 16px rgba(23,22,28,.3); }
 .st-key-send_wrap button:hover { background: #2c2a36 !important; transform: scale(1.06); }
 .st-key-send_wrap button::before {
     width: 19px; height: 19px;
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.7'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%2019V5'/%3E%3Cpath%20d='M5%2012l7-7%207%207'/%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.7'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%2019V5'/%3E%3Cpath%20d='M5%2012l7-7%207%207'/%3E%3C/svg%3E");
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://w3.org");
+    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://w3.org");
 }
 
-/* Режим: одна стрелка (встроенный svg скрыт) */
 .st-key-mode_wrap button {
     height: 42px !important; width: 100% !important;
     background: transparent !important; border: none !important;
@@ -332,8 +962,8 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .st-key-mode_wrap button::after {
     content: ""; width: 12px; height: 12px; background: currentColor; flex-shrink: 0;
     -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-size: contain; mask-size: contain;
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.6'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M6%209l6%206%206-6'/%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.6'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M6%209l6%206%206-6'/%3E%3C/svg%3E");
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://w3.org");
+    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://w3.org");
 }
 div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px solid var(--line) !important; box-shadow: 0 12px 30px rgba(28,27,34,.14) !important; }
 .st-key-mode_menu { padding: 4px; }
@@ -347,7 +977,11 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
 .st-key-mode_menu [class*="st-key-mode_"] button:hover { background: #f1eefc !important; }
 .st-key-mode_menu [class*="st-key-mode_on_"] button { color: #4f46e5 !important; font-weight: 700 !important; background: #ece9ff !important; }
 .st-key-mode_menu [class*="st-key-mode_on_"] button::after { content: "✓"; margin-left: 10px; font-weight: 700; }
-
+</style>
+""", unsafe_allow_html=True)
+# ============================== ДИЗАЙН (ЧАСТЬ 5Б-3) ==============================
+st.markdown("""
+<style>
 .st-key-attach_box, .st-key-voice_box { background: #faf9ff; border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; margin-bottom: 8px; }
 .panel-head { font-size: 12px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; display: flex; align-items: center; gap: 7px; }
 .panel-head .pdot { width: 8px; height: 8px; border-radius: 50%; }
@@ -372,16 +1006,15 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
     -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-size: contain; mask-size: contain;
 }
 .st-key-chip_file button::before {
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M21.44%2011.05l-9.19%209.19a6%206%200%200%201-8.49-8.49l9.19-9.19a4%204%200%200%201%205.66%205.66l-9.2%209.19a2%202%200%200%201-2.83-2.83l8.49-8.48'/%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M21.44%2011.05l-9.19%209.19a6%206%200%200%201-8.49-8.49l9.19-9.19a4%204%200%200%201%205.66%205.66l-9.2%209.19a2%202%200%200%201-2.83-2.83l8.49-8.48'/%3E%3C/svg%3E");
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://w3.org");
+    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://w3.org");
 }
 .st-key-chip_audio button::before {
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%202a3%203%200%200%201%203%203v6a3%203%200%200%201-6%200V5a3%203%200%200%201%203-3z'/%3E%3Cpath%20d='M19%2010v1a7%207%200%200%201-14%200v-1'/%3E%3Cpath%20d='M12%2018v4'/%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%202a3%203%200%200%201%203%203v6a3%203%200%200%201-6%200V5a3%203%200%200%201%203-3z'/%3E%3Cpath%20d='M19%2010v1a7%207%200%200%201-14%200v-1'/%3E%3Cpath%20d='M12%2018v4'/%3E%3C/svg%3E");
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://w3.org");
+    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://w3.org");
 }
 [class*="st-key-chip_"] button:hover { background: #fde8e8 !important; border-color: rgba(220,38,38,.35) !important; color: var(--danger) !important; }
 
-/* ---------- Мобильная адаптация ---------- */
 @media (max-width: 640px) {
     section[data-testid="stSidebar"] { min-width: min(320px, 86vw) !important; max-width: min(320px, 86vw) !important; }
     .st-key-topnav [data-testid="stColumn"] { flex: 1 1 auto !important; width: auto !important; min-width: 0 !important; }
@@ -400,7 +1033,6 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
     .bubble { max-width: 88%; }
 }
 
-/* ---------- Диалог истории ---------- */
 [data-testid="stDialog"] > div { border-radius: 20px !important; border: 1px solid var(--line) !important; }
 .st-key-dlg_new button {
     width: 100%; border: none !important; border-radius: 12px !important;
@@ -408,7 +1040,6 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
     padding: 10px !important; font-weight: 600 !important;
 }
 
-/* ---------- Карточка имени ---------- */
 .st-key-name_card {
     max-width: 430px; margin: 14vh auto 0 auto; background: var(--surface);
     border: 1px solid var(--line); border-radius: 22px; padding: 38px 36px;
@@ -427,501 +1058,6 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
 [data-testid="stToast"] { border-radius: 14px !important; border: 1px solid var(--line) !important; }
 </style>
 """, unsafe_allow_html=True)
-
-# ============================== КЛЮЧИ / ПРОМПТ ==============================
-GIGACHAT_AUTH_KEY = "MDFhMjMwNmQtMzM4ZS03YjZjLWE3OTQtNDhhYjk1ZGJhNGZkOmUxOGQzMGJlLWJiOTAtNGFjNC1iNGQwLTg4M2Q5MTdiMjhiNQ=="
-
-SYSTEM_PROMPT = """
-Ты — высококвалифицированный ИИ-ассистент широкого профиля.
-ПРИНЦИПЫ:
-1. Разбираешься в программировании, науке, бизнесе, творчестве.
-2. Используй заголовки, списки, жирный шрифт для акцентов.
-3. Если не знаешь — скажи прямо. Не выдумывай факты.
-4. Не генерируй вредоносный код или опасные инструкции.
-5. Обращайся к пользователю по имени, если оно известно.
-6. Для точных вычислений, времени и АКТУАЛЬНЫХ данных (погода, новости, курсы валют, свежие события) используй доступные функции. Результаты поиска сопровождай ссылками на источники. Никогда не выдумывай актуальные данные.
-7. Если прикреплён файл — изучи содержимое и ответь по существу. Если приложено изображение — внимательно рассмотри его, опиши ключевые детали и ответь на вопрос пользователя по картинке.
-8. Всегда давай полный завершённый ответ ОДНИМ сообщением.
-9. ОФОРМЛЕНИЕ: структурируй ответ заголовками и списками; при сравнении нескольких объектов используй Markdown-таблицы; важные цифры выделяй жирным. Источники перечисляй списком ссылок в конце ответа под заголовком «Источники:». Никогда не вставляй в текст технические пометки вида [sources=...] или [1, 3].
-"""
-
-MODES = ["Авто", "Мышление", "Быстрый"]
-MODE_EXTRA = {
-    "Авто": "",
-    "Мышление": "\nРЕЖИМ МЫШЛЕНИЕ: рассуждай пошагово, глубоко анализируй задачу, показывай логику решения.",
-    "Быстрый": "\nРЕЖИМ БЫСТРЫЙ: отвечай максимально кратко и по делу, без длинных вступлений.",
-}
-
-AVAILABLE_FUNCTIONS = [
-    {
-        "name": "calculate",
-        "description": "Вычисляет математическое выражение.",
-        "parameters": {
-            "type": "object",
-            "properties": {"expression": {"type": "string", "description": "Математическое выражение"}},
-            "required": ["expression"],
-        },
-    },
-        {
-        "name": "get_current_time",
-        "description": "Возвращает текущие дату и время.",
-        "parameters": {"type": "object", "properties": {}, "required": []},
-    },
-    {
-        "name": "web_search",
-        "description": "Ищет актуальную информацию в интернете: погода, новости, курсы валют, факты, события. Используй, когда вопрос требует свежих данных из сети.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "query": {"type": "string", "description": "Поисковый запрос, например: 'погода Москва сегодня'"}
-            },
-            "required": ["query"],
-        },
-    },
-]
-
-def calculate(expression: str) -> str:
-    try:
-        safe = {
-            "abs": abs, "round": round, "min": min, "max": max, "sum": sum,
-            "pow": pow, "int": int, "float": float, "math": math,
-            "sqrt": math.sqrt, "sin": math.sin, "cos": math.cos, "tan": math.tan,
-            "log": math.log, "log10": math.log10, "pi": math.pi, "e": math.e,
-            "ceil": math.ceil, "floor": math.floor,
-        }
-        return str(eval(expression, {"__builtins__": None}, safe))
-    except Exception as e:
-        return f"Ошибка вычисления: {e}"
-
-def get_current_time() -> str:
-    now = datetime.now()
-    days = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"]
-    return f"{now.strftime('%d.%m.%Y %H:%M:%S')}, {days[now.weekday()]}"
-
-def web_search(query: str) -> str:
-    """Поиск в интернете через DuckDuckGo (без API-ключа), 3 запасных источника."""
-    import re
-    from urllib.parse import unquote, urlparse, parse_qs
-
-    def clean(text):
-        return html.unescape(re.sub(r"<[^>]+>", "", text)).strip()
-
-    def real_url(href):
-        # DuckDuckGo отдаёт ссылки-редиректы /l/?uddg=... — достаём настоящий адрес
-        if "uddg=" in href:
-            try:
-                return unquote(parse_qs(urlparse(href).query).get("uddg", [href])[0])
-            except Exception:
-                return href
-        if href.startswith("//"):
-            return "https:" + href
-        return href
-
-    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
-    results = []
-
-    # Источник 1: HTML-версия DuckDuckGo
-    try:
-        r = requests.get("https://html.duckduckgo.com/html/",
-                         params={"q": query}, headers=headers, timeout=15)
-        if r.status_code == 200:
-            links = re.findall(r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', r.text, re.S)
-            snippets = re.findall(r'class="result__snippet"[^>]*>(.*?)</a>', r.text, re.S)
-            for i, (href, title) in enumerate(links[:5]):
-                snippet = clean(snippets[i]) if i < len(snippets) else ""
-                results.append((clean(title), real_url(href), snippet))
-    except Exception:
-        pass
-
-    # Источник 2: lite-версия (запасной)
-    if not results:
-        try:
-            r = requests.get("https://lite.duckduckgo.com/lite/",
-                             params={"q": query}, headers=headers, timeout=15)
-            if r.status_code == 200:
-                links = re.findall(r'<a[^>]+rel="nofollow"[^>]+href="([^"]+)"[^>]*>(.*?)</a>', r.text, re.S)
-                snippets = re.findall(r'class="result-snippet"[^>]*>(.*?)</td>', r.text, re.S)
-                for i, (href, title) in enumerate(links[:5]):
-                    snippet = clean(snippets[i]) if i < len(snippets) else ""
-                    results.append((clean(title), real_url(href), snippet))
-        except Exception:
-            pass
-
-    # Источник 3: Instant Answer API (последний запасной)
-    if not results:
-        try:
-            r = requests.get("https://api.duckduckgo.com/",
-                             params={"q": query, "format": "json", "no_html": 1, "skip_disambig": 1},
-                             headers=headers, timeout=15)
-            if r.status_code == 200:
-                data = r.json()
-                if data.get("AbstractText"):
-                    results.append((data.get("Heading", query), data.get("AbstractURL", ""), data["AbstractText"]))
-                for topic in data.get("RelatedTopics", [])[:4]:
-                    if isinstance(topic, dict) and topic.get("Text"):
-                        results.append((topic["Text"][:80], topic.get("FirstURL", ""), topic["Text"]))
-        except Exception:
-            pass
-
-    if not results:
-        return ("Поиск не дал результатов (сервис временно недоступен). "
-                "Честно скажи пользователю, что не смог получить данные, и предложи попробовать позже.")
-
-    lines = [f'Результаты поиска по запросу "{query}":', ""]
-    for i, (title, url, snippet) in enumerate(results[:5], 1):
-        lines.append(f"{i}. {title}")
-        if snippet:
-            lines.append(f"   {snippet[:300]}")
-        lines.append(f"   Источник: {url}")
-        lines.append("")
-        lines.append(
-        "Используй эти данные для ответа. Оформляй ответ красиво: заголовки, списки, "
-        "при сравнении нескольких объектов — Markdown-таблица, важные цифры жирным. "
-        "В конце добавь блок «Источники:» со списком ссылок. Не вставляй в текст "
-        "технические пометки вида [sources=...] или номера источников в квадратных скобках."
-    )
-    return "\n".join(lines)[:4000]
-
-
-FUNCTION_MAP = {
-    "calculate": calculate,
-    "get_current_time": get_current_time,
-    "web_search": web_search,
-}
-
-TOOL_LABELS = {
-    "calculate": ("🧮", "Калькулятор"),
-    "get_current_time": ("🕐", "Дата и время"),
-    "web_search": ("🌐", "Поиск в интернете"),
-    "analyze_image": ("🖼️", "Анализ фото"),
-}
-
-
-def polish_answer(text: str) -> str:
-    """Убирает технические пометки модели и наводит типографику."""
-    text = re.sub(r"\[\s*(?:sources?|источники?)\s*=\s*[\d,\s]+\]", "", text, flags=re.I)
-    text = re.sub(r"\n{3,}", "\n\n", text)
-    return text.strip()
-
-SPARKLE_SVG = (
-    "<svg width='15' height='15' viewBox='0 0 24 24' fill='white' xmlns='http://www.w3.org/2000/svg'>"
-    "<path d='M12 2l2.3 6.2L20.5 10l-6.2 2.3L12 18.5l-2.3-6.2L3.5 10l6.2-1.8z'/></svg>"
-)
-LOGO_SVG = (
-    "<svg width='24' height='24' viewBox='0 0 24 24' xmlns='http://www.w3.org/2000/svg'>"
-    "<defs><linearGradient id='lg' x1='0' y1='0' x2='1' y2='1'>"
-    "<stop offset='0' stop-color='#6d5efc'/><stop offset='.55' stop-color='#a855f7'/><stop offset='1' stop-color='#c026d3'/>"
-    "</linearGradient></defs>"
-    "<path fill='url(#lg)' d='M12 1.5l2.6 6.9 6.9 2.6-6.9 2.6L12 20.5l-2.6-6.9-6.9-2.6 6.9-2.6z'/>"
-    "<circle cx='19.5' cy='4.5' r='1.6' fill='#f59e0b'/></svg>"
-)
-
-# ============================== ФАЙЛЫ / ГОЛОС ==============================
-def extract_text_from_file(uploaded_file) -> str:
-    try:
-        name = uploaded_file.name.lower()
-        data = uploaded_file.getvalue()
-        mb = len(data) / (1024 * 1024)
-        if mb > 10:
-            return f"⚠️ Файл слишком большой ({mb:.1f} МБ). Максимум 10 МБ."
-        if name.endswith((".txt", ".md", ".py", ".js", ".html", ".css", ".json", ".csv", ".xml", ".yaml", ".yml", ".log")):
-            text = data.decode("utf-8", errors="ignore")
-            if len(text) > 8000:
-                text = text[:8000] + "\n\n… [файл обрезан]"
-            return f"[Файл: {uploaded_file.name}]\n\n{text}"
-        if name.endswith(".pdf"):
-            try:
-                from pypdf import PdfReader
-                reader = PdfReader(io.BytesIO(data))
-                pages = min(len(reader.pages), 15)
-                text = "\n\n".join((reader.pages[i].extract_text() or "") for i in range(pages))
-                return f"[PDF: {uploaded_file.name}, {len(reader.pages)} стр.]\n\n{text[:8000]}"
-            except ImportError:
-                return "⚠️ Для PDF установите: pip install pypdf"
-        if name.endswith(".docx"):
-            try:
-                from docx import Document
-                doc = Document(io.BytesIO(data))
-                text = "\n".join(p.text for p in doc.paragraphs if p.text.strip())
-                return f"[DOCX: {uploaded_file.name}]\n\n{text[:8000]}"
-            except ImportError:
-                return "⚠️ Для DOCX установите: pip install python-docx"
-        if name.endswith((".xlsx", ".xls")):
-            try:
-                import pandas as pd
-                df = pd.read_excel(io.BytesIO(data))
-                return f"[Excel: {uploaded_file.name}, {df.shape[0]} строк]\n\nКолонки: {list(df.columns)}\n\n{df.head(30).to_string()}"
-            except ImportError:
-                return "⚠️ Для Excel установите: pip install pandas openpyxl"
-        return f"⚠️ Неподдерживаемый формат: {uploaded_file.name}"
-    except Exception as e:
-        return f"Ошибка чтения файла: {e}"
-
-def transcribe_audio(audio_bytes: bytes) -> str:
-    try:
-        import speech_recognition as sr
-        r = sr.Recognizer()
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
-            tmp.write(audio_bytes)
-            path = tmp.name
-        try:
-            with sr.AudioFile(path) as src:
-                audio = r.record(src)
-            return r.recognize_google(audio, language="ru-RU")
-        finally:
-            os.unlink(path)
-    except ImportError:
-        return "⚠️ Голос недоступен: добавьте SpeechRecognition в requirements.txt"
-    except Exception:
-        return "⚠️ Не удалось распознать речь — попробуйте говорить чётче"
-
-def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
-    """Загружает фото в GigaChat и просит модель проанализировать его."""
-    try:
-        token = get_gigachat_token()
-        ext = filename.lower().rsplit(".", 1)[-1]
-        mime = {"png": "image/png", "webp": "image/webp", "bmp": "image/bmp"}.get(ext, "image/jpeg")
-
-        up = requests.post(
-            "https://gigachat.devices.sberbank.ru/api/v1/files",
-            headers={"Authorization": "Bearer " + token, "RqUID": str(uuid.uuid4())},
-            files={"file": (filename, image_bytes, mime)},
-            data={"purpose": "general"},
-            verify=False, timeout=60,
-        )
-        if up.status_code != 200:
-            return f"❌ Не удалось загрузить изображение: {up.status_code} — {up.text[:200]}"
-        file_id = up.json().get("id")
-        if not file_id:
-            return "❌ GigaChat не вернул ID загруженного файла."
-
-        last_error = ""
-        for model in ("GigaChat", "GigaChat-Max", "GigaChat-2-Max"):
-            payload = {
-                "model": model,
-                "messages": [
-                    {"role": "system", "content": SYSTEM_PROMPT},
-                    {"role": "user", "content": question, "attachments": [file_id]},
-                ],
-                "temperature": 0.5,
-                "max_tokens": 1500,
-            }
-            r = requests.post(
-                "https://gigachat.devices.sberbank.ru/api/v1/chat/completions",
-                headers={
-                    "Content-Type": "application/json",
-                    "Accept": "application/json",
-                    "Authorization": "Bearer " + token,
-                    "RqUID": str(uuid.uuid4()),
-                },
-                json=payload, verify=False, timeout=120,
-            )
-            if r.status_code == 200:
-                return r.json()["choices"][0]["message"].get("content", "") or "❌ Пустой ответ."
-            last_error = f"{r.status_code} — {r.text[:200]}"
-        return f"❌ Модели с поддержкой изображений недоступны: {last_error}"
-    except Exception as e:
-        return "❌ Ошибка анализа изображения: " + str(e)
-
-# ============================== ХРАНИЛИЩЕ ==============================
-def load_all():
-    if CHATS_FILE.exists():
-        try:
-            with open(CHATS_FILE, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            return {}
-    return {}
-
-def save_all(data):
-    with open(CHATS_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-
-def get_user_chats(user):
-    return load_all().get(user, [])
-
-def create_new_chat(user, title="Новый чат"):
-    data = load_all()
-    data.setdefault(user, [])
-    chat = {
-        "id": f"chat_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}",
-        "title": title,
-        "created_at": datetime.now().isoformat(),
-        "updated_at": datetime.now().isoformat(),
-        "messages": [{"role": "system", "content": SYSTEM_PROMPT}],
-    }
-    data[user].insert(0, chat)
-    save_all(data)
-    return chat["id"]
-
-def update_chat(user, chat_id, messages, new_title=None):
-    data = load_all()
-    for chat in data.get(user, []):
-        if chat["id"] == chat_id:
-            chat["messages"] = messages
-            chat["updated_at"] = datetime.now().isoformat()
-            if new_title:
-                chat["title"] = new_title
-            break
-    save_all(data)
-
-def delete_chat(user, chat_id):
-    data = load_all()
-    chats = data.get(user, [])
-    for i, c in enumerate(chats):
-        if c["id"] == chat_id:
-            removed = chats.pop(i)
-            save_all(data)
-            return removed, i
-    return None, None
-
-def restore_chat(user, chat, index):
-    data = load_all()
-    data.setdefault(user, [])
-    data[user].insert(min(index, len(data[user])), chat)
-    save_all(data)
-
-def export_txt(user, chat_id):
-    chat = next((c for c in get_user_chats(user) if c["id"] == chat_id), None)
-    if not chat:
-        return ""
-    lines = [f"Чат: {chat['title']}", f"Дата: {chat['created_at']}", "=" * 50, ""]
-    for m in chat["messages"]:
-        if m["role"] == "user":
-            lines.append("Вы: " + (m.get("display") or m.get("content", "")))
-        elif m["role"] == "assistant":
-            lines.append("Ассистент: " + m.get("content", ""))
-        lines.append("")
-    return "\n".join(lines)
-
-def export_json(user, chat_id):
-    chat = next((c for c in get_user_chats(user) if c["id"] == chat_id), None)
-    return json.dumps(chat, ensure_ascii=False, indent=2) if chat else "{}"
-
-def get_last_active_user():
-    data = load_all()
-    best_user, best_time = None, ""
-    for user, chats in data.items():
-        if chats and chats[0].get("updated_at", "") > best_time:
-            best_time = chats[0]["updated_at"]
-            best_user = user
-    return best_user
-
-def chat_group(updated_iso):
-    try:
-        d = datetime.fromisoformat(updated_iso).date()
-    except Exception:
-        return "Ранее"
-    today = date.today()
-    if d == today:
-        return "Сегодня"
-    if d == today - timedelta(days=1):
-        return "Вчера"
-    if d >= today - timedelta(days=7):
-        return "На этой неделе"
-    return "Ранее"
-
-# ============================== GIGACHAT API ==============================
-def get_gigachat_token():
-    tok = st.session_state.get("gc_token")
-    exp = st.session_state.get("gc_token_exp", 0)
-    if tok and time.time() < exp - 60:
-        return tok
-    resp = requests.post(
-        "https://ngw.devices.sberbank.ru:9443/api/v2/oauth",
-        headers={
-            "Content-Type": "application/x-www-form-urlencoded",
-            "Accept": "application/json",
-            "RqUID": str(uuid.uuid4()),
-            "Authorization": "Basic " + GIGACHAT_AUTH_KEY,
-        },
-        data={"scope": "GIGACHAT_API_PERS"},
-        verify=False, timeout=15,
-    )
-    if resp.status_code != 200:
-        raise Exception(f"Ошибка токена: {resp.status_code}")
-    data = resp.json()
-    st.session_state.gc_token = data["access_token"]
-    st.session_state.gc_token_exp = data.get("expires_at", 0) / 1000 or (time.time() + 1500)
-    return st.session_state.gc_token
-
-def call_api(token, messages, functions=None, temperature=0.7):
-    payload = {"model": "GigaChat-Pro", "messages": messages, "temperature": temperature, "max_tokens": 2048}
-    if functions:
-        payload["functions"] = functions
-        payload["function_call"] = "auto"
-    resp = requests.post(
-        "https://gigachat.devices.sberbank.ru/api/v1/chat/completions",
-        headers={
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-            "Authorization": "Bearer " + token,
-            "RqUID": str(uuid.uuid4()),
-        },
-        json=payload, verify=False, timeout=120,
-    )
-    if resp.status_code == 200:
-        return resp.json()
-    if resp.status_code in (401, 403):
-        st.session_state.pop("gc_token", None)
-    raise Exception(f"REST API error: {resp.status_code} — {resp.text[:300]}")
-
-def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
-    tools_used = []
-    try:
-        token = get_gigachat_token()
-        temperature = 0.3 if mode == "Быстрый" else (0.6 if mode == "Мышление" else 0.7)
-        system = SYSTEM_PROMPT + MODE_EXTRA.get(mode, "")
-        api_messages = [{"role": "system", "content": system}]
-        api_messages += [
-            {"role": m["role"], "content": m.get("content", "")}
-            for m in messages if m["role"] != "system"
-        ]
-        last_text = None
-        for _ in range(max_rounds):
-            data = call_api(token, api_messages, AVAILABLE_FUNCTIONS, temperature)
-            message = data["choices"][0]["message"]
-            fc = message.get("function_call")
-            if fc:
-                name = fc.get("name", "")
-                raw = fc.get("arguments", "{}")
-                try:
-                    args = json.loads(raw) if isinstance(raw, str) else (raw or {})
-                except Exception:
-                    args = {}
-                if name in FUNCTION_MAP:
-                    try:
-                        result = FUNCTION_MAP[name](**args)
-                    except TypeError:
-                        result = FUNCTION_MAP[name]()
-                else:
-                    result = f"Функция '{name}' не найдена"
-                tools_used.append(name)
-                state_id = message.get("functions_state_id") or fc.get("id")
-                assistant_msg = {
-                    "role": "assistant",
-                    "content": message.get("content") or "",
-                    "function_call": {"name": name, "arguments": args},
-                }
-                function_msg = {
-                    "role": "function",
-                    "name": name,
-                    "content": json.dumps({"result": str(result)}, ensure_ascii=False),
-                }
-                if state_id:
-                    assistant_msg["functions_state_id"] = state_id
-                    function_msg["function_call_id"] = state_id
-                api_messages.append(assistant_msg)
-                api_messages.append(function_msg)
-                continue
-            last_text = message.get("content", "")
-            break
-        if last_text:
-            return last_text, tools_used
-        data = call_api(token, api_messages, None, temperature)
-        return data["choices"][0]["message"].get("content", "") or "❌ Пустой ответ.", tools_used
-    except Exception as e:
-        return "❌ Ошибка GigaChat: " + str(e), tools_used
 
 # ============================== РЕНДЕР ==============================
 def render_message(role, content, attachment=None, tools=None, welcome=False):
@@ -963,7 +1099,7 @@ def render_typing():
         '</div>',
         unsafe_allow_html=True,
     )
-
+# ============================== УПРАВЛЕНИЕ ЧАТАМИ ==============================
 def queue_user_message(display, full=None, attachment=None):
     st.session_state.messages.append({
         "role": "user",
@@ -975,8 +1111,12 @@ def queue_user_message(display, full=None, attachment=None):
     new_title = None
     if len(user_msgs) == 1:
         new_title = display[:42] + ("…" if len(display) > 42 else "")
-    update_chat(st.session_state.username, st.session_state.current_chat_id,
-                st.session_state.messages, new_title)
+    update_chat(
+        st.session_state.username,
+        st.session_state.current_chat_id,
+        st.session_state.messages,
+        new_title,
+    )
     st.session_state.pending_answer = True
 
 def start_fresh_chat():
@@ -985,6 +1125,7 @@ def start_fresh_chat():
     st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
     st.session_state.pending_file = None
     st.session_state.pending_audio = None
+    st.session_state.pending_image = None
     st.session_state.pending_answer = False
     st.session_state.show_attach = False
     st.session_state.show_voice = False
@@ -998,35 +1139,30 @@ def open_chat_by_id(chat_id):
         st.session_state.messages = chat["messages"]
         st.session_state.pending_file = None
         st.session_state.pending_audio = None
+        st.session_state.pending_image = None
         st.session_state.pending_answer = False
         st.session_state.show_attach = False
         st.session_state.show_voice = False
 
-# ============================== СЕССИЯ ==============================
-if "username" not in st.session_state:
-    st.session_state.username = get_last_active_user() or ""
-if "current_chat_id" not in st.session_state:
-    st.session_state.current_chat_id = None
-if "messages" not in st.session_state:
-    st.session_state.messages = []
-if "pending_file" not in st.session_state:
-    st.session_state.pending_file = None
-if "pending_audio" not in st.session_state:
-    st.session_state.pending_audio = None
-if "show_attach" not in st.session_state:
-    st.session_state.show_attach = False
-if "show_voice" not in st.session_state:
-    st.session_state.show_voice = False
-if "thinking_mode" not in st.session_state:
-    st.session_state.thinking_mode = "Авто"
-if "pending_answer" not in st.session_state:
-    st.session_state.pending_answer = False
-if "up_nonce" not in st.session_state:
-    st.session_state.up_nonce = 0
-if "last_deleted" not in st.session_state:
-    st.session_state.last_deleted = None
-if "show_chats_dialog" not in st.session_state:
-    st.session_state.show_chats_dialog = False
+# ============================== ИНИЦИАЛИЗАЦИЯ СЕССИИ ==============================
+defaults = {
+    "username": get_last_active_user() or "",
+    "current_chat_id": None,
+    "messages": [],
+    "pending_file": None,
+    "pending_audio": None,
+    "pending_image": None,
+    "show_attach": False,
+    "show_voice": False,
+    "thinking_mode": "Авто",
+    "pending_answer": False,
+    "up_nonce": 0,
+    "last_deleted": None,
+    "show_chats_dialog": False,
+}
+for k, v in defaults.items():
+    if k not in st.session_state:
+        st.session_state[k] = v
 
 # ============================== ДИАЛОГ ИСТОРИИ ==============================
 @st.dialog("История чатов", width="large")
@@ -1055,9 +1191,11 @@ def chats_dialog():
     if not chats:
         st.caption("Ничего не найдено" if q else "Пока пусто — начните диалог")
         return
+
     groups = {}
     for c in chats:
         groups.setdefault(chat_group(c.get("updated_at", "")), []).append(c)
+
     for gname in ["Сегодня", "Вчера", "На этой неделе", "Ранее"]:
         if gname not in groups:
             continue
@@ -1082,7 +1220,7 @@ def chats_dialog():
                             st.session_state.pending_answer = False
                         st.rerun()
 
-# ============================== ИМЯ ==============================
+# ============================== ВВОД ИМЕНИ ==============================
 if not st.session_state.username:
     with st.container(key="name_card"):
         st.markdown(
@@ -1092,19 +1230,20 @@ if not st.session_state.username:
             unsafe_allow_html=True,
         )
         with st.form(key="name_form", clear_on_submit=True, border=False):
-            name_input = st.text_input("Имя", placeholder="Например: Александр", label_visibility="collapsed")
+            name_input = st.text_input("Имя", placeholder="Например: Александр", max_chars=40, label_visibility="collapsed")
             name_submitted = st.form_submit_button("Начать общение", use_container_width=True)
-        if name_submitted and name_input.strip():
-            st.session_state.username = name_input.strip()
-            st.session_state.current_chat_id = None
-            st.rerun()
+        if name_submitted:
+            clean_name = re.sub(r"[^\w\s\-А-Яа-яЁё]", "", (name_input or "")).strip()[:40]
+            if clean_name:
+                st.session_state.username = clean_name
+                st.session_state.current_chat_id = None
+                st.rerun()
     st.stop()
 
 if not st.session_state.current_chat_id:
     cid = create_new_chat(st.session_state.username)
     st.session_state.current_chat_id = cid
     st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
-
 # ============================== САЙДБАР ==============================
 with st.sidebar:
     with st.container(key="logo_side_btn"):
@@ -1179,14 +1318,18 @@ with st.sidebar:
 
     txt = export_txt(st.session_state.username, st.session_state.current_chat_id)
     if txt:
-        st.download_button("↧  Скачать TXT", txt,
+        st.download_button(
+            "↧  Скачать TXT", txt,
             file_name=f"chat_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt",
-            mime="text/plain", use_container_width=True)
+            mime="text/plain", use_container_width=True,
+        )
     js = export_json(st.session_state.username, st.session_state.current_chat_id)
     if js and js != "{}":
-        st.download_button("↧  Скачать JSON", js,
+        st.download_button(
+            "↧  Скачать JSON", js,
             file_name=f"chat_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json",
-            mime="application/json", use_container_width=True)
+            mime="application/json", use_container_width=True,
+        )
 
     st.markdown("<hr>", unsafe_allow_html=True)
     st.markdown(
@@ -1203,12 +1346,19 @@ with st.sidebar:
             st.session_state.messages = []
             st.session_state.pending_file = None
             st.session_state.pending_audio = None
+            st.session_state.pending_image = None
             st.session_state.pending_answer = False
             st.session_state.last_deleted = None
             st.rerun()
         st.markdown('</div>', unsafe_allow_html=True)
-
 # ============================== ВЕРХНЯЯ ПАНЕЛЬ ==============================
+has_key = bool(get_auth_key())
+status_html = (
+    '<span class="nav-model"><span class="nav-dot"></span>GigaChat · онлайн</span>'
+    if has_key else
+    '<span class="nav-model" style="color:#dc2626;">● Нет GIGACHAT_AUTH_KEY</span>'
+)
+
 with st.container(key="topnav"):
     n1, n2, n3 = st.columns([0.46, 0.32, 0.22], vertical_alignment="center")
     with n1:
@@ -1217,8 +1367,8 @@ with st.container(key="topnav"):
     with n2:
         with st.container(key="nav_meta_wrap"):
             st.markdown(
-                '<div class="nav-meta"><span class="nav-pill">Режим ИИ</span>'
-                '<span class="nav-model"><span class="nav-dot"></span>GigaChat · онлайн</span></div>',
+                f'<div class="nav-meta"><span class="nav-pill">Режим: {html.escape(st.session_state.thinking_mode)}</span>'
+                f'{status_html}</div>',
                 unsafe_allow_html=True,
             )
     with n3:
@@ -1281,10 +1431,8 @@ if st.session_state.pending_answer:
     st.session_state.messages.append({"role": "assistant", "content": answer, "tools": tools_used})
     update_chat(st.session_state.username, st.session_state.current_chat_id, st.session_state.messages)
     st.rerun()
-
 # ============================== КОМПОЗЕР ==============================
 with st.container(key="composer"):
-
     if st.session_state.show_attach:
         with st.container(key="attach_box"):
             h1, h2 = st.columns([0.8, 0.2], vertical_alignment="center")
@@ -1298,14 +1446,16 @@ with st.container(key="composer"):
                 st.markdown('</div>', unsafe_allow_html=True)
             up = st.file_uploader(
                 "Файл",
-                    type=["txt", "md", "py", "js", "html", "css", "json", "csv", "xml",
-                      "yaml", "yml", "log", "pdf", "docx", "xlsx", "xls",
-                      "jpg", "jpeg", "png", "webp", "bmp"],
+                type=[
+                    "txt", "md", "py", "js", "html", "css", "json", "csv", "xml",
+                    "yaml", "yml", "log", "pdf", "docx", "xlsx", "xls",
+                    "jpg", "jpeg", "png", "webp", "bmp",
+                ],
                 key=f"file_up_{st.session_state.up_nonce}",
                 label_visibility="collapsed",
             )
             if up is not None:
-                if len(up.getvalue()) / (1024 * 1024) > 10:
+                if getattr(up, "size", 0) > MAX_FILE_BYTES:
                     st.error("Файл больше 10 МБ")
                     st.session_state.pending_file = None
                 else:
@@ -1386,7 +1536,7 @@ with st.container(key="composer"):
         with st.container(key="mic_wrap_on" if st.session_state.show_voice else "mic_wrap"):
             mic_clicked = st.button("🎙", key="btn_mic", help="Записать голосовое")
 
-# ============================== ОБРАБОТКА ==============================
+# ============================== ОБРАБОТКА СОБЫТИЙ ==============================
 if logo_nav_clicked or logo_side_clicked:
     start_fresh_chat()
     st.toast("Новый чат начат")
@@ -1413,7 +1563,7 @@ if mic_clicked:
 
 if enter_submitted or send_clicked:
     text = (user_input or "").strip()
-    fname, file_text = None, None
+    fname, file_text, image_bytes = None, None, None
 
     if st.session_state.pending_audio is not None:
         audio_bytes = st.session_state.pending_audio.getvalue()
@@ -1425,7 +1575,6 @@ if enter_submitted or send_clicked:
             else:
                 st.toast(t or "Не удалось распознать голос")
 
-        image_bytes = None
     if st.session_state.pending_file is not None:
         fname = st.session_state.pending_file.name
         if fname.lower().endswith((".jpg", ".jpeg", ".png", ".webp", ".bmp")):
@@ -1436,7 +1585,7 @@ if enter_submitted or send_clicked:
     if not text and not file_text and image_bytes is None:
         st.toast("Введите сообщение, прикрепите файл/фото или запишите голос")
     else:
-        if locals().get("image_bytes") is not None:
+        if image_bytes is not None:
             display = text if text else "Что изображено на фото?"
             full = display
             st.session_state.pending_image = {
