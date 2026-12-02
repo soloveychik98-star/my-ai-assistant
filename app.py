@@ -928,64 +928,61 @@ def chat_group(updated_iso):
 import base64  # Убедитесь, что эта строка есть в самом верху файла среди импортов!
 
 def get_gigachat_token():
-    """Получает и кэширует access-токен GigaChat (живёт ~30 минут)."""
+    """Получает и кэширует токен GigaChat. Ключ: сырой или Base64."""
     if not GIGACHAT_AUTH_KEY or len(GIGACHAT_AUTH_KEY.strip()) < 10:
-        raise Exception(
-            "Ключ GIGACHAT_KEY не найден или пустой. Добавьте его в .streamlit/secrets.toml "
-            "(локально) или в Settings → Secrets (Streamlit Cloud)."
-        )
+        raise Exception("Ключ GigaChat пустой или слишком короткий. Проверьте Secrets.")
 
-    # Кэш: не запрашиваем новый токен, пока жив старый
     tok = st.session_state.get("gc_token")
     exp = st.session_state.get("gc_token_exp", 0)
     if tok and time.time() < exp - 60:
         return tok
 
-    # Ключ из кабинета УЖЕ в Base64. Но поддержим и формат client_id:client_secret.
     auth_value = GIGACHAT_AUTH_KEY.strip()
-    auth_header = None
     try:
-        decoded = base64.b64decode(auth_value, validate=True).decode("utf-8", "ignore")
-        if ":" in decoded:
-            auth_header = auth_value          # уже готовый Base64 — используем как есть
+        decoded = base64.b64decode(auth_value)
+        if b":" in decoded and len(decoded) > 20:
+            auth_header_value = auth_value
+        else:
+            raise ValueError("not base64")
     except Exception:
-        pass
-    if auth_header is None and ":" in auth_value:
-        auth_header = base64.b64encode(auth_value.encode("utf-8")).decode("utf-8")
-    if auth_header is None:
-        raise Exception(
-            "Неверный формат ключа. Вставьте «Авторизационные данные» (Base64) из кабинета "
-            "developers.sber.ru либо строку вида client_id:client_secret."
-        )
-
-    base_headers = {
-        "Content-Type": "application/x-www-form-urlencoded",
-        "Accept": "application/json",
-        "Authorization": f"Basic {auth_header}",
-    }
-
-    def _post(scope, verify):
-        h = dict(base_headers, RqUID=str(uuid.uuid4()))  # RqUID должен быть уникальным на каждый запрос
-        return requests.post(OAUTH_URL, headers=h, data={"scope": scope}, verify=verify, timeout=20)
+        if ":" in auth_value:
+            auth_header_value = base64.b64encode(auth_value.encode("utf-8")).decode("utf-8")
+        else:
+            auth_header_value = base64.b64encode(f":{auth_value}".encode("utf-8")).decode("utf-8")
 
     last_error = ""
-    for scope in ("GIGACHAT_API_PERS", "GIGACHAT_API_B2B", "GIGACHAT_API_CORP"):
+    for scope in ("GIGACHAT_API_PERS", "GIGACHAT_API_CORP", "GIGACHAT_API_B2B"):
         try:
-            try:
-                resp = _post(scope, CA_BUNDLE)
-            except requests.exceptions.SSLError:
-                resp = _post(scope, False)   # сертификат Минцифры не установлен — повторяем без проверки
-
+            resp = requests.post(
+                "https://api.giga.chat/v2/oauth",
+                headers={
+                    "Content-Type": "application/x-www-form-urlencoded",
+                    "Accept": "application/json",
+                    "RqUID": str(uuid.uuid4()),
+                    "Authorization": "Basic " + auth_header_value,
+                    "User-Agent": "Mozilla/5.0",
+                },
+                data={"scope": scope},
+                verify=CA_BUNDLE, timeout=15,
+            )
             if resp.status_code == 200:
                 data = resp.json()
                 st.session_state.gc_token = data["access_token"]
                 exp_val = data.get("expires_at", 0)
-                if exp_val > 1e12:           # иногда приходит в миллисекундах
-                    exp_val /= 1000
+                if exp_val > 1e12:
+                    exp_val = exp_val / 1000
                 st.session_state.gc_token_exp = exp_val or (time.time() + 1500)
                 return st.session_state.gc_token
+            last_error = f"[{scope}] {resp.status_code}: {resp.text[:200]}"
+            if resp.status_code not in (400, 401, 403):
+                break
+        except Exception as e:
+            last_error = f"[{scope}] {type(e).__name__}: {str(e)[:200]}"
 
- def get_available_models(token: str) -> list:
+    raise Exception(f"Ошибка получения токена GigaChat. {last_error}")
+
+
+def get_available_models(token: str) -> list:
     """Спрашивает у GigaChat, какие модели доступны именно вашему ключу."""
     cached = st.session_state.get("gc_models")
     cached_at = st.session_state.get("gc_models_at", 0)
@@ -1031,27 +1028,9 @@ def get_best_model(token: str) -> str:
     for m in preferred:
         if m in available:
             return m
-    return available[0] if available else "GigaChat"           
-            last_error = f"[{scope}] {resp.status_code}: {resp.text[:200]}"
-            if resp.status_code not in (400, 401, 403):
-                break                        # ошибка не про ключ/scope — дальше перебирать бессмысленно
-        except Exception as e:
-            last_error = f"[{scope}] {type(e).__name__}: {str(e)[:200]}"
+    return available[0] if available else "GigaChat"
 
-    hint = ""
-    if "403" in last_error and "html" in last_error.lower():
-        hint = ("\n\nОтвет пришёл от nginx (HTML) — запрос блокируется на сетевом уровне. "
-                "Частые причины: зарубежный IP (Streamlit Cloud), прокси/файрвол.")
-    raise Exception(f"Не удалось получить токен GigaChat. {last_error}{hint}")
-    
-    raise Exception(
-        f"❌ Ошибка получения токена.\n\n"
-        f"Детали: {last_error}\n\n"
-        f"💡 Чек-лист:\n"
-        f"1. Ключ должен быть в формате 'client_id:client_secret'\n"
-        f"2. Проверьте активацию ключа в кабинете developers.sber.ru\n"
-        f"3. Убедитесь, что IP не заблокирован"
-    )
+
 def call_api(token, messages, functions=None, temperature=0.7):
     """Отправляет запрос в GigaChat. Модель выбирается автоматически."""
     best = get_best_model(token)
