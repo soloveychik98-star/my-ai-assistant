@@ -1,3 +1,14 @@
+"""
+Работа с GigaChat API: токен, модели, вызовы (обычные и стриминг),
+инструменты, быстрые действия, анализ изображений.
+
+Улучшения над базовой версией:
+- структурированные ошибки (GigaChatError с кодом и человеческим пояснением),
+- единая retry-политика: сеть (таймаут/обрыв) и 429/503 — до 3 попыток с паузами 2/4/8 сек,
+- контроль контекста по конфигу: MAX_CONTEXT_CHARS, TRIM_KEEP_LAST_N, MAX_HISTORY_MESSAGES,
+- обрезка длинных результатов инструментов (не раздуваем контекст),
+- проверка размера изображения в analyze_image.
+"""
 import base64
 import json
 import re
@@ -11,12 +22,53 @@ import streamlit as st
 from config import (
     SYSTEM_PROMPT, MODE_EXTRA, AVAILABLE_FUNCTIONS, TOOL_LABELS,
     CA_BUNDLE, GIGACHAT_AUTH_KEY,
+    MAX_CONTEXT_CHARS, TRIM_KEEP_LAST_N, MAX_HISTORY_MESSAGES,
+    MAX_FILE_SIZE_MB,
 )
 from tools import calculate, get_current_time, web_search, get_weather, save_memory, python_exec
 from market_tools import market_chart
 from rag import get_knowledge_context
 
 logger = logging.getLogger("assistant")
+
+# ---------------- Константы OAuth (используются get_gigachat_token) ----------------
+OAUTH_ENDPOINTS = (
+    ("sber-ngw", "https://ngw.devices.sberbank.ru:9443/api/v2/oauth"),
+    ("giga.chat", "https://api.giga.chat/v2/oauth"),
+)
+GIGACHAT_SCOPES = ("GIGACHAT_API_PERS", "GIGACHAT_API_CORP")
+
+CHAT_URL = "https://api.giga.chat/v1/chat/completions"
+FILES_BASE = "https://gigachat.devices.sberbank.ru/api/v1/files"
+
+RETRY_DELAYS = (2, 4, 8)      # паузы между попытками, сек
+TOOL_RESULT_MAX = 6000        # максимум символов в результате инструмента для контекста
+
+
+class GigaChatError(Exception):
+    """Ошибка GigaChat с машиночитаемым кодом (token/network/http_429 и т. п.)."""
+
+    def __init__(self, message: str, code: str = "unknown"):
+        super().__init__(message)
+        self.code = code
+
+
+_HTTP_HINTS = {
+    400: "некорректный запрос — проверьте формат сообщений",
+    401: "токен недействителен или истёк — он будет обновлён при следующей попытке",
+    403: "доступ запрещён для этого ключа (проверьте scope: pers/corp)",
+    404: "модель или адрес не найдены",
+    408: "сервер не ответил вовремя",
+    429: "превышен лимит запросов GigaChat — подождите немного и повторите",
+    500: "внутренняя ошибка сервера GigaChat",
+    502: "шлюз GigaChat недоступен",
+    503: "сервис GigaChat перегружен — попробуйте чуть позже",
+}
+
+
+def _explain_http_error(status: int, body: str = "") -> str:
+    hint = _HTTP_HINTS.get(status, "неизвестная ошибка API")
+    return f"HTTP {status}: {hint} ({(body or '')[:160]})"
 
 
 def _as_text(value) -> str:
@@ -99,9 +151,10 @@ def get_gigachat_token():
     """Получает токен. При провале показывает отчёт по КАЖДОЙ попытке."""
     raw_key = (GIGACHAT_AUTH_KEY or "").strip()
     if len(raw_key) < 10:
-        raise Exception(
+        raise GigaChatError(
             f"Ключ GigaChat не найден или слишком короткий (длина {len(raw_key)}). "
-            "Проверьте Streamlit → Settings → Secrets → GIGACHAT_KEY."
+            "Проверьте Streamlit → Settings → Secrets → GIGACHAT_KEY.",
+            code="no_key",
         )
 
     store = _token_store()
@@ -147,6 +200,7 @@ def get_gigachat_token():
                     store["scope"] = scope
                     st.session_state.gc_token = token
                     st.session_state.gc_token_exp = store["exp"]
+                    logger.info("GigaChat: токен получен (scope=%s)", scope)
                     return token
                 report.append(f"{scope} / {label}: 200, но access_token отсутствует")
                 continue
@@ -164,14 +218,15 @@ def get_gigachat_token():
 
     details = "\n".join("• " + r for r in report) or "нет данных"
     if html_blocks:
-        raise Exception(
+        raise GigaChatError(
             "Запрос отклонён на сетевом уровне (HTML-ответ nginx), до авторизации дело не доходит.\n\n"
             + details
             + "\n\nКлюч, вероятнее всего, в порядке. Частые причины: временный бан после серии запросов, "
               "зарубежный IP (Streamlit Cloud), прокси/файрвол. Подождите 10–15 минут и повторите; "
-              "если не поможет — нужен запуск с российского IP."
+              "если не поможет — нужен запуск с российского IP.",
+            code="network_block",
         )
-    raise Exception("Не удалось получить токен GigaChat.\n\n" + details)
+    raise GigaChatError("Не удалось получить токен GigaChat.\n\n" + details, code="auth")
 
 
 def get_available_models(token: str) -> list:
@@ -223,10 +278,46 @@ def get_best_model(token: str) -> str:
     return available[0] if available else "GigaChat"
 
 
+def _post_with_retries(url, headers, payload, verify, timeout, max_attempts=3):
+    """POST с ретраями: сетевые ошибки и 429/503 повторяются, прочие статусы — нет.
+    Возвращает response при успехе (200) или поднимает GigaChatError с пояснением."""
+    last_error = ""
+    for attempt in range(max_attempts):
+        try:
+            resp = requests.post(url, headers=headers, json=payload,
+                                 verify=verify, timeout=timeout)
+        except (requests.Timeout, requests.ConnectionError) as e:
+            last_error = f"сетевая ошибка: {type(e).__name__} — {str(e)[:120]}"
+            logger.warning("GigaChat сеть (попытка %s/%s): %s", attempt + 1, max_attempts, last_error)
+            if attempt < max_attempts - 1:
+                time.sleep(RETRY_DELAYS[min(attempt, len(RETRY_DELAYS) - 1)])
+                continue
+            raise GigaChatError(
+                f"GigaChat недоступен: {last_error}. Проверьте подключение к сети.",
+                code="network",
+            )
+
+        if resp.status_code == 200:
+            return resp
+
+        last_error = _explain_http_error(resp.status_code, resp.text)
+        logger.warning("GigaChat %s (попытка %s/%s)", last_error, attempt + 1, max_attempts)
+
+        if resp.status_code in (429, 503, 408) and attempt < max_attempts - 1:
+            time.sleep(RETRY_DELAYS[min(attempt, len(RETRY_DELAYS) - 1)])
+            continue
+        break
+
+    if resp is None:
+        raise GigaChatError(f"GigaChat: {last_error}", code="unknown")
+    raise GigaChatError(f"GigaChat: {last_error}", code=f"http_{resp.status_code}")
+
+
 def call_api(token, messages, functions=None, temperature=0.7):
     """Отправляет запрос в GigaChat. Модель выбирается автоматически.
 
-    При 429 (лимит запросов) и 503 делает до 3 попыток с растущей паузой 2/4/8 сек.
+    Ретраи: сетевые ошибки и 429/503/408 — до 3 попыток с паузами 2/4/8 сек.
+    При 401/403 сбрасываем токен; при 404 — кэш моделей и следующая модель.
     """
     best = get_best_model(token)
     # Запасные варианты на случай, если основная модель вдруг отвалится
@@ -242,29 +333,41 @@ def call_api(token, messages, functions=None, temperature=0.7):
         payload["functions"] = functions
         payload["function_call"] = "auto"
 
+    headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "Authorization": "Bearer " + token,
+        "RqUID": str(uuid.uuid4()),
+        "User-Agent": "Mozilla/5.0",
+    }
+
     last_error = ""
     resp = None
     for model in models_to_try:
         payload["model"] = model
         for attempt in range(3):
-            resp = requests.post(
-                "https://api.giga.chat/v1/chat/completions",
-                headers={
-                    "Content-Type": "application/json",
-                    "Accept": "application/json",
-                    "Authorization": "Bearer " + token,
-                    "RqUID": str(uuid.uuid4()),
-                    "User-Agent": "Mozilla/5.0",
-                },
-                json=payload, verify=CA_BUNDLE, timeout=120,
-            )
+            try:
+                resp = requests.post(CHAT_URL, headers=headers, json=payload,
+                                     verify=CA_BUNDLE, timeout=120)
+            except (requests.Timeout, requests.ConnectionError) as e:
+                last_error = f"сетевая ошибка: {type(e).__name__} — {str(e)[:120]}"
+                logger.warning("GigaChat сеть (%s/%s): %s", attempt + 1, 3, last_error)
+                if attempt < 2:
+                    time.sleep(2 ** (attempt + 1))
+                    continue
+                break  # сеть умерла на всех попытках — перебор моделей не поможет
+            except Exception as e:
+                last_error = f"{type(e).__name__}: {str(e)[:150]}"
+                break
+
             if resp.status_code == 200:
                 return resp.json()
 
-            last_error = f"{resp.status_code} — {resp.text[:300]}"
+            last_error = _explain_http_error(resp.status_code, resp.text)
+            logger.warning("GigaChat %s (попытка %s/3)", last_error, attempt + 1)
 
             # Перегрузка или лимит — ждём и пробуем снова
-            if resp.status_code in (429, 503) and attempt < 2:
+            if resp.status_code in (429, 503, 408) and attempt < 2:
                 time.sleep(2 ** (attempt + 1))
                 continue
             break
@@ -279,7 +382,7 @@ def call_api(token, messages, functions=None, temperature=0.7):
             continue
         break  # прочие ошибки — перебор бессмысленен
 
-    raise Exception(f"REST API error: {last_error}")
+    raise GigaChatError(f"REST API error: {last_error}", code="http")
 
 
 def trim_file_payloads(messages: list) -> list:
@@ -294,9 +397,13 @@ def trim_file_payloads(messages: list) -> list:
     return cleaned
 
 
-def trim_history(messages: list, budget: int = 15000) -> list:
-    """Оставляет последние сообщения так, чтобы суммарная длина не превышала бюджет (символы)."""
+def trim_history(messages: list, budget: int = None) -> list:
+    """Оставляет последние сообщения так, чтобы суммарная длина не превышала бюджет
+    (символы, по умолчанию MAX_CONTEXT_CHARS из конфига) и количество — TRIM_KEEP_LAST_N."""
+    budget = budget if budget else MAX_CONTEXT_CHARS
     msgs = [m for m in messages if m.get("role") != "system"]
+    if len(msgs) > TRIM_KEEP_LAST_N:
+        msgs = msgs[-TRIM_KEEP_LAST_N:]
     result = []
     total = 0
     for m in reversed(msgs):
@@ -331,10 +438,12 @@ def call_gigachat_quick_action(messages, action: str) -> str:
         token = get_gigachat_token()
         api_messages = [
             {"role": "system", "content": "Ты — редактор ответов ассистента. " + instruction},
-            {"role": "user", "content": last_assistant},
+            {"role": "user", "content": last_assistant[:MAX_CONTEXT_CHARS]},
         ]
         data = call_api(token, api_messages, None, 0.4)
         return data["choices"][0]["message"].get("content", "") or "❌ Пустой ответ."
+    except GigaChatError as e:
+        return f"❌ Ошибка GigaChat [{e.code}]: {e}"
     except Exception as e:
         return "❌ Ошибка: " + str(e)
 
@@ -366,12 +475,12 @@ def generate_image(prompt: str) -> str:
         token = get_gigachat_token()
         payload = {
             "model": get_best_model(token),
-            "messages": [{"role": "user", "content": f"Нарисуй: {prompt}"}],
+            "messages": [{"role": "user", "content": f"Нарисуй: {str(prompt)[:1000]}"}],
             "temperature": 0.7,
             "max_tokens": 512,
         }
-        r = requests.post(
-            "https://api.giga.chat/v1/chat/completions",
+        r = _post_with_retries(
+            CHAT_URL,
             headers={
                 "Content-Type": "application/json",
                 "Accept": "application/json",
@@ -379,10 +488,8 @@ def generate_image(prompt: str) -> str:
                 "RqUID": str(uuid.uuid4()),
                 "User-Agent": "Mozilla/5.0",
             },
-            json=payload, verify=CA_BUNDLE, timeout=120,
+            payload=payload, verify=CA_BUNDLE, timeout=120,
         )
-        if r.status_code != 200:
-            return f"❌ Генерация изображения недоступна: {r.status_code} — {r.text[:200]}"
 
         content = r.json()["choices"][0]["message"].get("content", "") or ""
         m = re.search(r'<img[^>]*src=["\']([^"\']+)["\']', content)
@@ -392,7 +499,7 @@ def generate_image(prompt: str) -> str:
 
         file_id = m.group(1).strip()
         img = requests.get(
-            f"https://gigachat.devices.sberbank.ru/api/v1/files/{file_id}/content",
+            f"{FILES_BASE}/{file_id}/content",
             headers={"Authorization": "Bearer " + token, "RqUID": str(uuid.uuid4())},
             verify=CA_BUNDLE, timeout=60,
         )
@@ -403,6 +510,8 @@ def generate_image(prompt: str) -> str:
         st.session_state.setdefault("_pending_charts", []).append(b64)
         return ("Изображение готово и показано пользователю. "
                 f"Кратко прокомментируй его: {prompt}")
+    except GigaChatError as e:
+        return f"❌ Ошибка генерации изображения [{e.code}]: {e}"
     except Exception as e:
         return f"❌ Ошибка генерации изображения: {e}"
 
@@ -421,12 +530,6 @@ FUNCTION_MAP = {
     "python_exec": python_exec,
     "generate_image": generate_image,
 }
-
-OAUTH_ENDPOINTS = (
-    ("sber-ngw", "https://ngw.devices.sberbank.ru:9443/api/v2/oauth"),
-    ("giga.chat", "https://api.giga.chat/v2/oauth"),
-)
-GIGACHAT_SCOPES = ("GIGACHAT_API_PERS", "GIGACHAT_API_CORP")
 
 
 def _build_system(mode: str, username: str = None) -> str:
@@ -467,7 +570,8 @@ def _append_knowledge(system: str, query: str, username: str = None) -> str:
 
 
 def _prepare_api_messages(messages, mode, username=None):
-    """Общая подготовка: системный промпт + память + RAG + обрезанная история."""
+    """Общая подготовка: системный промпт + память + RAG + обрезанная история
+    по бюджету символов (MAX_CONTEXT_CHARS) и числу сообщений (TRIM_KEEP_LAST_N)."""
     system = _build_system(mode, username)
     last_user_msg = next(
         (m["content"] for m in reversed(messages) if m["role"] == "user"), ""
@@ -477,6 +581,22 @@ def _prepare_api_messages(messages, mode, username=None):
     api_messages = [{"role": "system", "content": system}]
     api_messages += [{"role": m["role"], "content": m.get("content", "")} for m in recent]
     return api_messages
+
+
+def _run_tool(name: str, args: dict):
+    """Исполняет инструмент с защитой от кривых аргументов и огромных результатов."""
+    if name in FUNCTION_MAP:
+        try:
+            result = FUNCTION_MAP[name](**args)
+        except TypeError:
+            result = FUNCTION_MAP[name]()
+    else:
+        result = f"Функция '{name}' не найдена"
+    text = str(result)
+    if len(text) > TOOL_RESULT_MAX:
+        logger.info("Результат инструмента %s обрезан: %s симв.", name, len(text))
+        return text[:TOOL_RESULT_MAX] + "\n… [результат обрезан]"
+    return text
 
 
 def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
@@ -501,13 +621,7 @@ def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
                     args = json.loads(raw) if isinstance(raw, str) else (raw or {})
                 except Exception:
                     args = {}
-                if name in FUNCTION_MAP:
-                    try:
-                        result = FUNCTION_MAP[name](**args)
-                    except TypeError:
-                        result = FUNCTION_MAP[name]()
-                else:
-                    result = f"Функция '{name}' не найдена"
+                result = _run_tool(name, args)
                 tools_used.append(name)
                 state_id = message.get("functions_state_id")
                 assistant_msg = {
@@ -518,7 +632,7 @@ def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
                 function_msg = {
                     "role": "function",
                     "name": name,
-                    "content": json.dumps({"result": str(result)}, ensure_ascii=False),
+                    "content": json.dumps({"result": result}, ensure_ascii=False),
                 }
                 if state_id:
                     assistant_msg["functions_state_id"] = state_id
@@ -532,6 +646,8 @@ def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
             return last_text, tools_used
         data = call_api(token, api_messages, None, temperature)
         return _as_text(data["choices"][0]["message"].get("content")) or "❌ Пустой ответ.", tools_used
+    except GigaChatError as e:
+        return f"❌ Ошибка GigaChat [{e.code}]: {e}", tools_used
     except Exception as e:
         return "❌ Ошибка GigaChat: " + str(e), tools_used
 
@@ -562,7 +678,7 @@ def _stream_chat(token, api_messages, functions, temperature, on_delta=None):
     stopped = False
 
     with requests.post(
-        "https://api.giga.chat/v1/chat/completions",
+        CHAT_URL,
         headers={
             "Content-Type": "application/json",
             "Accept": "application/json",
@@ -573,7 +689,10 @@ def _stream_chat(token, api_messages, functions, temperature, on_delta=None):
         json=payload, verify=CA_BUNDLE, timeout=180, stream=True,
     ) as resp:
         if resp.status_code != 200:
-            raise Exception(f"REST API error: {resp.status_code} — {resp.text[:300]}")
+            raise GigaChatError(
+                f"REST API error: {_explain_http_error(resp.status_code, resp.text)}",
+                code=f"http_{resp.status_code}",
+            )
         for line_b in resp.iter_lines():
             if st.session_state.get("_stop_requested"):
                 stopped = True
@@ -652,13 +771,7 @@ def call_gigachat_with_tools_stream(messages, mode="Авто", max_rounds=5, on_
                     args = json.loads(fc_args_raw) if isinstance(fc_args_raw, str) else (fc_args_raw or {})
                 except Exception:
                     args = {}
-                if fc_name in FUNCTION_MAP:
-                    try:
-                        result = FUNCTION_MAP[fc_name](**args)
-                    except TypeError:
-                        result = FUNCTION_MAP[fc_name]()
-                else:
-                    result = f"Функция '{fc_name}' не найдена"
+                result = _run_tool(fc_name, args)
                 tools_used.append(fc_name)
                 api_messages.append({
                     "role": "assistant",
@@ -668,7 +781,7 @@ def call_gigachat_with_tools_stream(messages, mode="Авто", max_rounds=5, on_
                 api_messages.append({
                     "role": "function",
                     "name": fc_name,
-                    "content": json.dumps({"result": str(result)}, ensure_ascii=False),
+                    "content": json.dumps({"result": result}, ensure_ascii=False),
                 })
                 # Новый раунд — текст печатаем заново, начиная с чистого листа
                 if on_delta:
@@ -679,28 +792,35 @@ def call_gigachat_with_tools_stream(messages, mode="Авто", max_rounds=5, on_
 
         if not final_text:
             # Стриминг не дал текста — надёжный запасной путь без функций
-            final_text, tools_used2 = call_gigachat_with_tools(messages, mode=mode)
-            return final_text, tools_used
+            fallback_text, fallback_tools = call_gigachat_with_tools(messages, mode=mode)
+            merged = tools_used + [t for t in fallback_tools if t not in tools_used]
+            return fallback_text, merged
         return final_text, tools_used
+    except GigaChatError as e:
+        return f"❌ Ошибка GigaChat [{e.code}]: {e}", tools_used
     except Exception as e:
         return "❌ Ошибка GigaChat: " + str(e), tools_used
 
 
 def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
     try:
+        if not image_bytes:
+            return "❌ Пустое изображение."
+        if len(image_bytes) > MAX_FILE_SIZE_MB * 1024 * 1024:
+            return f"❌ Изображение слишком большое (максимум {MAX_FILE_SIZE_MB} МБ)."
         token = get_gigachat_token()
-        ext = filename.lower().rsplit(".", 1)[-1]
+        ext = (filename or "image.jpg").lower().rsplit(".", 1)[-1]
         mime = {"png": "image/png", "webp": "image/webp", "bmp": "image/bmp"}.get(ext, "image/jpeg")
 
         up = requests.post(
-            "https://gigachat.devices.sberbank.ru/api/v1/files",
+            FILES_BASE,
             headers={"Authorization": "Bearer " + token, "RqUID": str(uuid.uuid4())},
             files={"file": (filename, image_bytes, mime)},
             data={"purpose": "general"},
             verify=CA_BUNDLE, timeout=60,
         )
         if up.status_code != 200:
-            return f"❌ Не удалось загрузить изображение: {up.status_code} — {up.text[:200]}"
+            return f"❌ Не удалось загрузить изображение: {_explain_http_error(up.status_code, up.text)}"
         file_id = up.json().get("id")
         if not file_id:
             return "❌ GigaChat не вернул ID загруженного файла."
@@ -716,8 +836,8 @@ def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
                 "temperature": 0.5,
                 "max_tokens": 1500,
             }
-            r = requests.post(
-                "https://api.giga.chat/v1/chat/completions",
+            r = _post_with_retries(
+                CHAT_URL,
                 headers={
                     "Content-Type": "application/json",
                     "Accept": "application/json",
@@ -725,14 +845,14 @@ def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
                     "RqUID": str(uuid.uuid4()),
                     "User-Agent": "Mozilla/5.0",
                 },
-                json=payload, verify=CA_BUNDLE, timeout=120,
+                payload=payload, verify=CA_BUNDLE, timeout=120,
             )
-            if r.status_code == 200:
-                return r.json()["choices"][0]["message"].get("content", "") or "❌ Пустой ответ."
-            last_error = f"{r.status_code} — {r.text[:200]}"
+            return r.json()["choices"][0]["message"].get("content", "") or "❌ Пустой ответ."
 
         st.toast(f"⚠️ Не удалось проанализировать фото: {last_error[:120]}", icon="🖼️")
         return f"❌ Модели с поддержкой изображений недоступны: {last_error}"
+    except GigaChatError as e:
+        return f"❌ Ошибка анализа изображения [{e.code}]: {e}"
     except Exception as e:
         st.toast(f"⚠️ Ошибка анализа изображения: {str(e)[:120]}", icon="🖼️")
         return "❌ Ошибка анализа изображения: " + str(e)
