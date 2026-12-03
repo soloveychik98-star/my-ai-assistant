@@ -103,3 +103,26 @@ def save_memory(fact: str) -> str:
         return f"✅ Факт успешно сохранён в память: {fact}"
     except Exception as e:
         return f"❌ Ошибка сохранения памяти: {e}"
+from RestrictedPython import compile_restricted, safe_globals
+
+def python_exec(code: str) -> str:
+    """Безопасно выполняет Python-код и возвращает результат."""
+    try:
+        # Компилируем код в безопасном режиме
+        byte_code = compile_restricted(code, '<inline>', 'exec')
+        
+        # Создаем безопасное окружение
+        loc = {}
+        glb = safe_globals.copy()
+        glb['__builtins__'] = {}
+        
+        # Выполняем
+        exec(byte_code, glb, loc)
+        
+        # Если в коде есть переменная result, выводим её
+        if 'result' in loc:
+            return str(loc['result'])
+        
+        return "✅ Код выполнен успешно (нет переменной 'result' для вывода)."
+    except Exception as e:
+        return f"❌ Ошибка выполнения кода: {e}"
