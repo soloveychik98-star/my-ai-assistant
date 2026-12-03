@@ -16,6 +16,8 @@ from market_tools import market_chart
 from rag import get_knowledge_context
 
 logger = logging.getLogger("assistant")
+
+# ============================== ИНСТРУМЕНТЫ ==============================
 FUNCTION_MAP = {
     "calculate": calculate,
     "get_current_time": get_current_time,
@@ -25,12 +27,37 @@ FUNCTION_MAP = {
     "get_weather": get_weather,
     "python_exec": python_exec,
 }
+
 OAUTH_ENDPOINTS = (
     ("sber-ngw", "https://ngw.devices.sberbank.ru:9443/api/v2/oauth"),
     ("giga.chat", "https://api.giga.chat/v2/oauth"),
 )
 GIGACHAT_SCOPES = ("GIGACHAT_API_PERS", "GIGACHAT_API_CORP")
+
+
+# ============================== ТОКЕН ==============================
 @st.cache_resource(show_spinner=False)
+def _token_store():
+    """Общий кэш токена на всё приложение (не на сессию) — меньше запросов к OAuth."""
+    return {}
+
+
+def _auth_header_from_key(raw: str) -> str:
+    """Готовит значение для заголовка Basic: принимает и Base64, и client_id:secret."""
+    value = "".join((raw or "").split()).strip('"').strip("'")
+    if value.lower().startswith("basic"):
+        value = value[5:].strip()
+    try:
+        decoded = base64.b64decode(value, validate=True)
+        if b":" in decoded and len(decoded) > 20:
+            return value
+    except Exception:
+        pass
+    if ":" in value:
+        return base64.b64encode(value.encode("utf-8")).decode("utf-8")
+    return base64.b64encode((":" + value).encode("utf-8")).decode("utf-8")
+
+
 def get_gigachat_token():
     """Получает токен. При провале показывает отчёт по КАЖДОЙ попытке."""
     raw_key = (GIGACHAT_AUTH_KEY or "").strip()
@@ -44,89 +71,7 @@ def get_gigachat_token():
     if store.get("token") and time.time() < store.get("exp", 0) - 90:
         return store["token"]
 
-                # 2. Читаем сохраненную память и добавляем её в контекст
-        try:
-            from tools import _memory_path
-            memory_file = _memory_path()
-            if memory_file.exists():
-                with open(memory_file, "r", encoding="utf-8") as f:
-                    memory_content = f.read().strip()
-                if memory_content:
-                    system += f"\n\nВАЖНЫЕ ФАКТЫ О ПОЛЬЗОВАТЕЛЕ (используй их в ответе):\n{memory_content}"
-        except Exception:
-            pass
-
-                # 3. Ищем информацию в базе знаний (RAG)
-        try:
-            last_user_msg = next(
-                (m["content"] for m in reversed(messages) if m["role"] == "user"),
-                "",
-            )
-            if last_user_msg.strip():
-                knowledge = get_knowledge_context(last_user_msg)
-                if knowledge and len(knowledge.strip()) > 20:
-                    system += "\n\n" + knowledge
-        except Exception as e:
-            logger.warning("RAG недоступен: %s", e)
-        
-        recent = trim_file_payloads([m for m in messages if m["role"] != "system"])[-20:]
-
-        api_messages = [{"role": "system", "content": system}]
-        api_messages += [
-            {"role": m["role"], "content": m.get("content", "")}
-            for m in recent
-        ]
-
-        
-        last_text = None
-        for _ in range(max_rounds):
-            data = call_api(token, api_messages, AVAILABLE_FUNCTIONS, temperature)
-            message = data["choices"][0]["message"]
-            fc = message.get("function_call")
-            if fc:
-                name = fc.get("name", "")
-                raw = fc.get("arguments", "{}")
-                try:
-                    args = json.loads(raw) if isinstance(raw, str) else (raw or {})
-                except Exception:
-                    args = {}
-                if name in FUNCTION_MAP:
-                    try:
-                        result = FUNCTION_MAP[name](**args)
-                    except TypeError:
-                        result = FUNCTION_MAP[name]()
-                else:
-                    result = f"Функция '{name}' не найдена"
-                tools_used.append(name)
-                state_id = message.get("functions_state_id")
-                assistant_msg = {
-                    "role": "assistant",
-                    "content": message.get("content") or "",
-                    "function_call": {"name": name, "arguments": args},
-                }
-                function_msg = {
-                    "role": "function",
-                    "name": name,
-                    "content": json.dumps({"result": str(result)}, ensure_ascii=False),
-                }
-                if state_id:
-                    assistant_msg["functions_state_id"] = state_id
-                    function_msg["function_call_id"] = state_id
-                api_messages.append(assistant_msg)
-                api_messages.append(function_msg)
-                continue
-            last_text = message.get("content", "")
-            break
-        if last_text:
-            return last_text, tools_used
-        data = call_api(token, api_messages, None, temperature)
-        return data["choices"][0]["message"].get("content", "") or "❌ Пустой ответ.", tools_used
-    except Exception as e:
-        return "❌ Ошибка GigaChat: " + str(e), tools_used
-def _token_store():
-    """Общий кэш токена на всё приложение (не на сессию) — меньше запросов к OAuth."""
-    return {}
-      auth = _auth_header_from_key(raw_key)
+    auth = _auth_header_from_key(raw_key)
     report = []
     html_blocks = 0
 
@@ -287,6 +232,8 @@ def call_api(token, messages, functions=None, temperature=0.7):
         break  # прочие ошибки — перебор бессмысленен
 
     raise Exception(f"REST API error: {last_error}")
+
+
 def trim_file_payloads(messages: list) -> list:
     """Заменяет длинные вставки файлов на короткую пометку."""
     cleaned = []
@@ -298,13 +245,14 @@ def trim_file_payloads(messages: list) -> list:
         cleaned.append(m)
     return cleaned
 
+
 def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
     tools_used = []
     try:
         token = get_gigachat_token()
         temperature = 0.3 if mode == "Быстрый" else (0.6 if mode == "Мышление" else 0.7)
-                      
-                # 1. Базовый промпт
+
+        # 1. Базовый промпт
         system = SYSTEM_PROMPT + MODE_EXTRA.get(mode, "")
         system += (
             "\n\nПРАВИЛА ОФОРМЛЕНИЯ ИСТОЧНИКОВ: Никогда не вставляй маркеры вроде "
@@ -312,3 +260,134 @@ def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
             "перечисли их списком реальных ссылок под заголовком «Источники:». "
             "Если источников нет — просто не упоминай их."
         )
+
+        # 2. Читаем сохраненную память и добавляем её в контекст
+        try:
+            from tools import _memory_path
+            memory_file = _memory_path()
+            if memory_file.exists():
+                with open(memory_file, "r", encoding="utf-8") as f:
+                    memory_content = f.read().strip()
+                if memory_content:
+                    system += f"\n\nВАЖНЫЕ ФАКТЫ О ПОЛЬЗОВАТЕЛЕ (используй их в ответе):\n{memory_content}"
+        except Exception:
+            pass
+
+        # 3. Ищем информацию в базе знаний (RAG)
+        try:
+            last_user_msg = next(
+                (m["content"] for m in reversed(messages) if m["role"] == "user"),
+                "",
+            )
+            if last_user_msg.strip():
+                knowledge = get_knowledge_context(last_user_msg)
+                if knowledge and len(knowledge.strip()) > 20:
+                    system += "\n\n" + knowledge
+        except Exception as e:
+            logger.warning("RAG недоступен: %s", e)
+
+        recent = trim_file_payloads([m for m in messages if m["role"] != "system"])[-20:]
+
+        api_messages = [{"role": "system", "content": system}]
+        api_messages += [
+            {"role": m["role"], "content": m.get("content", "")}
+            for m in recent
+        ]
+
+        last_text = None
+        for _ in range(max_rounds):
+            data = call_api(token, api_messages, AVAILABLE_FUNCTIONS, temperature)
+            message = data["choices"][0]["message"]
+            fc = message.get("function_call")
+            if fc:
+                name = fc.get("name", "")
+                raw = fc.get("arguments", "{}")
+                try:
+                    args = json.loads(raw) if isinstance(raw, str) else (raw or {})
+                except Exception:
+                    args = {}
+                if name in FUNCTION_MAP:
+                    try:
+                        result = FUNCTION_MAP[name](**args)
+                    except TypeError:
+                        result = FUNCTION_MAP[name]()
+                else:
+                    result = f"Функция '{name}' не найдена"
+                tools_used.append(name)
+                state_id = message.get("functions_state_id")
+                assistant_msg = {
+                    "role": "assistant",
+                    "content": message.get("content") or "",
+                    "function_call": {"name": name, "arguments": args},
+                }
+                function_msg = {
+                    "role": "function",
+                    "name": name,
+                    "content": json.dumps({"result": str(result)}, ensure_ascii=False),
+                }
+                if state_id:
+                    assistant_msg["functions_state_id"] = state_id
+                    function_msg["function_call_id"] = state_id
+                api_messages.append(assistant_msg)
+                api_messages.append(function_msg)
+                continue
+            last_text = message.get("content", "")
+            break
+        if last_text:
+            return last_text, tools_used
+        data = call_api(token, api_messages, None, temperature)
+        return data["choices"][0]["message"].get("content", "") or "❌ Пустой ответ.", tools_used
+    except Exception as e:
+        return "❌ Ошибка GigaChat: " + str(e), tools_used
+
+
+def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
+    try:
+        token = get_gigachat_token()
+        ext = filename.lower().rsplit(".", 1)[-1]
+        mime = {"png": "image/png", "webp": "image/webp", "bmp": "image/bmp"}.get(ext, "image/jpeg")
+
+        up = requests.post(
+            "https://gigachat.devices.sberbank.ru/api/v1/files",
+            headers={"Authorization": "Bearer " + token, "RqUID": str(uuid.uuid4())},
+            files={"file": (filename, image_bytes, mime)},
+            data={"purpose": "general"},
+            verify=CA_BUNDLE, timeout=60,
+        )
+        if up.status_code != 200:
+            return f"❌ Не удалось загрузить изображение: {up.status_code} — {up.text[:200]}"
+        file_id = up.json().get("id")
+        if not file_id:
+            return "❌ GigaChat не вернул ID загруженного файла."
+
+        last_error = ""
+        for model in (get_available_models(token) or ["GigaChat"]):
+            payload = {
+                "model": model,
+                "messages": [
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "user", "content": question, "attachments": [file_id]},
+                ],
+                "temperature": 0.5,
+                "max_tokens": 1500,
+            }
+            r = requests.post(
+                "https://api.giga.chat/v1/chat/completions",
+                headers={
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                    "Authorization": "Bearer " + token,
+                    "RqUID": str(uuid.uuid4()),
+                    "User-Agent": "Mozilla/5.0",
+                },
+                json=payload, verify=CA_BUNDLE, timeout=120,
+            )
+            if r.status_code == 200:
+                return r.json()["choices"][0]["message"].get("content", "") or "❌ Пустой ответ."
+            last_error = f"{r.status_code} — {r.text[:200]}"
+
+        st.toast(f"⚠️ Не удалось проанализировать фото: {last_error[:120]}", icon="🖼️")
+        return f"❌ Модели с поддержкой изображений недоступны: {last_error}"
+    except Exception as e:
+        st.toast(f"⚠️ Ошибка анализа изображения: {str(e)[:120]}", icon="🖼️")
+        return "❌ Ошибка анализа изображения: " + str(e)
