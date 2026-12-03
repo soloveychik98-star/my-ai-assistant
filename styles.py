@@ -427,5 +427,197 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
 .bubble hr { border: none; border-top: 1px solid var(--line); margin: 12px 0; }
 .bubble ul, .bubble ol { padding-left: 1.5em; }
 .bubble li { margin: .25em 0; }
+
+/* ================= НОВЫЕ КОМПОНЕНТЫ (этап улучшений) ================= */
+
+/* Быстрые действия под ответом ассистента: «Короче», «Списком», «Проще», «На английский» */
+.st-actions-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0 2px 40px; }
+[class*="st-key-qa_"] button {
+    background: var(--surface) !important; border: 1px solid var(--line) !important;
+    color: var(--muted) !important; border-radius: 999px !important;
+    padding: 4px 13px !important; min-height: 0 !important;
+    font-size: 12px !important; font-weight: 600 !important;
+    box-shadow: none !important; transition: all .15s ease;
+}
+[class*="st-key-qa_"] button:hover {
+    color: #4f46e5 !important; border-color: rgba(109,94,252,.45) !important; background: #f1eefc !important;
+}
+[class*="st-key-qa_"] button p { font-size: 12px !important; }
+
+/* Реакции на сообщение: 👍 / 👎 */
+[class*="st-key-react_"] button {
+    background: transparent !important; border: none !important;
+    padding: 2px 6px !important; min-height: 0 !important;
+    font-size: 15px !important; opacity: .45; transition: opacity .15s ease, transform .12s ease;
+}
+[class*="st-key-react_"] button:hover { opacity: 1; transform: scale(1.15); background: transparent !important; }
+[class*="st-key-react_on_"] button { opacity: 1; }
+
+/* Кнопка «Стоп» во время генерации */
+.st-key-stop_wrap button {
+    width: 42px !important; height: 42px !important; min-height: 42px !important;
+    padding: 0 !important; border-radius: 50% !important; border: none !important;
+    background: #fde8e8 !important; color: var(--danger) !important;
+    display: flex !important; align-items: center !important; justify-content: center !important;
+    margin: 0 auto !important;
+    box-shadow: 0 4px 14px rgba(220,38,38,.25);
+}
+.st-key-stop_wrap button:hover { background: #fbd5d5 !important; }
+.st-key-stop_wrap button p { display: none !important; }
+.st-key-stop_wrap button::before {
+    content: ""; width: 13px; height: 13px; background: currentColor; border-radius: 3px;
+}
+
+/* Панель памяти в сайдбаре */
+.st-key-memory_panel { background: #ffffffb0; border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; margin: 6px 2px; }
+.memory-count { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+.memory-fact {
+    font-size: 12.5px; color: var(--ink); background: #f8f7fc;
+    border-left: 3px solid var(--violet); border-radius: 0 8px 8px 0;
+    padding: 6px 10px; margin: 5px 0; line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+.st-key-memory_clear button { color: var(--danger) !important; }
+.st-key-memory_clear button:hover { background: #fde8e8 !important; }
+
+/* Переключатель темы в сайдбаре */
+.st-key-theme_toggle button {
+    width: 100%; border: none !important; background: transparent !important;
+    color: #3c3a46 !important; border-radius: 10px !important; text-align: left !important;
+    justify-content: flex-start !important; padding: 7px 10px !important; font-size: 13px !important;
+}
+.st-key-theme_toggle button:hover { background: #e9e6f2 !important; }
+
+/* Переключатель стиля ответа (рядом с режимом) */
+.st-key-style_wrap button {
+    height: 42px !important; width: 100% !important;
+    background: transparent !important; border: none !important;
+    border-radius: 999px !important; padding: 0 10px !important;
+    display: flex !important; align-items: center !important; justify-content: center !important;
+    color: var(--muted) !important; margin: 0 !important;
+}
+.st-key-style_wrap button:hover { background: #f2f0f7 !important; color: var(--ink) !important; }
+.st-key-style_wrap button p { font-size: 12px !important; font-weight: 600 !important; display: block !important; }
+.st-key-style_menu { padding: 4px; }
+.st-key-style_menu [class*="st-key-style_"] button {
+    width: 100%; background: transparent !important; border: none !important;
+    border-radius: 10px !important; padding: 9px 12px !important;
+    display: flex !important; align-items: center !important; color: var(--ink) !important; min-height: 0 !important;
+}
+.st-key-style_menu [class*="st-key-style_"] button:hover { background: #f1eefc !important; }
+.st-key-style_menu [class*="st-key-style_on_"] button { color: #4f46e5 !important; font-weight: 700 !important; background: #ece9ff !important; }
+.st-key-style_menu [class*="st-key-style_on_"] button::after { content: "✓"; margin-left: 10px; font-weight: 700; }
+
+/* Панель загрузки документов в базу знаний (RAG) */
+.st-key-rag_box { background: #f4fdfa; border: 1px solid rgba(20,184,166,.3); border-radius: 16px; padding: 12px 14px; margin: 6px 2px 10px 2px; }
+.st-key-rag_box [data-testid="stFileUploaderDropzone"] { background: #fff !important; border: 1.5px dashed #99d5c9 !important; border-radius: 12px !important; }
+.rag-doc-chip {
+    font-size: 12px; font-weight: 600; color: #0f766e; background: rgba(20,184,166,.12);
+    border: 1px solid rgba(20,184,166,.3); border-radius: 999px;
+    padding: 4px 11px; margin: 4px 6px 0 0; display: inline-block;
+}
+.st-key-rag_clear button { color: var(--danger) !important; }
+.st-key-rag_clear button:hover { background: #fde8e8 !important; }
+
+/* Аудио-ответ ассистента (TTS) */
+.tts-audio { margin-top: 10px; width: 100%; }
+[data-testid="stAudio"] audio { border-radius: 12px; }
+
+/* Карточка сгенерированного изображения */
+.bubble img.generated-image {
+    width: 100%; border-radius: 12px; margin-top: 10px;
+    border: 1px solid var(--line);
+}
+
+/* Режим квиза: плашка счёта */
+.quiz-score {
+    display: inline-block; margin-top: 10px; padding: 6px 14px; border-radius: 999px;
+    font-size: 12.5px; font-weight: 700;
+    background: linear-gradient(135deg, rgba(109,94,252,.14), rgba(192,38,211,.12));
+    color: #5b4bd6; border: 1px solid rgba(109,94,252,.25);
+}
+</style>
+"""
+
+CSS_THEME_DARK = """
+<style>
+:root {
+    --paper: #14131a; --surface: #1e1c26; --ink: #ece9f4; --muted: #9d98b3;
+    --line: #2e2b3a; --violet: #8b7bff; --purple: #b379f7; --magenta: #d052e0;
+    --amber: #f59e0b; --danger: #ef4444; --success: #22c55e;
+}
+.stApp {
+    background:
+        radial-gradient(900px 600px at 12% -8%, rgba(109,94,252,.10), transparent 60%),
+        radial-gradient(800px 560px at 96% 12%, rgba(245,158,11,.06), transparent 60%),
+        radial-gradient(900px 700px at 55% 110%, rgba(20,184,166,.08), transparent 60%),
+        var(--paper) !important;
+    background-attachment: fixed !important;
+}
+[data-testid="stSidebarCollapsedControl"] button {
+    background: #1e1c26 !important; border-color: var(--line) !important; color: var(--ink) !important;
+}
+::-webkit-scrollbar-thumb { background: #3a3650; }
+section[data-testid="stSidebar"] {
+    background: linear-gradient(180deg, #18161f 0%, #1c1a26 100%) !important;
+}
+.st-key-chat_search [data-testid="stTextInputRootElement"] { background: #26232f !important; }
+[class*="st-key-chatrow_"] .stButton button { color: #b6b2c6 !important; }
+[class*="st-key-chatrow_"] .stButton button:hover { background: #2a2738 !important; }
+[class*="st-key-chatrow_active_"] .stButton button { background: #2c2547 !important; color: #a5a0ff !important; }
+[class*="st-key-del_"] button:hover { color: var(--danger) !important; background: #3a2028 !important; }
+.st-key-undo_del button, .st-key-undo_del_dlg button { background: #2a2213 !important; color: #fbbf24 !important; }
+.side-ghost button, section[data-testid="stSidebar"] .stDownloadButton button { color: #b6b2c6 !important; }
+.side-ghost button:hover, section[data-testid="stSidebar"] .stDownloadButton button:hover { background: #2a2738 !important; }
+.st-key-clear_chat button:hover { color: var(--danger) !important; background: #3a2028 !important; }
+.user-card { background: #26232f; }
+.st-key-topnav { background: rgba(20,19,26,.85); }
+.st-key-nav_chats_wrap button { background: #1e1c26 !important; color: var(--ink) !important; }
+.st-key-nav_chats_wrap button:hover { background: #2c2547 !important; }
+.nav-pill { color: #a5a0ff; }
+.assistant .bubble { background: var(--surface); border-color: var(--line); box-shadow: 0 2px 10px rgba(0,0,0,.3); }
+.sender { color: var(--muted); }
+.bubble code { background: #2c2547; color: #a5a0ff; }
+.bubble h1, .bubble h2, .bubble h3, .bubble h4 { color: var(--ink); }
+.bubble a { color: #a5a0ff; }
+.bubble blockquote { color: var(--muted); background: #26232f; }
+.bubble th { background: #2c2547; }
+.bubble tr:nth-child(even) td { background: #232130; }
+.assistant .file-chip { background: #2c2547; color: #a5a0ff; }
+.tool-chip { color: #2dd4bf; }
+[class*="st-key-sug_"] button { background: var(--surface) !important; }
+[class*="st-key-sug_"] button p { color: var(--ink); }
+.st-key-composer { background: var(--surface); }
+.st-key-composer [data-testid="stTextInput"] input { color: var(--ink); }
+.st-key-composer [data-testid="stTextInput"] input::placeholder { color: #6d6883; }
+.st-key-plus_wrap button, .st-key-plus_wrap_on button,
+.st-key-mic_wrap button, .st-key-mic_wrap_on button { background: #2a2738 !important; color: #b6b2c6 !important; }
+.st-key-plus_wrap button:hover, .st-key-mic_wrap button:hover { background: #353146 !important; }
+.st-key-plus_wrap_on button, .st-key-mic_wrap_on button { background: #2c2547 !important; color: #a5a0ff !important; }
+.st-key-mode_wrap button:hover, .st-key-style_wrap button:hover { background: #2a2738 !important; }
+.st-key-mode_menu [class*="st-key-mode_"] button:hover,
+.st-key-style_menu [class*="st-key-style_"] button:hover { background: #2a2738 !important; }
+.st-key-mode_menu [class*="st-key-mode_on_"] button,
+.st-key-style_menu [class*="st-key-style_on_"] button { background: #2c2547 !important; color: #a5a0ff !important; }
+.st-key-attach_box, .st-key-voice_box { background: #1c1a26; }
+.st-key-attach_box [data-testid="stFileUploaderDropzone"],
+.st-key-rag_box [data-testid="stFileUploaderDropzone"] { background: #26232f !important; }
+.st-key-rag_box { background: #16241f; }
+.st-key-voice_box [data-testid="stAudioInput"] { background: #26232f; }
+.panel-close button:hover { background: #2a2738 !important; }
+[class*="st-key-chip_"] button { background: #2c2547 !important; color: #a5a0ff !important; }
+[class*="st-key-chip_"] button:hover { background: #3a2028 !important; color: var(--danger) !important; }
+.st-actions-row { margin-left: 40px; }
+[class*="st-key-qa_"] button { background: var(--surface) !important; }
+[class*="st-key-qa_"] button:hover { background: #2c2547 !important; color: #a5a0ff !important; }
+.st-key-memory_panel { background: #26232f; }
+.memory-fact { background: #232130; }
+.st-key-theme_toggle button { color: #b6b2c6 !important; }
+.st-key-theme_toggle button:hover { background: #2a2738 !important; }
+.st-key-name_card { background: var(--surface); box-shadow: 0 18px 50px rgba(0,0,0,.5); }
+.st-key-dlg_new button { background: linear-gradient(135deg, #4f46e5, #a855f7) !important; }
+div[data-baseweb="popover"] > div { background: var(--surface) !important; }
+[data-testid="stDialog"] > div { background: var(--surface) !important; }
+[data-testid="stToast"] { background: #26232f !important; }
 </style>
 """
