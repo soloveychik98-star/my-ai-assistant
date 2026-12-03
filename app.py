@@ -23,7 +23,11 @@ logging.basicConfig(
 logger = logging.getLogger("assistant")
 from datetime import datetime, date, timedelta
 from pathlib import Path
-from styles import CSS_STYLE, CSS_EXTRAS, CSS_THEME_DARK
+try:
+    from styles import CSS_STYLE, CSS_EXTRAS, CSS_THEME_DARK
+except ImportError:
+    from styles import CSS_STYLE, CSS_THEME_DARK
+    CSS_EXTRAS = ""
 
 import streamlit.components.v1 as components
 
