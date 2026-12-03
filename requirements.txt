@@ -12,3 +12,4 @@ yfinance
 matplotlib
 ddgs
 simpleeval
+RestrictedPython
