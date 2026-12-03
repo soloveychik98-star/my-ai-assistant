@@ -634,7 +634,7 @@ with st.sidebar:
             mime="text/markdown", use_container_width=True)
 
     st.markdown("<hr>", unsafe_allow_html=True)
-        st.markdown('<div class="sidebar-title">Настройки ответов</div>', unsafe_allow_html=True)
+    st.markdown('<div class="sidebar-title">Настройки ответов</div>', unsafe_allow_html=True)
     st.session_state.style_mode = st.selectbox(
         "Стиль ответа", STYLE_MODES,
         key="style_pick", label_visibility="collapsed",
