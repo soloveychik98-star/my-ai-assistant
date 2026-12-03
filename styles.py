@@ -710,5 +710,12 @@ CSS_EXTRAS = """
     padding: 6px 10px !important; min-height: 0 !important;
 }
 .st-key-voice_box [data-testid="stAudioInput"] small { display: none !important; }
+/* Быстрые действия — выравнивание по центру колонки */
+[class*="st-key-qa_"] button {
+    width: 100% !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+}
 </style>
 """
