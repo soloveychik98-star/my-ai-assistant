@@ -1,51 +1,127 @@
 import io
-import base64
 import tempfile
-import warnings
 import os
 
-import requests
-# ============================== ФАЙЛЫ / ГОЛОС ==============================
-def extract_text_from_file(uploaded_file) -> str:
+import streamlit as st
+import streamlit.components.v1 as components
+
+
+# ============================== ФАЙЛЫ ==============================
+def _decode_text(data: bytes) -> str:
+    return data.decode("utf-8", errors="ignore")
+
+
+def _read_pdf(data: bytes):
+    from pypdf import PdfReader
+    reader = PdfReader(io.BytesIO(data))
+    text = "\n\n".join((p.extract_text() or "") for p in reader.pages)
+    return text, len(reader.pages)
+
+
+def _read_docx(data: bytes):
+    from docx import Document
+    doc = Document(io.BytesIO(data))
+    text = "\n".join(p.text for p in doc.paragraphs if p.text.strip())
+    tables = []
+    for t in doc.tables:
+        for row in t.rows:
+            cells = [c.text.strip() for c in row.cells]
+            if any(cells):
+                tables.append(" | ".join(cells))
+    if tables:
+        text += "\n\n" + "\n".join(tables)
+    return text, None
+
+
+def _read_excel(data: bytes):
+    import pandas as pd
+    df = pd.read_excel(io.BytesIO(data))
+    head = df.head(30).to_string()
+    return f"Колонки: {list(df.columns)}\n\n{head}", df.shape[0]
+
+
+def extract_text_from_file(uploaded_file, max_chars: int = 8000) -> str:
+    """Извлекает текст из файла для отправки модели. Длинные файлы обрезает."""
     try:
         name = uploaded_file.name.lower()
         data = uploaded_file.getvalue()
         mb = len(data) / (1024 * 1024)
         if mb > 10:
             return f"⚠️ Файл слишком большой ({mb:.1f} МБ). Максимум 10 МБ."
+
+        text, pages = None, None
         if name.endswith((".txt", ".md", ".py", ".js", ".html", ".css", ".json", ".csv", ".xml", ".yaml", ".yml", ".log")):
-            text = data.decode("utf-8", errors="ignore")
-            if len(text) > 8000:
-                text = text[:8000] + "\n\n… [файл обрезан]"
-            return f"[Файл: {uploaded_file.name}]\n\n{text}"
+            text = _decode_text(data)
+        elif name.endswith(".pdf"):
+            try:
+                text, pages = _read_pdf(data)
+            except ImportError:
+                return "⚠️ Для PDF установите: pip install pypdf"
+        elif name.endswith(".docx"):
+            try:
+                text, pages = _read_docx(data)
+            except ImportError:
+                return "⚠️ Для DOCX установите: pip install python-docx"
+        elif name.endswith((".xlsx", ".xls")):
+            try:
+                text, pages = _read_excel(data)
+            except ImportError:
+                return "⚠️ Для Excel установите: pip install pandas openpyxl"
+        else:
+            return f"⚠️ Неподдерживаемый формат: {uploaded_file.name}"
+
+        if text is None:
+            return f"⚠️ Не удалось прочитать: {uploaded_file.name}"
+
+        prefix = f"[Файл: {uploaded_file.name}"
+        if pages:
+            prefix += f", {pages} стр."
+        prefix += "]\n\n"
+
+        text = text.strip()
+        if len(text) > max_chars:
+            text = text[:max_chars] + "\n\n… [файл обрезан]"
+        return prefix + text
+    except Exception as e:
+        return f"Ошибка чтения файла: {e}"
+
+
+def extract_full_text(uploaded_file) -> str:
+    """Извлекает ВЕСЬ текст файла — для загрузки в базу знаний (RAG).
+    Без обрезки: база должна знать документ целиком."""
+    try:
+        name = uploaded_file.name.lower()
+        data = uploaded_file.getvalue()
+        mb = len(data) / (1024 * 1024)
+        if mb > 20:
+            return "⚠️ Для базы знаний максимум 20 МБ."
+
+        if name.endswith((".txt", ".md", ".py", ".js", ".html", ".css", ".json", ".csv", ".xml", ".yaml", ".yml", ".log")):
+            return _decode_text(data)
         if name.endswith(".pdf"):
             try:
-                from pypdf import PdfReader
-                reader = PdfReader(io.BytesIO(data))
-                pages = min(len(reader.pages), 15)
-                text = "\n\n".join((reader.pages[i].extract_text() or "") for i in range(pages))
-                return f"[PDF: {uploaded_file.name}, {len(reader.pages)} стр.]\n\n{text[:8000]}"
+                text, _ = _read_pdf(data)
+                return text
             except ImportError:
                 return "⚠️ Для PDF установите: pip install pypdf"
         if name.endswith(".docx"):
             try:
-                from docx import Document
-                doc = Document(io.BytesIO(data))
-                text = "\n".join(p.text for p in doc.paragraphs if p.text.strip())
-                return f"[DOCX: {uploaded_file.name}]\n\n{text[:8000]}"
+                text, _ = _read_docx(data)
+                return text
             except ImportError:
                 return "⚠️ Для DOCX установите: pip install python-docx"
         if name.endswith((".xlsx", ".xls")):
             try:
-                import pandas as pd
-                df = pd.read_excel(io.BytesIO(data))
-                return f"[Excel: {uploaded_file.name}, {df.shape[0]} строк]\n\nКолонки: {list(df.columns)}\n\n{df.head(30).to_string()}"
+                text, _ = _read_excel(data)
+                return text
             except ImportError:
                 return "⚠️ Для Excel установите: pip install pandas openpyxl"
         return f"⚠️ Неподдерживаемый формат: {uploaded_file.name}"
     except Exception as e:
         return f"Ошибка чтения файла: {e}"
 
+
+# ============================== ГОЛОС ==============================
 def transcribe_audio(audio_bytes: bytes) -> str:
     try:
         import speech_recognition as sr
@@ -64,53 +140,27 @@ def transcribe_audio(audio_bytes: bytes) -> str:
     except Exception:
         return "⚠️ Не удалось распознать речь — попробуйте говорить чётче"
 
-def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
-    try:
-        token = get_gigachat_token()
-        ext = filename.lower().rsplit(".", 1)[-1]
-        mime = {"png": "image/png", "webp": "image/webp", "bmp": "image/bmp"}.get(ext, "image/jpeg")
 
-        up = requests.post(
-            "https://gigachat.devices.sberbank.ru/api/v1/files",
-            headers={"Authorization": "Bearer " + token, "RqUID": str(uuid.uuid4())},
-            files={"file": (filename, image_bytes, mime)},
-            data={"purpose": "general"},
-            verify=CA_BUNDLE, timeout=60,
-        )
-        if up.status_code != 200:
-            return f"❌ Не удалось загрузить изображение: {up.status_code} — {up.text[:200]}"
-        file_id = up.json().get("id")
-        if not file_id:
-            return "❌ GigaChat не вернул ID загруженного файла."
-
-        last_error = ""
-        for model in (get_available_models(token) or ["GigaChat"]):
-            payload = {
-                "model": model,
-                "messages": [
-                    {"role": "system", "content": SYSTEM_PROMPT},
-                    {"role": "user", "content": question, "attachments": [file_id]},
-                ],
-                "temperature": 0.5,
-                "max_tokens": 1500,
-            }
-            r = requests.post(
-                "https://api.giga.chat/v1/chat/completions",
-                headers={
-                    "Content-Type": "application/json",
-                    "Accept": "application/json",
-                    "Authorization": "Bearer " + token,
-                    "RqUID": str(uuid.uuid4()),
-                    "User-Agent": "Mozilla/5.0",
-                },
-                json=payload, verify=CA_BUNDLE, timeout=120,
-            )
-            if r.status_code == 200:
-                return r.json()["choices"][0]["message"].get("content", "") or "❌ Пустой ответ."
-            last_error = f"{r.status_code} — {r.text[:200]}"
-
-        st.toast(f"⚠️ Не удалось проанализировать фото: {last_error[:120]}", icon="🖼️")
-        return f"❌ Модели с поддержкой изображений недоступны: {last_error}"
-    except Exception as e:
-        st.toast(f"⚠️ Ошибка анализа изображения: {str(e)[:120]}", icon="🖼️")
-        return "❌ Ошибка анализа изображения: " + str(e)
+def speak_text(text: str):
+    """Озвучивает текст голосом браузера (Web Speech API) — без API-ключей.
+    Работает в Chrome, Edge, Safari. Звук идёт на компьютере пользователя."""
+    import html as _html
+    safe = _html.escape(text[:2500]).replace("\n", " ")
+    js = f"""
+    <html><body style="margin:0">
+    <script>
+    try {{
+        var u = new SpeechSynthesisUtterance({safe!r});
+        u.lang = "ru-RU";
+        u.rate = 1.0;
+        var voices = window.speechSynthesis.getVoices();
+        for (var i = 0; i < voices.length; i++) {{
+            if (voices[i].lang.indexOf("ru") === 0) {{ u.voice = voices[i]; break; }}
+        }}
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(u);
+    }} catch (e) {{}}
+    </script>
+    </body></html>
+    """
+    components.html(js, height=0)
