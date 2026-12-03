@@ -684,5 +684,3 @@ CSS_EXTRAS = """
 .st-key-voice_box [data-testid="stAudioInput"] small { display: none !important; }
 </style>
 """
-
-"""
