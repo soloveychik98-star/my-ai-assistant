@@ -575,11 +575,14 @@ def _stream_chat(token, api_messages, functions, temperature, on_delta=None):
         if resp.status_code != 200:
             raise Exception(f"REST API error: {resp.status_code} — {resp.text[:300]}")
         resp.encoding = "utf-8"
-        for raw in resp.iter_lines(decode_unicode=True):
+        for line_b in resp.iter_lines():
             if st.session_state.get("_stop_requested"):
                 stopped = True
                 break
-            if not raw or not raw.startswith("data:"):
+            if not line_b:
+                continue
+            raw = line_b.decode("utf-8", errors="replace") if isinstance(line_b, bytes) else line_b
+            if not raw.startswith("data:"):
                 continue
             data_str = raw[5:].strip()
             if data_str == "[DONE]":
