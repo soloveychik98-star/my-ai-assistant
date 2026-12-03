@@ -1537,8 +1537,9 @@ if st.session_state.pending_answer:
         answer = analyze_image(img["bytes"], img.get("name", "image.jpg"), question)
         tools_used = ["analyze_image"]
     else:
-        answer, tools_used = call_gigachat_with_tools(
-            st.session_state.messages, mode=st.session_state.thinking_mode
+        with st.spinner("Ассистент думает..."):
+            answer, tools_used = call_gigachat_with_tools(
+                st.session_state.messages, mode=st.session_state.thinking_mode
         )
 
     charts = st.session_state.pop("_pending_charts", [])
