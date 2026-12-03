@@ -40,28 +40,38 @@ _market_cache = {}
 MARKET_TTL = 600  # секунд, 10 минут
 
 
+def _charts_snapshot():
+    """Копия текущего списка графиков из session_state."""
+    return list(st.session_state.get("_pending_charts", []))
+
+
 def _market_chart_cached(asset, period="1mo"):
-    """Отдаёт график из кэша, если он свежее 10 минут, иначе запрашивает заново."""
+    """Отдаёт котировки из кэша, если они свежее 10 минут, иначе запрашивает заново."""
     key = (str(asset).strip().lower(), str(period).strip().lower())
     hit = _market_cache.get(key)
     if hit and time.time() - hit[0] < MARKET_TTL:
         logger.info("Котировки из кэша: %s", key)
+        # График из кэша добавляем заново — он должен показаться под этим ответом
+        st.session_state.setdefault("_pending_charts", []).extend(hit[2])
         return hit[1]
 
+    before = _charts_snapshot()
     result = market_chart(asset, period)
+    after = _charts_snapshot()
+    # Графики, добавленные именно этим вызовом
+    new_charts = after[len(before):] if len(after) >= len(before) else after
 
     # Ошибки не кэшируем — чтобы через минуту могла сработать повторная попытка
     if isinstance(result, str) and (result.startswith("❌") or result.startswith("⚠️")):
         return result
 
-    _market_cache[key] = (time.time(), result)
+    _market_cache[key] = (time.time(), result, new_charts)
     # Не даём кэшу разрастись бесконечно
     if len(_market_cache) > 100:
         oldest = sorted(_market_cache.items(), key=lambda kv: kv[1][0])[:20]
         for k, _ in oldest:
             _market_cache.pop(k, None)
     return result
-
 
 # ============================== ТОКЕН ==============================
 @st.cache_resource(show_spinner=False)
