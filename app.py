@@ -13,6 +13,7 @@ import warnings
 import base64
 from datetime import datetime, date, timedelta
 from pathlib import Path
+from simpleeval import simple_eval
 
 from prompt_shield import PromptShieldEngine
 from market_tools import market_chart
@@ -538,18 +539,32 @@ AVAILABLE_FUNCTIONS = [
             "required": ["asset"],
         },
     },
+    {
+        "name": "get_weather",
+        "description": "Возвращает ТЕКУЩУЮ погоду в указанном городе. Используй этот инструмент, когда пользователь спрашивает о погоде, вместо поиска в интернете.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "city": {"type": "string", "description": "Название города, например: Москва, Лондон, Нью-Йорк"}
+            },
+            "required": ["city"],
+        },
+    },
 ]
 
 def calculate(expression: str) -> str:
     try:
-        safe = {
+        # Разрешаем только безопасные математические функции
+        functions = {
             "abs": abs, "round": round, "min": min, "max": max, "sum": sum,
-            "pow": pow, "int": int, "float": float, "math": math,
             "sqrt": math.sqrt, "sin": math.sin, "cos": math.cos, "tan": math.tan,
-            "log": math.log, "log10": math.log10, "pi": math.pi, "e": math.e,
-            "ceil": math.ceil, "floor": math.floor,
+            "log": math.log, "log10": math.log10, "ceil": math.ceil, "floor": math.floor,
         }
-        return str(eval(expression, {"__builtins__": None}, safe))
+        names = {"pi": math.pi, "e": math.e}
+        
+        # simple_eval не выполняет код, а только считает математику
+        result = simple_eval(expression, functions=functions, names=names)
+        return str(result)
     except Exception as e:
         return f"Ошибка вычисления: {e}"
 
@@ -603,6 +618,31 @@ def web_search(query: str) -> str:
         "технические пометки вида [sources=...] или номера источников в квадратных скобках."
     )
     return "\n".join(lines)[:4000]
+def get_weather(city: str) -> str:
+    try:
+        # Бесплатный API Open-Meteo (без ключей)
+        geo_url = f"https://geocoding-api.open-meteo.com/v1/search?name={city}&count=1&language=ru&format=json"
+        geo_resp = requests.get(geo_url, timeout=10).json()
+        
+        if not geo_resp.get("results"):
+            return f"❌ Город '{city}' не найден. Попробуйте написать по-другому."
+            
+        loc = geo_resp["results"][0]
+        lat, lon = loc["latitude"], loc["longitude"]
+        city_name = loc["name"]
+        
+        weather_url = f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current_weather=true&timezone=auto"
+        weather_resp = requests.get(weather_url, timeout=10).json()
+        current = weather_resp.get("current_weather", {})
+        
+        if not current:
+            return "❌ Не удалось получить данные о погоде."
+            
+        temp = current.get("temperature")
+        wind = current.get("windspeed")
+        return f"🌤️ Погода в {city_name} сейчас: {temp}°C, ветер {wind} км/ч."
+    except Exception as e:
+        return f"❌ Ошибка получения погоды: {e}"
 
 # ВОТ СЮДА ВСТАВЛЯЕМ ФУНКЦИЮ ПАМЯТИ
 @st.cache_resource(show_spinner=False)
@@ -682,6 +722,7 @@ TOOL_LABELS = {
     "web_search": ("🌐", "Поиск в интернете"),
     "analyze_image": ("🖼️", "Анализ фото"),
     "market_chart": ("📈", "График котировок"),
+    "get_weather": ("🌤️", "Погода"),
 }
 
 
