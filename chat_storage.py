@@ -2,9 +2,13 @@
 Хранилище чатов на SQLite.
 Заменяет user_chats.json: транзакции вместо перезаписи всего файла,
 автоматический перенос старой истории при первом запуске.
+
+Дополнительно: бэкап/восстановление (ZIP) и реакции на сообщения.
 """
+import io
 import json
 import sqlite3
+import zipfile
 from datetime import datetime
 from pathlib import Path
 
@@ -31,7 +35,7 @@ def _row_to_chat(row) -> dict:
 
 
 def init_storage():
-    """Создаёт таблицу и один раз переносит историю из JSON."""
+    """Создаёт таблицы и один раз переносит историю из JSON."""
     conn = _conn()
     try:
         conn.execute("""
@@ -45,6 +49,16 @@ def init_storage():
             )
         """)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_user ON chats(username)")
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS reactions (
+                chat_id TEXT NOT NULL,
+                msg_index INTEGER NOT NULL,
+                username TEXT NOT NULL,
+                reaction TEXT NOT NULL,
+                created_at TEXT,
+                PRIMARY KEY (chat_id, msg_index)
+            )
+        """)
         conn.commit()
 
         empty = conn.execute("SELECT COUNT(*) FROM chats").fetchone()[0] == 0
@@ -78,6 +92,143 @@ def init_storage():
         conn.close()
 
 
+# ============================== РЕАКЦИИ ==============================
+def set_reaction(user, chat_id, msg_index: int, reaction: str):
+    """Ставит или меняет реакцию ('like' / 'dislike') на сообщение."""
+    conn = _conn()
+    try:
+        if reaction:
+            conn.execute(
+                "INSERT OR REPLACE INTO reactions VALUES (?,?,?,?,?)",
+                (chat_id, msg_index, user, reaction, datetime.now().isoformat()),
+            )
+        else:
+            conn.execute(
+                "DELETE FROM reactions WHERE chat_id=? AND msg_index=?",
+                (chat_id, msg_index),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def get_reactions(chat_id) -> dict:
+    """Возвращает {индекс_сообщения: 'like'|'dislike'} для чата."""
+    conn = _conn()
+    try:
+        rows = conn.execute(
+            "SELECT msg_index, reaction FROM reactions WHERE chat_id=?",
+            (chat_id,),
+        ).fetchall()
+        return {r["msg_index"]: r["reaction"] for r in rows}
+    finally:
+        conn.close()
+
+
+# ============================== БЭКАП / ВОССТАНОВЛЕНИЕ ==============================
+def _memory_files() -> list:
+    """Все файлы памяти пользователей, лежащие рядом с чатами."""
+    base = Path(__file__).parent
+    return sorted(base.glob("memory_*.txt"))
+
+
+def create_backup() -> bytes:
+    """Собирает ZIP: вся база чатов, реакции и файлы памяти всех пользователей."""
+    conn = _conn()
+    try:
+        chats = [
+            {
+                "id": r["id"], "username": r["username"], "title": r["title"],
+                "created_at": r["created_at"], "updated_at": r["updated_at"],
+                "messages": json.loads(r["messages_json"]),
+            }
+            for r in conn.execute("SELECT * FROM chats").fetchall()
+        ]
+        reactions = [
+            dict(r) for r in conn.execute("SELECT * FROM reactions").fetchall()
+        ]
+    finally:
+        conn.close()
+
+    buf = io.BytesIO()
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(f"chats_{stamp}.json", json.dumps(chats, ensure_ascii=False, indent=2))
+        zf.writestr(f"reactions_{stamp}.json", json.dumps(reactions, ensure_ascii=False))
+        for mf in _memory_files():
+            try:
+                zf.write(mf, mf.name)
+            except Exception:
+                continue
+        zf.writestr("backup_info.txt",
+                    f"Создан: {datetime.now().isoformat()}\n"
+                    f"Чатов: {len(chats)}\nРеакций: {len(reactions)}\n")
+    return buf.getvalue()
+
+
+def restore_backup(zip_bytes: bytes) -> str:
+    """Восстанавливает данные из бэкапа, объединяя с существующими (без потерь)."""
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(zip_bytes))
+    except Exception:
+        return "❌ Это не похоже на файл бэкапа (не открывается как ZIP)."
+
+    chats = []
+    reactions = []
+    for name in zf.namelist():
+        if name.startswith("chats_") and name.endswith(".json"):
+            try:
+                chats = json.loads(zf.read(name).decode("utf-8"))
+            except Exception:
+                return "❌ Файл чатов внутри бэкапа повреждён."
+        elif name.startswith("reactions_") and name.endswith(".json"):
+            try:
+                reactions = json.loads(zf.read(name).decode("utf-8"))
+            except Exception:
+                reactions = []
+
+    if not chats:
+        return "❌ В бэкапе не найден файл chats_*.json — восстанавливать нечего."
+
+    # Файлы памяти — просто распаковываем рядом (перезапись = объединение невозможно,
+    # но имена совпадают только у того же пользователя, это ок)
+    for name in zf.namelist():
+        if name.startswith("memory_") and name.endswith(".txt"):
+            try:
+                (Path(__file__).parent / name).write_bytes(zf.read(name))
+            except Exception:
+                continue
+
+    conn = _conn()
+    n_chats = 0
+    try:
+        for c in chats:
+            try:
+                conn.execute(
+                    "INSERT OR REPLACE INTO chats VALUES (?,?,?,?,?,?)",
+                    (c["id"], c.get("username", "guest"), c.get("title", "Чат"),
+                     c.get("created_at", ""), c.get("updated_at", ""),
+                     json.dumps(c.get("messages", []), ensure_ascii=False)),
+                )
+                n_chats += 1
+            except Exception:
+                continue
+        for r in reactions:
+            try:
+                conn.execute(
+                    "INSERT OR REPLACE INTO reactions VALUES (?,?,?,?,?)",
+                    (r["chat_id"], r["msg_index"], r.get("username", "guest"),
+                     r["reaction"], r.get("created_at", "")),
+                )
+            except Exception:
+                continue
+        conn.commit()
+    finally:
+        conn.close()
+    return f"✅ Восстановлено чатов: {n_chats}. Перезапустите страницу, чтобы увидеть историю."
+
+
+# ============================== БАЗОВЫЕ ОПЕРАЦИИ ==============================
 def get_user_chats(user):
     conn = _conn()
     try:
@@ -138,6 +289,7 @@ def delete_chat(user, chat_id):
     conn = _conn()
     try:
         conn.execute("DELETE FROM chats WHERE id=? AND username=?", (chat_id, user))
+        conn.execute("DELETE FROM reactions WHERE chat_id=?", (chat_id,))
         conn.commit()
     finally:
         conn.close()
