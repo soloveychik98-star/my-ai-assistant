@@ -11,7 +11,9 @@
 - ReAct-цикл до REACT_MAX_STEPS шагов (многошаговые задачи),
 - экспертная комиссия: в режиме «Мышление» черновик проверяет «критик» (EXPERT_REVIEW_*),
 - кросс-чатовая память: сводка прошлых диалогов в промпте (CHAT_MEMORY_*),
-  текущий чат исключается по chat_id.
+  текущий чат исключается по chat_id,
+- напоминания пользователя в промпте (chat_storage.get_reminders_context),
+- режим «исследование»: многошаговый обзор темы по запросу (RESEARCH_EXTRA).
 """
 import base64
 import json
@@ -442,7 +444,7 @@ def trim_history(messages: list, budget: int = None) -> list:
     return result
 
 
-# ============================== КРОСС-ЧАТОВАЯ ПАМЯТЬ ==============================
+# ============================== КРОС-ЧАТОВАЯ ПАМЯТЬ ==============================
 def _cross_chat_memory(username, exclude_chat_id=None) -> str:
     """Сводка последних чатов пользователя: о чём он говорил ранее.
     exclude_chat_id — id текущего чата: он в сводку не попадает.
@@ -524,11 +526,37 @@ def _maybe_review(token, mode, api_messages, draft, temperature, tools_used):
     return reviewed
 
 
+# ============================== РЕЖИМ «ИССЛЕДОВАНИЕ» ==============================
+# Узкий триггер: «сделай обзор», «собери подборку», «подготовь исследование».
+# Слова «анализ/разбор» в триггер не включены, чтобы не путать с анализом таблиц и файлов.
+_RESEARCH_RE = re.compile(
+    r"(?:сделай|собери|подготовь|напиши|найди)\s+(?:мне\s+)?"
+    r"(?:кратк\w+\s+|полный\s+|подробн\w+\s+)?"
+    r"(?:обзор|исследование|подборку|дайджест)",
+    re.IGNORECASE,
+)
+
+
+def _is_research_request(text: str) -> bool:
+    return bool(_RESEARCH_RE.search(str(text or "")[:500]))
+
+
+def _append_research_mode(system: str, last_user_msg: str) -> str:
+    """Добавляет инструкцию исследовательского режима, если запрос на него похож."""
+    try:
+        if _is_research_request(last_user_msg):
+            from config import RESEARCH_EXTRA
+            system += RESEARCH_EXTRA
+    except Exception:
+        pass
+    return system
+
+
 # ============================== БЫСТРЫЕ ДЕЙСТВИЯ ==============================
 QUICK_ACTIONS = {
     "Короче": "Сократи этот ответ до 2–4 предложений, сохранив все ключевые факты и цифры. Не добавляй нового.",
     "Списком": "Перепиши этот ответ компактным маркированным списком. Сохрани факты и цифры, убери воду.",
-    "Проще": "Объясни этот ответ простыми словами, как человеку без специальной подготовки. Используйте понятные примеры.",
+    "Проще": "Объясни этот ответ простыми словами, как человеку без специальной подготовки. Используй понятные примеры.",
     "На английский": "Translate this answer into English. Keep the Markdown formatting. Output only the translation.",
 }
 
@@ -639,12 +667,14 @@ FUNCTION_MAP = {
     "python_exec": python_exec,
     "plot_chart": plot_chart,
     "analyze_data": analyze_data,
+    "save_reminder": None,   # заполняется ниже (лениво — импорт chat_storage внутри)
+    "read_url": None,
     "generate_image": generate_image,
 }
 
 
 def _build_system(mode: str, username: str = None, current_chat_id=None) -> str:
-    """Собирает системный промпт: база + режим + память пользователя + память о прошлых чатах."""
+    """Собирает системный промпт: база + режим + память пользователя + напоминания + память о прошлых чатах."""
     system = SYSTEM_PROMPT + MODE_EXTRA.get(mode, "")
     system += (
         "\n\nПРАВИЛА ОФОРМЛЕНИЯ ИСТОЧНИКОВ: Никогда не вставляй маркеры вроде "
@@ -662,6 +692,15 @@ def _build_system(mode: str, username: str = None, current_chat_id=None) -> str:
                 memory_content = f.read().strip()
             if memory_content:
                 system += f"\n\nВАЖНЫЕ ФАКТЫ О ПОЛЬЗОВАТЕЛЕ (используй их в ответе):\n{memory_content}"
+    except Exception:
+        pass
+
+    # Напоминания: просроченные и ближайшие — бот напомнит сам
+    try:
+        from chat_storage import get_reminders_context
+        rem_ctx = get_reminders_context(username or st.session_state.get("username"))
+        if rem_ctx:
+            system += rem_ctx
     except Exception:
         pass
 
@@ -687,14 +726,16 @@ def _append_knowledge(system: str, query: str, username: str = None) -> str:
 
 
 def _prepare_api_messages(messages, mode, username=None, chat_id=None):
-    """Общая подготовка: системный промпт + память + RAG + обрезанная история
-    по бюджету символов (MAX_CONTEXT_CHARS) и числу сообщений (TRIM_KEEP_LAST_N).
-    chat_id передаётся в кросс-чатовую память, чтобы исключить текущий чат."""
+    """Общая подготовка: системный промпт + память + RAG + режим исследования +
+    обрезанная история по бюджету символов (MAX_CONTEXT_CHARS) и числу сообщений
+    (TRIM_KEEP_LAST_N). chat_id передаётся в кросс-чатовую память, чтобы исключить
+    текущий чат."""
     current_chat_id = _resolve_chat_id(chat_id)
     system = _build_system(mode, username, current_chat_id)
     last_user_msg = next(
         (m["content"] for m in reversed(messages) if m["role"] == "user"), ""
     )
+    system = _append_research_mode(system, last_user_msg)
     system = _append_knowledge(system, last_user_msg, username)
     recent = trim_history(trim_file_payloads([m for m in messages if m["role"] != "system"]))
     api_messages = [{"role": "system", "content": system}]
@@ -705,10 +746,14 @@ def _prepare_api_messages(messages, mode, username=None, chat_id=None):
 def _run_tool(name: str, args: dict):
     """Исполняет инструмент с защитой от кривых аргументов и огромных результатов."""
     if name in FUNCTION_MAP:
-        try:
-            result = FUNCTION_MAP[name](**args)
-        except TypeError:
-            result = FUNCTION_MAP[name]()
+        fn = FUNCTION_MAP[name]
+        if fn is None:
+            result = f"Функция '{name}' временно недоступна"
+        else:
+            try:
+                result = fn(**args)
+            except TypeError:
+                result = fn()
     else:
         result = f"Функция '{name}' не найдена"
     text = str(result)
