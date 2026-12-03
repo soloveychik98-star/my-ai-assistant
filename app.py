@@ -69,10 +69,12 @@ if shield is None:
 
 
 # ============================== ОФОРМЛЕНИЕ ОТВЕТА ==============================
-def polish_answer(text: str) -> str:
-    text = re.sub(
-        r"\[\s*(?:sources?|ref(?:erences?)?|источники?|цитаты?)\s*=\s*[^\]]*\]",
-        "", text, flags=re.IGNORECASE,
+def _autolink_urls(text: str) -> str:
+    """Превращает голые URL в кликабельные ссылки для Markdown."""
+    return re.sub(
+        r"(?<![(\[])https?://[^\s<>\"'\)]+",
+        lambda m: "<" + m.group(0).rstrip(".,;:") + ">",
+        text,
     )
     text = re.sub(r"\[\s*\d+(?:\s*,\s*\d+)*\s*\]", "", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
@@ -326,7 +328,7 @@ def _assistant_bubble_html(content, tools=None, charts=None):
         for c in (charts or [])
     )
     md_text = md_lib.markdown(
-        polish_answer(content),
+        _autolink_urls(polish_answer(content)),
         extensions=["tables", "fenced_code", "nl2br"],
     )
     return (
@@ -914,6 +916,7 @@ if st.session_state.pending_answer:
             )
             _start_worker(api_msgs, st.session_state.thinking_mode,
                           st.session_state.current_chat_id)
+            st.session_state.pop("_stop_requested", None)
         poll_generation()
     else:
         render_typing()
@@ -1013,6 +1016,80 @@ with st.container(key="composer"):
         with st.container(key="mic_wrap_on" if st.session_state.show_voice else "mic_wrap"):
             mic_clicked = st.button("🎙", key="btn_mic", help="Записать голосовое")
 
+# ============================== КОМПОЗЕР ==============================
+with st.container(key="composer"):
+
+    chips = []
+    if st.session_state.pending_file is not None:
+        chips.append(("chip_file", f"{st.session_state.pending_file.name}  ✕", "file"))
+    if st.session_state.pending_audio is not None:
+        chips.append(("chip_audio", "Голосовое готово  ✕", "audio"))
+    detach = None
+    if chips:
+        chip_cols = st.columns(len(chips))
+        for col, (key, label, kind) in zip(chip_cols, chips):
+            with col:
+                if st.button(label, key=key, help="Открепить"):
+                    detach = kind
+
+    c_plus, c_text, c_mode, c_send, c_mic = st.columns(
+        [0.08, 0.50, 0.14, 0.08, 0.20], vertical_alignment="center", gap="small"
+    )
+
+    with c_plus:
+        with st.container(key="plus_up"):
+            up = st.file_uploader(
+                "Файл",
+                type=["txt", "md", "py", "js", "html", "css", "json", "csv", "xml",
+                      "yaml", "yml", "log", "pdf", "docx", "xlsx", "xls",
+                      "jpg", "jpeg", "png", "webp", "bmp"],
+                key=f"file_up_{st.session_state.up_nonce}",
+                label_visibility="collapsed",
+            )
+            if up is not None:
+                if len(up.getvalue()) / (1024 * 1024) > 10:
+                    st.error("Файл больше 10 МБ")
+                    st.session_state.pending_file = None
+                else:
+                    st.session_state.pending_file = up
+            else:
+                st.session_state.pending_file = None
+
+    with c_text:
+        user_input = st.text_input(
+            "Сообщение", placeholder="Задайте вопрос…",
+            key=f"user_text_{st.session_state.up_nonce}",
+            label_visibility="collapsed",
+        )
+
+    with c_mode:
+        with st.container(key="mode_wrap"):
+            with st.popover(st.session_state.thinking_mode, use_container_width=True):
+                with st.container(key="mode_menu"):
+                    for i, mname in enumerate(MODES):
+                        active = mname == st.session_state.thinking_mode
+                        item_key = f"mode_on_{i}" if active else f"mode_{i}"
+                        with st.container(key=item_key):
+                            if st.button(mname, key=f"pick_mode_{i}", use_container_width=True):
+                                st.session_state.thinking_mode = mname
+                                st.rerun()
+
+    with c_send:
+        with st.container(key="send_wrap"):
+            send_clicked = st.button("↑", key="btn_send", help="Отправить")
+
+    with c_mic:
+        with st.container(key="mic_up"):
+            if hasattr(st, "audio_input"):
+                audio = st.audio_input("Запись", key=f"audio_rec_{st.session_state.up_nonce}",
+                                       label_visibility="collapsed")
+            else:
+                audio = None
+            if audio is not None:
+                st.session_state.pending_audio = audio
+                st.session_state.up_nonce += 1
+                st.rerun()
+
 # ============================== ОБРАБОТКА ==============================
 if logo_nav_clicked or logo_side_clicked:
     start_fresh_chat()
@@ -1028,18 +1105,8 @@ if detach == "audio":
     st.session_state.up_nonce += 1
     st.rerun()
 
-if plus_clicked:
-    st.session_state.show_attach = not st.session_state.show_attach
-    st.session_state.show_voice = False
-    st.rerun()
-
-if mic_clicked:
-    st.session_state.show_voice = not st.session_state.show_voice
-    st.session_state.show_attach = False
-    st.rerun()
-
 if send_clicked:
-    text = (st.session_state.get(f"user_text_{st.session_state.up_nonce}") or "").strip()
+    text = (user_input or "").strip()
     fname, file_text, image_bytes = None, None, None
 
     # Ограничение длины сообщения для экономии токенов
@@ -1095,7 +1162,5 @@ if send_clicked:
         queue_user_message(display, full=full, attachment=fname)
         st.session_state.pending_file = None
         st.session_state.pending_audio = None
-        st.session_state.show_attach = False
-        st.session_state.show_voice = False
         st.session_state.up_nonce += 1
         st.rerun()
