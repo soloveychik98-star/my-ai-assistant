@@ -23,11 +23,7 @@ logging.basicConfig(
 logger = logging.getLogger("assistant")
 from datetime import datetime, date, timedelta
 from pathlib import Path
-try:
-    from styles import CSS_STYLE, CSS_EXTRAS, CSS_THEME_DARK
-except ImportError:
-    from styles import CSS_STYLE, CSS_THEME_DARK
-    CSS_EXTRAS = ""
+from styles import CSS_STYLE, CSS_EXTRAS, CSS_THEME_DARK
 
 import streamlit.components.v1 as components
 
@@ -823,21 +819,29 @@ for i, m in enumerate(visible):
     if text:
         render_message(m["role"], text, attachment=m.get("attachment"),
                        tools=m.get("tools"), charts=m.get("charts"))
-    # Действия под ответами ассистента
+    # Действия под ответами ассистента: реакции и быстрые действия в одном ряду
     if (m["role"] == "assistant" and (m.get("content") or "").strip()
             and not st.session_state.pending_answer):
         is_last = (i == len(visible) - 1)
         chat_id = st.session_state.current_chat_id
         cur = reactions_map.get(i)
 
-        rc1, rc2 = st.columns([0.04, 0.04], vertical_alignment="center", gap="small")
-        with rc1:
+        if is_last and not _worker["running"]:
+            a1, a2, a3, a4, a5, a6, a7, a8 = st.columns(
+                [0.045, 0.045, 0.115, 0.115, 0.10, 0.065, 0.045, 0.47],
+                vertical_alignment="center", gap="small",
+            )
+        else:
+            a1, a2 = st.columns([0.045, 0.045], vertical_alignment="center", gap="small")
+            a3 = a4 = a5 = a6 = a7 = None
+
+        with a1:
             with st.container(key="react_like_on" if cur == "like" else "react_like"):
                 if st.button(" ", key=f"rlike_{chat_id}_{i}", help="Полезно"):
                     set_reaction(st.session_state.username, chat_id, i,
                                  None if cur == "like" else "like")
                     st.rerun()
-        with rc2:
+        with a2:
             with st.container(key="react_dislike_on" if cur == "dislike" else "react_dislike"):
                 if st.button(" ", key=f"rdis_{chat_id}_{i}", help="Не полезно"):
                     set_reaction(st.session_state.username, chat_id, i,
@@ -845,10 +849,7 @@ for i, m in enumerate(visible):
                     st.rerun()
 
         if is_last and not _worker["running"]:
-            q1, q2, q3, q4, q5, q6 = st.columns(
-                [0.12, 0.12, 0.11, 0.08, 0.05, 0.52], vertical_alignment="center", gap="small"
-            )
-            for qcol, action_name in zip((q1, q2, q3, q4), QA_LABELS.keys()):
+            for qcol, action_name in zip((a3, a4, a5, a6), QA_LABELS.keys()):
                 with qcol:
                     with st.container(key=QA_KEYS[action_name]):
                         if st.button(QA_LABELS[action_name], key=f"qa_{chat_id}_{action_name}"):
@@ -862,7 +863,7 @@ for i, m in enumerate(visible):
                             update_chat(st.session_state.username, chat_id,
                                         st.session_state.messages)
                             st.rerun()
-            with q5:
+            with a7:
                 with st.container(key="tts_wrap"):
                     if st.button(" ", key=f"tts_{chat_id}_{i}", help="Озвучить ответ"):
                         st.session_state.tts_idx = i
@@ -936,53 +937,33 @@ if st.session_state.pending_answer:
 with st.container(key="composer"):
 
     if st.session_state.show_attach:
-        with st.container(key="attach_box"):
-            h1, h2 = st.columns([0.8, 0.2], vertical_alignment="center")
-            with h1:
-                st.markdown('<div class="panel-head"><span class="pdot" style="background:#6d5efc;"></span>Прикрепить файл</div>', unsafe_allow_html=True)
-            with h2:
-                st.markdown('<div class="panel-close">', unsafe_allow_html=True)
-                if st.button("Свернуть", key="close_attach_btn", use_container_width=True):
-                    st.session_state.show_attach = False
-                    st.rerun()
-                st.markdown('</div>', unsafe_allow_html=True)
-            up = st.file_uploader(
-                "Файл",
-                type=["txt", "md", "py", "js", "html", "css", "json", "csv", "xml",
-                      "yaml", "yml", "log", "pdf", "docx", "xlsx", "xls",
-                      "jpg", "jpeg", "png", "webp", "bmp"],
-                key=f"file_up_{st.session_state.up_nonce}",
-                label_visibility="collapsed",
-            )
-            if up is not None:
-                if len(up.getvalue()) / (1024 * 1024) > 10:
-                    st.error("Файл больше 10 МБ")
-                    st.session_state.pending_file = None
-                else:
-                    st.session_state.pending_file = up
-            else:
+        up = st.file_uploader(
+            "Файл",
+            type=["txt", "md", "py", "js", "html", "css", "json", "csv", "xml",
+                  "yaml", "yml", "log", "pdf", "docx", "xlsx", "xls",
+                  "jpg", "jpeg", "png", "webp", "bmp"],
+            key=f"file_up_{st.session_state.up_nonce}",
+            label_visibility="collapsed",
+        )
+        if up is not None:
+            if len(up.getvalue()) / (1024 * 1024) > 10:
+                st.error("Файл больше 10 МБ")
                 st.session_state.pending_file = None
+            else:
+                st.session_state.pending_file = up
+        else:
+            st.session_state.pending_file = None
 
     if st.session_state.show_voice:
-        with st.container(key="voice_box"):
-            h1, h2 = st.columns([0.8, 0.2], vertical_alignment="center")
-            with h1:
-                st.markdown('<div class="panel-head"><span class="pdot" style="background:#c026d3;"></span>Голосовое сообщение</div>', unsafe_allow_html=True)
-            with h2:
-                st.markdown('<div class="panel-close">', unsafe_allow_html=True)
-                if st.button("Свернуть", key="close_voice_btn", use_container_width=True):
-                    st.session_state.show_voice = False
-                    st.rerun()
-                st.markdown('</div>', unsafe_allow_html=True)
-            if hasattr(st, "audio_input"):
-                audio = st.audio_input("Запись", key=f"audio_rec_{st.session_state.up_nonce}", label_visibility="collapsed")
-            else:
-                audio = st.file_uploader("Аудио WAV", type=["wav"], key=f"audio_rec_{st.session_state.up_nonce}", label_visibility="collapsed")
-            if audio is not None:
-                st.session_state.pending_audio = audio
-                st.markdown('<div class="voice-ok">● Запись готова — нажмите стрелку</div>', unsafe_allow_html=True)
-            else:
-                st.session_state.pending_audio = None
+        if hasattr(st, "audio_input"):
+            audio = st.audio_input("Запись", key=f"audio_rec_{st.session_state.up_nonce}", label_visibility="collapsed")
+        else:
+            audio = st.file_uploader("Аудио WAV", type=["wav"], key=f"audio_rec_{st.session_state.up_nonce}", label_visibility="collapsed")
+        if audio is not None:
+            st.session_state.pending_audio = audio
+            st.caption("● Запись готова — нажмите стрелку")
+        else:
+            st.session_state.pending_audio = None
 
     chips = []
     if st.session_state.pending_file is not None:
@@ -997,8 +978,8 @@ with st.container(key="composer"):
                 if st.button(label, key=key, help="Открепить"):
                     detach = kind
 
-    c_plus, c_text, c_mode, c_mic = st.columns(
-        [0.09, 0.64, 0.18, 0.09], vertical_alignment="center", gap="small"
+    c_plus, c_text, c_mode, c_send, c_mic = st.columns(
+        [0.09, 0.58, 0.14, 0.09, 0.10], vertical_alignment="center", gap="small"
     )
 
     with c_plus:
@@ -1006,17 +987,11 @@ with st.container(key="composer"):
             plus_clicked = st.button("＋", key="btn_plus", help="Прикрепить файл")
 
     with c_text:
-        with st.form(key="chat_form", clear_on_submit=True, border=False):
-            f1, f2 = st.columns([0.86, 0.14], vertical_alignment="center", gap="small")
-            with f1:
-                user_input = st.text_input(
-                    "Сообщение", placeholder="Задайте вопрос…",
-                    key=f"user_text_{st.session_state.up_nonce}",
-                    label_visibility="collapsed",
-                )
-            with f2:
-                with st.container(key="send_wrap"):
-                    send_clicked = st.form_submit_button("↑")
+        user_input = st.text_input(
+            "Сообщение", placeholder="Задайте вопрос…",
+            key=f"user_text_{st.session_state.up_nonce}",
+            label_visibility="collapsed",
+        )
 
     with c_mode:
         with st.container(key="mode_wrap"):
@@ -1029,6 +1004,10 @@ with st.container(key="composer"):
                             if st.button(mname, key=f"pick_mode_{i}", use_container_width=True):
                                 st.session_state.thinking_mode = mname
                                 st.rerun()
+
+    with c_send:
+        with st.container(key="send_wrap"):
+            send_clicked = st.button("↑", key="btn_send", help="Отправить")
 
     with c_mic:
         with st.container(key="mic_wrap_on" if st.session_state.show_voice else "mic_wrap"):
@@ -1060,7 +1039,7 @@ if mic_clicked:
     st.rerun()
 
 if send_clicked:
-    text = (user_input or "").strip()
+    text = (st.session_state.get(f"user_text_{st.session_state.up_nonce}") or "").strip()
     fname, file_text, image_bytes = None, None, None
 
     # Ограничение длины сообщения для экономии токенов
