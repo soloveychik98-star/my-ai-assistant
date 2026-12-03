@@ -295,23 +295,23 @@ if HAS_STREAMING:
         if _worker["running"]:
             partial = _worker["partial"]
             if partial:
-                box.markdown(_assistant_bubble_html(partial))
+                box.markdown(_assistant_bubble_html(partial), unsafe_allow_html=True)
             else:
-                box.markdown(_typing_bubble_html())
+                box.markdown(_typing_bubble_html(), unsafe_allow_html=True)
             if st.button("⏹ Остановить", key="btn_stop_gen", use_container_width=False):
                 st.session_state["_stop_requested"] = True
         else:
-            box.markdown(_typing_bubble_html())
+            box.markdown(_typing_bubble_html(), unsafe_allow_html=True)
         if _worker["done"]:
             if _worker["result"]:
                 charts = st.session_state.get("_pending_charts", [])
                 box.markdown(_assistant_bubble_html(_worker["result"],
-                                                    tools=_worker["tools"], charts=charts))
+                                                    tools=_worker["tools"], charts=charts),
+                             unsafe_allow_html=True)
             _finalize_worker()
 else:
     def poll_generation():
         pass
-
 
 # ============================== РЕНДЕР ==============================
 def _typing_bubble_html():
