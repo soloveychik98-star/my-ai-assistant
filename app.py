@@ -639,7 +639,7 @@ with st.sidebar:
         "Стиль ответа", STYLE_MODES,
         key="style_pick", label_visibility="collapsed",
     )
-    st.session_state.quiz_mode = st.toggle("🎯 Режим викторины", key="quiz_toggle")
+        theme_label = "Тема: тёмная" if st.session_state.theme == "Светлая" else "Тема: светлая"
     with st.container(key="theme_toggle"):
         theme_label = "🌙 Тёмная тема" if st.session_state.theme == "Светлая" else "☀️ Светлая тема"
         if st.button(theme_label, key="theme_btn", use_container_width=True):
