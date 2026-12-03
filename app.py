@@ -559,38 +559,49 @@ def get_best_model(token: str) -> str:
     return available[0] if available else "GigaChat"
 
 
-def call_api(token, messages, functions=None, temperature=0.7):
-    """Отправляет запрос в GigaChat. Модель выбирается автоматически."""
+def call_api_stream(token, messages, functions=None, temperature=0.7):
+    """Потоковая версия call_api. Возвращает генератор чанков."""
     best = get_best_model(token)
-    # Запасные варианты на случай, если основная модель вдруг отвалится
-    models_to_try = [best] + [m for m in ("GigaChat", "GigaChat-2") if m != best]
-
     payload = {
         "model": best,
         "messages": messages,
         "temperature": temperature,
         "max_tokens": 4096,
+        "stream": True  # <--- Включаем поток
     }
     if functions:
         payload["functions"] = functions
         payload["function_call"] = "auto"
 
-    last_error = ""
-    for model in models_to_try:
-        payload["model"] = model
-        resp = requests.post(
-            "https://api.giga.chat/v1/chat/completions",
-            headers={
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-                "Authorization": "Bearer " + token,
-                "RqUID": str(uuid.uuid4()),
-                "User-Agent": "Mozilla/5.0",
-            },
-            json=payload, verify=CA_BUNDLE, timeout=120,
-        )
-        if resp.status_code == 200:
-            return resp.json()
+    resp = requests.post(
+        "https://api.giga.chat/v1/chat/completions",
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "Authorization": "Bearer " + token,
+            "RqUID": str(uuid.uuid4()),
+            "User-Agent": "Mozilla/5.0",
+        },
+        json=payload, verify=CA_BUNDLE, timeout=120, stream=True
+    )
+    if resp.status_code != 200:
+        raise Exception(f"REST API error: {resp.status_code} — {resp.text[:300]}")
+
+    for line in resp.iter_lines():
+        if line:
+            line = line.decode("utf-8")
+            if line.startswith("data: "):
+                data_str = line[6:]
+                if data_str.strip() == "[DONE]":
+                    break
+                try:
+                    chunk = json.loads(data_str)
+                    delta = chunk["choices"][0].get("delta", {})
+                    content = delta.get("content")
+                    if content:
+                        yield content
+                except Exception:
+                    continue
 
         last_error = f"{resp.status_code} — {resp.text[:300]}"
 
@@ -1015,27 +1026,54 @@ for m in visible:
 if st.session_state.pending_answer:
     st.session_state.pending_answer = False
     st.session_state["_pending_charts"] = []
-    render_typing()
-
+    
+    # Проверяем, есть ли картинка (анализ фото)
     img = st.session_state.pop("pending_image", None)
     if img and img.get("chat_id") == st.session_state.current_chat_id:
         last_user = next((m for m in reversed(st.session_state.messages) if m["role"] == "user"), {})
         question = last_user.get("display") or "Опиши подробно, что изображено."
         answer = analyze_image(img["bytes"], img.get("name", "image.jpg"), question)
         tools_used = ["analyze_image"]
+        # Добавляем ответ как обычно
+        st.session_state.messages.append({"role": "assistant", "content": answer, "tools": tools_used})
+        update_chat(st.session_state.username, st.session_state.current_chat_id, st.session_state.messages)
+        st.rerun()
     else:
-        with st.spinner("Ассистент думает..."):
-            answer, tools_used = call_gigachat_with_tools(
-                st.session_state.messages, mode=st.session_state.thinking_mode
-            )
-
-    charts = st.session_state.pop("_pending_charts", [])
-    msg = {"role": "assistant", "content": answer, "tools": tools_used}
-    if charts:
-        msg["charts"] = charts
-    st.session_state.messages.append(msg)
-    update_chat(st.session_state.username, st.session_state.current_chat_id, st.session_state.messages)
-    st.rerun()
+        # ПОТОКОВЫЙ ВЫВОД
+        try:
+            token = get_gigachat_token()
+            # Собираем сообщения (с памятью и RAG)
+            system = SYSTEM_PROMPT + MODE_EXTRA.get(st.session_state.thinking_mode, "")
+            if os.path.exists("memory.txt"):
+                with open("memory.txt", "r", encoding="utf-8") as f:
+                    memory = f.read().strip()
+                if memory:
+                    system += f"\n\nВАЖНЫЕ ФАКТЫ:\n{memory}"
+            
+            api_messages = [{"role": "system", "content": system}]
+            api_messages += [{"role": m["role"], "content": m.get("content", "")} for m in st.session_state.messages if m["role"] != "system"]
+            
+            # Показываем "печатает..." и начинаем поток
+            with st.spinner("Ассистент печатает..."):
+                # Используем st.write_stream — это встроенная магия Streamlit
+                def stream_generator():
+                    for chunk in call_api_stream(token, api_messages, temperature=0.7):
+                        yield chunk
+                
+                full_response = st.write_stream(stream_generator())
+            
+            # Сохраняем готовый ответ
+            st.session_state.messages.append({"role": "assistant", "content": full_response, "tools": []})
+            update_chat(st.session_state.username, st.session_state.current_chat_id, st.session_state.messages)
+            st.rerun()
+            
+        except Exception as e:
+            st.error(f"Ошибка потокового вывода: {e}")
+            # Fallback на обычный метод, если поток упал
+            answer, tools_used = call_gigachat_with_tools(st.session_state.messages, mode=st.session_state.thinking_mode)
+            st.session_state.messages.append({"role": "assistant", "content": answer, "tools": tools_used})
+            update_chat(st.session_state.username, st.session_state.current_chat_id, st.session_state.messages)
+            st.rerun()
 
 # ============================== КОМПОЗЕР ==============================
 with st.container(key="composer"):
