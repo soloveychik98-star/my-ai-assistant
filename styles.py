@@ -410,7 +410,6 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
     box-shadow: 0 8px 20px rgba(109,94,252,.3);
 }
 [data-testid="stToast"] { border-radius: 14px !important; border: 1px solid var(--line) !important; }
-</style>
 /* Markdown-контент внутри пузырей */
 .bubble h1, .bubble h2, .bubble h3, .bubble h4 {
     margin: .7em 0 .35em; line-height: 1.3; font-weight: 700; color: var(--ink);
