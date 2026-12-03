@@ -56,6 +56,9 @@ for _kwargs in (
         break
     except Exception:
         continue
+if shield is None:
+    st.warning("🛡️ Система безопасности промптов не инициализирована — проверки сообщений отключены.")
+
 
 # ============================== КЛЮЧИ / ПРОМПТ ==============================
 SYSTEM_PROMPT = """
@@ -632,8 +635,10 @@ def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
         
                 # 2. Читаем сохраненную память и добавляем её в контекст
         try:
-            if os.path.exists("memory.txt"):
-                with open("memory.txt", "r", encoding="utf-8") as f:
+            from tools import _memory_path
+            memory_file = _memory_path()
+            if memory_file.exists():
+                with open(memory_file, "r", encoding="utf-8") as f:
                     memory_content = f.read().strip()
                 if memory_content:
                     system += f"\n\nВАЖНЫЕ ФАКТЫ О ПОЛЬЗОВАТЕЛЕ (используй их в ответе):\n{memory_content}"
