@@ -574,7 +574,7 @@ def _stream_chat(token, api_messages, functions, temperature, on_delta=None):
     ) as resp:
         if resp.status_code != 200:
             raise Exception(f"REST API error: {resp.status_code} — {resp.text[:300]}")
-
+        resp.encoding = "utf-8"
         for raw in resp.iter_lines(decode_unicode=True):
             if st.session_state.get("_stop_requested"):
                 stopped = True
