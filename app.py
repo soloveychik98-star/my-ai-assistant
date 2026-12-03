@@ -760,11 +760,11 @@ with st.container(key="topnav"):
     with n3:
         t1, t2 = st.columns([0.42, 0.58], vertical_alignment="center", gap="small")
         with t1:
-            theme_short = "Тема" if st.session_state.theme == "Светлая" else "Тема"
-            theme_btn_clicked = st.button(
-                theme_short, key="nav_theme_btn",
-                help="Тёмная тема" if st.session_state.theme == "Светлая" else "Светлая тема",
-            )
+            with st.container(key="nav_theme_wrap"):
+                theme_btn_clicked = st.button(
+                    "Тема", key="nav_theme_btn",
+                    help="Тёмная тема" if st.session_state.theme == "Светлая" else "Светлая тема",
+                )
         with t2:
             with st.container(key="nav_chats_wrap"):
                 chats_btn_clicked = st.button("Чаты", key="open_chats_btn", help="История чатов")
