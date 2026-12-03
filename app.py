@@ -43,11 +43,14 @@ from config import (
     AUTH_ENABLED, APP_ACCESS_PASSWORD, MAX_NAME_LEN,
     MAX_LOGIN_ATTEMPTS, LOGIN_WINDOW_SEC,
     TRIM_KEEP_LAST_N,
+    METRICS_ENABLED, METRICS_WINDOW_HOURS, METRICS_TOP_TOOLS,
 )
 from gigachat_api import (
     call_gigachat_with_tools, call_gigachat_with_tools_stream,
     call_gigachat_quick_action, analyze_image, QUICK_ACTIONS,
+    maybe_update_chat_summary,
 )
+import metrics_store
 from prompt_shield import PromptShieldEngine
 from file_handlers import extract_text_from_file, transcribe_audio, extract_full_text
 from rag import add_user_document, list_user_documents, delete_user_document
@@ -292,6 +295,8 @@ def _start_worker(api_msgs, mode, chat_id):
         ctx = get_script_run_ctx() if get_script_run_ctx else None
     except Exception:
         ctx = None
+    # Снимок сообщений — для смысловой памяти (в фоне, без гонки с UI)
+    msgs_snapshot = [dict(m) for m in api_msgs]
 
     def target():
         try:
@@ -310,6 +315,12 @@ def _start_worker(api_msgs, mode, chat_id):
         except Exception as e:
             _worker["result"] = f"❌ Ошибка GigaChat: {e}"
             _worker["tools"] = []
+        # Смысловая память: сжимаем диалог в сводку ДО финализации,
+        # чтобы финализация не обогнала запись сводки (гонка с rerun).
+        try:
+            maybe_update_chat_summary(st.session_state.username, chat_id, msgs_snapshot)
+        except Exception:
+            pass
         _worker["done"] = True
         _worker["running"] = False
 
@@ -847,6 +858,41 @@ with st.sidebar:
         pass
 
     st.markdown("<hr>", unsafe_allow_html=True)
+    st.markdown('<div class="sidebar-title">Метрики здоровья</div>', unsafe_allow_html=True)
+    if METRICS_ENABLED:
+        try:
+            stats = metrics_store.get_daily_stats(METRICS_WINDOW_HOURS)
+        except Exception:
+            stats = None
+        if stats and stats["replies"]:
+            st.markdown(
+                f'<div class="memory-count">За {METRICS_WINDOW_HOURS} ч:</div>',
+                unsafe_allow_html=True,
+            )
+            st.markdown(
+                f'<div class="memory-fact">💬 Ответов: <b>{stats["replies"]}</b> · '
+                f'Ошибок: <b>{stats["errors"]}</b></div>',
+                unsafe_allow_html=True,
+            )
+            st.markdown(
+                f'<div class="memory-fact">⏱ Среднее время ответа: '
+                f'<b>{stats["avg_ms"] / 1000:.1f} с</b></div>',
+                unsafe_allow_html=True,
+            )
+            if stats["tools"]:
+                top = ", ".join(
+                    f"{TOOL_LABELS.get(name, ('ƒ', name))[1]} ×{n}"
+                    for name, n in stats["tools"].most_common(METRICS_TOP_TOOLS)
+                )
+                st.markdown(f'<div class="memory-fact">🛠 {html.escape(top)}</div>', unsafe_allow_html=True)
+            if stats["last_reply_at"]:
+                st.caption(f"Последний ответ: {datetime.fromtimestamp(stats['last_reply_at']).strftime('%H:%M')}")
+        else:
+            st.caption(f"Пока нет данных за {METRICS_WINDOW_HOURS} ч. Они появятся после первых ответов.")
+    else:
+        st.caption("Метрики отключены (METRICS_ENABLED = False в config.py)")
+
+    st.markdown("<hr>", unsafe_allow_html=True)
     st.markdown('<div class="sidebar-title">Данные и бэкап</div>', unsafe_allow_html=True)
     if st.button("⬇ Подготовить бэкап", key="backup_prep", use_container_width=True):
         try:
@@ -1183,11 +1229,11 @@ with st.container(key="composer"):
         with st.container(key="mode_wrap"):
             with st.popover(st.session_state.thinking_mode, use_container_width=True):
                 with st.container(key="mode_menu"):
-                    for i, mname in enumerate(MODES):
+                    for mi, mname in enumerate(MODES):
                         active = mname == st.session_state.thinking_mode
-                        item_key = f"mode_on_{i}" if active else f"mode_{i}"
+                        item_key = f"mode_on_{mi}" if active else f"mode_{mi}"
                         with st.container(key=item_key):
-                            if st.button(mname, key=f"pick_mode_{i}", use_container_width=True):
+                            if st.button(mname, key=f"pick_mode_{mi}", use_container_width=True):
                                 st.session_state.thinking_mode = mname
                                 st.rerun()
 
