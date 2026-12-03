@@ -201,6 +201,7 @@ FUNCTION_MAP = {
     "web_search": web_search,
     "save_memory": save_memory,
     "market_chart": market_chart,
+    "get_weather": get_weather,
 }
 
 TOOL_LABELS = {
@@ -562,6 +563,7 @@ def get_best_model(token: str) -> str:
 def call_api(token, messages, functions=None, temperature=0.7):
     """Отправляет запрос в GigaChat. Модель выбирается автоматически."""
     best = get_best_model(token)
+    # Запасные варианты на случай, если основная модель вдруг отвалится
     models_to_try = [best] + [m for m in ("GigaChat", "GigaChat-2") if m != best]
 
     payload = {
@@ -594,12 +596,14 @@ def call_api(token, messages, functions=None, temperature=0.7):
         last_error = f"{resp.status_code} — {resp.text[:300]}"
 
         if resp.status_code in (401, 403):
+            # Проблема в токене — сбрасываем его, перебор моделей не поможет
             _token_store().clear()
             break
         if resp.status_code == 404:
+            # Модель недоступна — сбрасываем кэш и пробуем следующую
             st.session_state.pop("gc_models", None)
             continue
-        break
+        break  # прочие ошибки — перебор бессмысленен
 
     raise Exception(f"REST API error: {last_error}")
 
@@ -1012,18 +1016,27 @@ for m in visible:
 if st.session_state.pending_answer:
     st.session_state.pending_answer = False
     st.session_state["_pending_charts"] = []
-    
-    # Проверяем, есть ли картинка (анализ фото)
+    render_typing()
+
     img = st.session_state.pop("pending_image", None)
     if img and img.get("chat_id") == st.session_state.current_chat_id:
         last_user = next((m for m in reversed(st.session_state.messages) if m["role"] == "user"), {})
         question = last_user.get("display") or "Опиши подробно, что изображено."
         answer = analyze_image(img["bytes"], img.get("name", "image.jpg"), question)
         tools_used = ["analyze_image"]
-        # Добавляем ответ как обычно
-        st.session_state.messages.append({"role": "assistant", "content": answer, "tools": tools_used})
-        update_chat(st.session_state.username, st.session_state.current_chat_id, st.session_state.messages)
-        st.rerun()
+    else:
+        with st.spinner("Ассистент думает..."):
+            answer, tools_used = call_gigachat_with_tools(
+                st.session_state.messages, mode=st.session_state.thinking_mode
+            )
+
+    charts = st.session_state.pop("_pending_charts", [])
+    msg = {"role": "assistant", "content": answer, "tools": tools_used}
+    if charts:
+        msg["charts"] = charts
+    st.session_state.messages.append(msg)
+    update_chat(st.session_state.username, st.session_state.current_chat_id, st.session_state.messages)
+    st.rerun()
     else:
         # ПОТОКОВЫЙ ВЫВОД
         try:
