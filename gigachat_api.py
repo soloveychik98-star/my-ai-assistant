@@ -31,6 +31,98 @@ OAUTH_ENDPOINTS = (
 )
 GIGACHAT_SCOPES = ("GIGACHAT_API_PERS", "GIGACHAT_API_CORP")
 @st.cache_resource(show_spinner=False)
+def get_gigachat_token():
+    """Получает токен. При провале показывает отчёт по КАЖДОЙ попытке."""
+    raw_key = (GIGACHAT_AUTH_KEY or "").strip()
+    if len(raw_key) < 10:
+        raise Exception(
+            f"Ключ GigaChat не найден или слишком короткий (длина {len(raw_key)}). "
+            "Проверьте Streamlit → Settings → Secrets → GIGACHAT_KEY."
+        )
+
+    store = _token_store()
+    if store.get("token") and time.time() < store.get("exp", 0) - 90:
+        return store["token"]
+
+                # 2. Читаем сохраненную память и добавляем её в контекст
+        try:
+            from tools import _memory_path
+            memory_file = _memory_path()
+            if memory_file.exists():
+                with open(memory_file, "r", encoding="utf-8") as f:
+                    memory_content = f.read().strip()
+                if memory_content:
+                    system += f"\n\nВАЖНЫЕ ФАКТЫ О ПОЛЬЗОВАТЕЛЕ (используй их в ответе):\n{memory_content}"
+        except Exception:
+            pass
+
+                # 3. Ищем информацию в базе знаний (RAG)
+        try:
+            last_user_msg = next(
+                (m["content"] for m in reversed(messages) if m["role"] == "user"),
+                "",
+            )
+            if last_user_msg.strip():
+                knowledge = get_knowledge_context(last_user_msg)
+                if knowledge and len(knowledge.strip()) > 20:
+                    system += "\n\n" + knowledge
+        except Exception as e:
+            logger.warning("RAG недоступен: %s", e)
+        
+        recent = trim_file_payloads([m for m in messages if m["role"] != "system"])[-20:]
+
+        api_messages = [{"role": "system", "content": system}]
+        api_messages += [
+            {"role": m["role"], "content": m.get("content", "")}
+            for m in recent
+        ]
+
+        
+        last_text = None
+        for _ in range(max_rounds):
+            data = call_api(token, api_messages, AVAILABLE_FUNCTIONS, temperature)
+            message = data["choices"][0]["message"]
+            fc = message.get("function_call")
+            if fc:
+                name = fc.get("name", "")
+                raw = fc.get("arguments", "{}")
+                try:
+                    args = json.loads(raw) if isinstance(raw, str) else (raw or {})
+                except Exception:
+                    args = {}
+                if name in FUNCTION_MAP:
+                    try:
+                        result = FUNCTION_MAP[name](**args)
+                    except TypeError:
+                        result = FUNCTION_MAP[name]()
+                else:
+                    result = f"Функция '{name}' не найдена"
+                tools_used.append(name)
+                state_id = message.get("functions_state_id")
+                assistant_msg = {
+                    "role": "assistant",
+                    "content": message.get("content") or "",
+                    "function_call": {"name": name, "arguments": args},
+                }
+                function_msg = {
+                    "role": "function",
+                    "name": name,
+                    "content": json.dumps({"result": str(result)}, ensure_ascii=False),
+                }
+                if state_id:
+                    assistant_msg["functions_state_id"] = state_id
+                    function_msg["function_call_id"] = state_id
+                api_messages.append(assistant_msg)
+                api_messages.append(function_msg)
+                continue
+            last_text = message.get("content", "")
+            break
+        if last_text:
+            return last_text, tools_used
+        data = call_api(token, api_messages, None, temperature)
+        return data["choices"][0]["message"].get("content", "") or "❌ Пустой ответ.", tools_used
+    except Exception as e:
+        return "❌ Ошибка GigaChat: " + str(e), tools_used
 def _token_store():
     """Общий кэш токена на всё приложение (не на сессию) — меньше запросов к OAuth."""
     return {}
