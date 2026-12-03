@@ -1,18 +1,21 @@
 """
-Работа с GigaChat API: токен, модели, вызовы (обычные и стриминг),
-инструменты, быстрые действия, анализ изображений.
+Работа с GigaChat API: токен, модели, вызовы (обычные и SSE-стриминг),
+инструменты, быстрые действия, анализ изображений, генерация картинок,
+смысловая память и метрики здоровья.
 
 Улучшения над базовой версией:
 - структурированные ошибки (GigaChatError с кодом и человеческим пояснением),
-- единая retry-политика: сеть (таймаут/обрыв) и 429/503 — до 3 попыток с паузами 2/4/8 сек,
-- контроль контекста по конфигу: MAX_CONTEXT_CHARS, TRIM_KEEP_LAST_N, MAX_HISTORY_MESSAGES,
+- единая retry-политика: сеть (таймаут/обрыв) и 429/503/408 — до 3 попыток,
+- автовыбор лучшей доступной модели по ключу (get_best_model) с запасными вариантами,
+- контроль контекста по конфигу: MAX_CONTEXT_CHARS, TRIM_KEEP_LAST_N,
 - обрезка длинных результатов инструментов (не раздуваем контекст),
 - проверка размера изображения в analyze_image,
 - ReAct-цикл до REACT_MAX_STEPS шагов (многошаговые задачи),
 - экспертная комиссия: в режиме «Мышление» черновик проверяет «критик» (EXPERT_REVIEW_*),
-- кросс-чатовая память: сводка прошлых диалогов в промпте (CHAT_MEMORY_*),
-  текущий чат исключается по chat_id,
+- кросс-чатовая память: смысловые сводки прошлых диалогов (memory_store + CHAT_MEMORY_*),
+  текущий чат исключается по chat_id; пока сводок нет — запасной путь по первым сообщениям,
 - напоминания пользователя в промпте (chat_storage.get_reminders_context),
+- метрики здоровья: ответы, инструменты, ошибки (metrics_store + METRICS_ENABLED),
 - режим «исследование»: многошаговый обзор темы по запросу (RESEARCH_EXTRA).
 """
 import base64
@@ -25,6 +28,9 @@ import logging
 import requests
 import streamlit as st
 
+import memory_store
+import metrics_store
+
 from config import (
     SYSTEM_PROMPT, MODE_EXTRA, AVAILABLE_FUNCTIONS, TOOL_LABELS,
     CA_BUNDLE, GIGACHAT_AUTH_KEY,
@@ -33,11 +39,21 @@ from config import (
     REACT_MAX_STEPS,
     EXPERT_REVIEW_ENABLED, EXPERT_REVIEW_MAX_CHARS,
     CHAT_MEMORY_ENABLED, CHAT_MEMORY_MAX_CHATS, CHAT_MEMORY_SUMMARY_CHARS,
+    SEMANTIC_MEMORY_ENABLED, SEMANTIC_MEMORY_MIN_MSGS,
+    SEMANTIC_MEMORY_EVERY_N, SEMANTIC_MEMORY_MAX_CHARS,
+    METRICS_ENABLED,
 )
 from tools import (
     calculate, get_current_time, web_search, get_weather, save_memory,
     python_exec, plot_chart, analyze_data,
 )
+try:
+    # Эти инструменты появились позже — если в tools.py их ещё нет,
+    # приложение не падает: заглушки сработают как раньше.
+    from tools import save_reminder, read_url
+except ImportError:
+    save_reminder = None
+    read_url = None
 from market_tools import market_chart
 from rag import get_knowledge_context
 
@@ -112,6 +128,21 @@ def _resolve_chat_id(chat_id=None):
     except Exception:
         pass
     return None
+
+
+def _log_reply(t0, ok, err="", chat_id=None, username=None):
+    """Записывает метрику ответа. Никогда не поднимает исключений."""
+    if not METRICS_ENABLED:
+        return
+    try:
+        if username is None:
+            username = st.session_state.get("username") or ""
+        metrics_store.log_reply(
+            username, _resolve_chat_id(chat_id),
+            (time.time() - t0) * 1000, ok, err,
+        )
+    except Exception:
+        pass
 
 
 # ============================== КЭШ КОТИРОВОК ==============================
@@ -311,6 +342,7 @@ def _post_with_retries(url, headers, payload, verify, timeout, max_attempts=3):
     """POST с ретраями: сетевые ошибки и 429/503 повторяются, прочие статусы — нет.
     Возвращает response при успехе (200) или поднимает GigaChatError с пояснением."""
     last_error = ""
+    resp = None
     for attempt in range(max_attempts):
         try:
             resp = requests.post(url, headers=headers, json=payload,
@@ -446,11 +478,29 @@ def trim_history(messages: list, budget: int = None) -> list:
 
 # ============================== КРОС-ЧАТОВАЯ ПАМЯТЬ ==============================
 def _cross_chat_memory(username, exclude_chat_id=None) -> str:
-    """Сводка последних чатов пользователя: о чём он говорил ранее.
-    exclude_chat_id — id текущего чата: он в сводку не попадает.
-    Собирается из chat_storage.get_user_chats — новые функции хранилищу не нужны."""
+    """Сводка прошлых диалогов для промпта.
+
+    Основной путь — сохранённые смысловые сводки (memory_store): модель сжимает
+    диалоги в 2–3 предложения, бот помнит суть, а не только первую строчку.
+    Запасной путь (пока сводок нет) — первые сообщения прошлых чатов, как раньше.
+    """
     if not CHAT_MEMORY_ENABLED or not username:
         return ""
+
+    # Основной путь: смысловые сводки
+    try:
+        summaries = memory_store.get_summaries(
+            username, exclude_chat_id=exclude_chat_id, limit=CHAT_MEMORY_MAX_CHATS
+        )
+    except Exception:
+        summaries = []
+    if summaries:
+        parts = [f"«{s['title']}»: {s['summary']}" for s in summaries]
+        summary = "; ".join(parts)[:CHAT_MEMORY_SUMMARY_CHARS]
+        return ("\n\nПАМЯТЬ О ПРЕДЫДУЩИХ ДИАЛОГАХ (используй как контекст, "
+                "не упоминай в ответе явно): " + summary)
+
+    # Запасной путь: первые сообщения чатов
     try:
         from chat_storage import get_user_chats
         chats = get_user_chats(username)
@@ -475,6 +525,83 @@ def _cross_chat_memory(username, exclude_chat_id=None) -> str:
     summary = "; ".join(topics)[:CHAT_MEMORY_SUMMARY_CHARS]
     return ("\n\nПАМЯТЬ О ПРЕДЫДУЩИХ ДИАЛОГАХ (используй как контекст, "
             "не упоминай в ответе явно): " + summary)
+
+
+# ============================== СМЫСЛОВАЯ ПАМЯТЬ ==============================
+SUMMARIZER_SYSTEM = (
+    "Ты сжимаешь диалог пользователя с ассистентом в краткую сводку для долговременной памяти. "
+    "Правила: 2–3 предложения; только суть — о чём говорили, что просил пользователь, "
+    "какие выводы или данные были получены. Без приветствий, без оценок, без воды. "
+    "Пиши на языке диалога (русский или английский)."
+)
+
+
+def maybe_update_chat_summary(username, chat_id, api_msgs):
+    """Обновляет смысловую сводку чата, если накопилось достаточно новых сообщений.
+
+    Вызывается из фонового воркера после ответа (у потока уже есть script run ctx,
+    поэтому session_state доступен). Условия: минимум SEMANTIC_MEMORY_MIN_MSGS
+    сообщений пользователя и прирост не меньше SEMANTIC_MEMORY_EVERY_N с прошлой
+    сводки (или сводки ещё нет). При любой ошибке тихо пропускается —
+    не мешает работе ответа.
+    """
+    try:
+        if not SEMANTIC_MEMORY_ENABLED or not username or not chat_id:
+            return
+        msgs = [m for m in api_msgs if m.get("role") in ("user", "assistant")]
+        user_count = sum(1 for m in msgs if m["role"] == "user")
+        if user_count < SEMANTIC_MEMORY_MIN_MSGS:
+            return
+        existing = memory_store.get_summary(username, chat_id)
+        if existing and (user_count - existing.get("user_msg_count", 0)) < SEMANTIC_MEMORY_EVERY_N:
+            return
+
+        # Чистим сводки удалённых чатов (дёшево, чтобы не копился мусор)
+        try:
+            from chat_storage import get_user_chats
+            memory_store.prune_summaries(
+                username, {str(c["id"]) for c in get_user_chats(username)}
+            )
+        except Exception:
+            pass
+
+        # Сжатая выжимка последних сообщений диалога
+        recent = msgs[-12:]
+        lines = []
+        for m in recent:
+            role = "Пользователь" if m["role"] == "user" else "Ассистент"
+            content = (m.get("content") or "").strip()
+            if content.startswith("[Содержимое файла"):
+                content = content.split("\n", 1)[0]
+            content = re.sub(r"\s+", " ", content)[:300]
+            if content:
+                lines.append(f"{role}: {content}")
+        if not lines:
+            return
+
+        title = ""
+        try:
+            from chat_storage import get_user_chats
+            chat = next(
+                (c for c in get_user_chats(username) if str(c["id"]) == str(chat_id)), None
+            )
+            title = (chat or {}).get("title", "")[:60]
+        except Exception:
+            pass
+
+        token = get_gigachat_token()
+        data = call_api(token, [
+            {"role": "system", "content": SUMMARIZER_SYSTEM},
+            {"role": "user", "content": f"Диалог «{title or 'чат'}»:\n\n" + "\n".join(lines)},
+        ], None, 0.3)
+        summary = _as_text(data["choices"][0]["message"].get("content")).strip()
+        if summary:
+            summary = summary[:SEMANTIC_MEMORY_MAX_CHARS]
+            memory_store.save_summary(username, chat_id, title, summary, user_count)
+            logger.info("Смысловая память: сводка чата %s обновлена (%s симв.)",
+                        chat_id, len(summary))
+    except Exception as e:
+        logger.warning("Смысловая память: не удалось обновить сводку: %s", e)
 
 
 # ============================== ЭКСПЕРТНАЯ КОМИССИЯ ==============================
@@ -571,6 +698,7 @@ def call_gigachat_quick_action(messages, action: str) -> str:
     )
     if not last_assistant.strip():
         return "Пока нечего обрабатывать — сначала задайте вопрос."
+    t0 = time.time()
     try:
         token = get_gigachat_token()
         api_messages = [
@@ -578,10 +706,13 @@ def call_gigachat_quick_action(messages, action: str) -> str:
             {"role": "user", "content": last_assistant[:MAX_CONTEXT_CHARS]},
         ]
         data = call_api(token, api_messages, None, 0.4)
+        _log_reply(t0, True)
         return data["choices"][0]["message"].get("content", "") or "❌ Пустой ответ."
     except GigaChatError as e:
+        _log_reply(t0, False, e.code)
         return f"❌ Ошибка GigaChat [{e.code}]: {e}"
     except Exception as e:
+        _log_reply(t0, False, str(e)[:200])
         return "❌ Ошибка: " + str(e)
 
 
@@ -667,8 +798,10 @@ FUNCTION_MAP = {
     "python_exec": python_exec,
     "plot_chart": plot_chart,
     "analyze_data": analyze_data,
-    "save_reminder": None,   # заполняется ниже (лениво — импорт chat_storage внутри)
-    "read_url": None,
+    # Раньше здесь были заглушки None и бот отвечал «функция временно недоступна» —
+    # теперь импортируются из tools.py (см. try/except вверху файла)
+    "save_reminder": save_reminder,
+    "read_url": read_url,
     "generate_image": generate_image,
 }
 
@@ -744,18 +877,41 @@ def _prepare_api_messages(messages, mode, username=None, chat_id=None):
 
 
 def _run_tool(name: str, args: dict):
-    """Исполняет инструмент с защитой от кривых аргументов и огромных результатов."""
+    """Исполняет инструмент с защитой от кривых аргументов и огромных результатов.
+    Пишет метрику вызова: какой инструмент, за сколько, успех/ошибка."""
+    t0 = time.time()
+    ok = True
     if name in FUNCTION_MAP:
         fn = FUNCTION_MAP[name]
         if fn is None:
             result = f"Функция '{name}' временно недоступна"
+            ok = False
         else:
             try:
                 result = fn(**args)
             except TypeError:
-                result = fn()
+                try:
+                    result = fn()
+                except Exception as e:
+                    result = f"❌ Ошибка выполнения {name}: {e}"
+                    ok = False
+            except Exception as e:
+                result = f"❌ Ошибка выполнения {name}: {e}"
+                ok = False
     else:
         result = f"Функция '{name}' не найдена"
+        ok = False
+    if ok and isinstance(result, str) and result.startswith(("❌", "⚠️")):
+        ok = False
+    if METRICS_ENABLED:
+        try:
+            metrics_store.log_tool(
+                st.session_state.get("username") or "",
+                _resolve_chat_id(None), name,
+                (time.time() - t0) * 1000, ok,
+            )
+        except Exception:
+            pass
     text = str(result)
     if len(text) > TOOL_RESULT_MAX:
         logger.info("Результат инструмента %s обрезан: %s симв.", name, len(text))
@@ -764,8 +920,10 @@ def _run_tool(name: str, args: dict):
 
 
 def call_gigachat_with_tools(messages, mode="Авто", max_rounds=None, chat_id=None):
-    """Классический вызов без стриминга (запасной путь — работает всегда)."""
+    """Классический вызов без стриминга (запасной путь — работает всегда).
+    Пишет метрику ответа: время генерации, успех/ошибка."""
     tools_used = []
+    t0 = time.time()
     try:
         token = get_gigachat_token()
         temperature = 0.3 if mode == "Быстрый" else (0.6 if mode == "Мышление" else 0.7)
@@ -808,14 +966,18 @@ def call_gigachat_with_tools(messages, mode="Авто", max_rounds=None, chat_id
             break
         if last_text:
             reviewed = _maybe_review(token, mode, api_messages, last_text, temperature, tools_used)
+            _log_reply(t0, True, chat_id=chat_id)
             return reviewed, tools_used
         data = call_api(token, api_messages, None, temperature)
         final_text = _as_text(data["choices"][0]["message"].get("content")) or "❌ Пустой ответ."
         reviewed = _maybe_review(token, mode, api_messages, final_text, temperature, tools_used)
+        _log_reply(t0, not reviewed.startswith("❌"), chat_id=chat_id)
         return reviewed, tools_used
     except GigaChatError as e:
+        _log_reply(t0, False, e.code, chat_id=chat_id)
         return f"❌ Ошибка GigaChat [{e.code}]: {e}", tools_used
     except Exception as e:
+        _log_reply(t0, False, str(e)[:200], chat_id=chat_id)
         return "❌ Ошибка GigaChat: " + str(e), tools_used
 
 
@@ -914,8 +1076,10 @@ def call_gigachat_with_tools_stream(messages, mode="Авто", max_rounds=None, 
     Если модель хочет вызвать функцию — поток для этого раунда читается молча,
     функция исполняется, и следующий раунд снова стримится.
     Пользователь может прервать: st.session_state._stop_requested = True.
+    Пишет метрику ответа: время генерации, успех/ошибка.
     """
     tools_used = []
+    t0 = time.time()
     try:
         st.session_state["_stop_requested"] = False
         token = get_gigachat_token()
@@ -932,6 +1096,7 @@ def call_gigachat_with_tools_stream(messages, mode="Авто", max_rounds=None, 
             if stopped and text:
                 # Пользователь нажал «Стоп» — отдаём то, что успело накопиться.
                 # Комиссию не запускаем: пользователь сам оборвал генерацию.
+                _log_reply(t0, True, chat_id=chat_id)
                 return text, tools_used
             if fcall:
                 fc_name, fc_args_raw = fcall
@@ -960,19 +1125,23 @@ def call_gigachat_with_tools_stream(messages, mode="Авто", max_rounds=None, 
 
         if not final_text:
             # Стриминг не дал текста — надёжный запасной путь без функций
-            fallback_text, fallback_tools = call_gigachat_with_tools(messages, mode=mode)
+            fallback_text, fallback_tools = call_gigachat_with_tools(messages, mode=mode, chat_id=chat_id)
             merged = tools_used + [t for t in fallback_tools if t not in tools_used]
             return fallback_text, merged
 
         reviewed = _maybe_review(token, mode, api_messages, final_text, temperature, tools_used)
+        _log_reply(t0, not reviewed.startswith("❌"), chat_id=chat_id)
         return reviewed, tools_used
     except GigaChatError as e:
+        _log_reply(t0, False, e.code, chat_id=chat_id)
         return f"❌ Ошибка GigaChat [{e.code}]: {e}", tools_used
     except Exception as e:
+        _log_reply(t0, False, str(e)[:200], chat_id=chat_id)
         return "❌ Ошибка GigaChat: " + str(e), tools_used
 
 
 def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
+    t0 = time.time()
     try:
         if not image_bytes:
             return "❌ Пустое изображение."
@@ -1016,9 +1185,13 @@ def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
             },
             payload=payload, verify=CA_BUNDLE, timeout=120,
         )
-        return r.json()["choices"][0]["message"].get("content", "") or "❌ Пустой ответ."
+        result = r.json()["choices"][0]["message"].get("content", "") or "❌ Пустой ответ."
+        _log_reply(t0, not result.startswith("❌"))
+        return result
     except GigaChatError as e:
+        _log_reply(t0, False, e.code)
         return f"❌ Ошибка анализа изображения [{e.code}]: {e}"
     except Exception as e:
+        _log_reply(t0, False, str(e)[:200])
         st.toast(f"⚠️ Ошибка анализа изображения: {str(e)[:120]}", icon="🖼️")
         return "❌ Ошибка анализа изображения: " + str(e)
