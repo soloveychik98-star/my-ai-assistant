@@ -17,24 +17,6 @@ from rag import get_knowledge_context
 
 logger = logging.getLogger("assistant")
 
-# ============================== ИНСТРУМЕНТЫ ==============================
-FUNCTION_MAP = {
-    "calculate": calculate,
-    "get_current_time": get_current_time,
-    "web_search": web_search,
-    "save_memory": save_memory,
-    "market_chart": _market_chart_cached,
-    "get_weather": get_weather,
-    "python_exec": python_exec,
-}
-
-OAUTH_ENDPOINTS = (
-    ("sber-ngw", "https://ngw.devices.sberbank.ru:9443/api/v2/oauth"),
-    ("giga.chat", "https://api.giga.chat/v2/oauth"),
-)
-GIGACHAT_SCOPES = ("GIGACHAT_API_PERS", "GIGACHAT_API_CORP")
-
-
 # ============================== КЭШ КОТИРОВОК ==============================
 _market_cache = {}
 MARKET_TTL = 600  # секунд, 10 минут
@@ -72,6 +54,23 @@ def _market_chart_cached(asset, period="1mo"):
         for k, _ in oldest:
             _market_cache.pop(k, None)
     return result
+
+# ============================== ИНСТРУМЕНТЫ ==============================
+FUNCTION_MAP = {
+    "calculate": calculate,
+    "get_current_time": get_current_time,
+    "web_search": web_search,
+    "save_memory": save_memory,
+    "market_chart": _market_chart_cached,
+    "get_weather": get_weather,
+    "python_exec": python_exec,
+}
+
+OAUTH_ENDPOINTS = (
+    ("sber-ngw", "https://ngw.devices.sberbank.ru:9443/api/v2/oauth"),
+    ("giga.chat", "https://api.giga.chat/v2/oauth"),
+)
+GIGACHAT_SCOPES = ("GIGACHAT_API_PERS", "GIGACHAT_API_CORP")
 
 # ============================== ТОКЕН ==============================
 @st.cache_resource(show_spinner=False)
