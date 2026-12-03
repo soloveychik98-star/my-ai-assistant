@@ -1037,43 +1037,6 @@ if st.session_state.pending_answer:
     st.session_state.messages.append(msg)
     update_chat(st.session_state.username, st.session_state.current_chat_id, st.session_state.messages)
     st.rerun()
-    else:
-        
-        # ПОТОКОВЫЙ ВЫВОД
-        try:
-            token = get_gigachat_token()
-            # Собираем сообщения (с памятью и RAG)
-            system = SYSTEM_PROMPT + MODE_EXTRA.get(st.session_state.thinking_mode, "")
-            if os.path.exists("memory.txt"):
-                with open("memory.txt", "r", encoding="utf-8") as f:
-                    memory = f.read().strip()
-                if memory:
-                    system += f"\n\nВАЖНЫЕ ФАКТЫ:\n{memory}"
-            
-            api_messages = [{"role": "system", "content": system}]
-            api_messages += [{"role": m["role"], "content": m.get("content", "")} for m in st.session_state.messages if m["role"] != "system"]
-            
-            # Показываем "печатает..." и начинаем поток
-            with st.spinner("Ассистент печатает..."):
-                # Используем st.write_stream — это встроенная магия Streamlit
-                def stream_generator():
-                    for chunk in call_api_stream(token, api_messages, temperature=0.7):
-                        yield chunk
-                
-                full_response = st.write_stream(stream_generator())
-            
-            # Сохраняем готовый ответ
-            st.session_state.messages.append({"role": "assistant", "content": full_response, "tools": []})
-            update_chat(st.session_state.username, st.session_state.current_chat_id, st.session_state.messages)
-            st.rerun()
-            
-        except Exception as e:
-            st.error(f"Ошибка потокового вывода: {e}")
-            # Fallback на обычный метод, если поток упал
-            answer, tools_used = call_gigachat_with_tools(st.session_state.messages, mode=st.session_state.thinking_mode)
-            st.session_state.messages.append({"role": "assistant", "content": answer, "tools": tools_used})
-            update_chat(st.session_state.username, st.session_state.current_chat_id, st.session_state.messages)
-            st.rerun()
 
 # ============================== КОМПОЗЕР ==============================
 with st.container(key="composer"):
