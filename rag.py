@@ -3,18 +3,36 @@
 пользователем через интерфейс. Индекс Chroma хранится на диске и не
 пересчитывается при каждом запуске. Найденные куски снабжаются
 названием источника — модель может ссылаться на документ.
+
+Улучшения над базовой версией:
+- уникальный doc_id у каждого документа: удаление по имени больше
+  не задевает одноимённые документы (и фильтр всегда по пользователю),
+- лимиты: документов на пользователя, чанков на документ, длины запроса,
+- аудит загрузки/удаления через chat_storage.log_event,
+- обычный импорт Document вместо __import__-трюка, ids у чанков.
 """
 import json
 import uuid
+import logging
 from pathlib import Path
 
 import streamlit as st
 
 from config import GIGACHAT_AUTH_KEY
+from chat_storage import log_event
+
+logger = logging.getLogger("assistant")
 
 CHROMA_DIR = Path(__file__).parent / "chroma_db"
 CHUNK_SIZE = 800
 BASE_COLLECTION = "base_knowledge"
+
+MAX_DOCS_PER_USER = 50      # максимум документов в личной базе
+MAX_DOC_CHUNKS = 300        # максимум чанков на один документ
+MAX_DOC_TEXT = 200_000      # максимум символов текста документа
+QUERY_MAX_CHARS = 500       # максимум длины поискового запроса
+CONTEXT_MAX_CHARS = 6000    # максимум символов итогового контекста для промпта
+SEARCH_K = 2                # сколько кусков берём из каждой коллекции
 
 
 def _safe_name(user: str) -> str:
@@ -71,18 +89,23 @@ def _init_base_collection():
 
         from langchain_core.documents import Document
         documents = []
+        ids = []
         for file_path in docs_path.glob("*.txt"):
-            content = file_path.read_text(encoding="utf-8")
+            try:
+                content = file_path.read_text(encoding="utf-8")
+            except Exception:
+                continue
             for chunk in _chunk_text(content):
                 documents.append(Document(
                     page_content=chunk,
                     metadata={"source": file_path.name},
                 ))
+                ids.append(str(uuid.uuid4()))
         if documents:
-            vs.add_documents(documents, ids=[str(uuid.uuid4()) for _ in documents])
+            vs.add_documents(documents, ids=ids)
         return vs
     except Exception as e:
-        print(f"Ошибка загрузки базы знаний: {e}")
+        logger.warning("Ошибка загрузки базовой базы знаний: %s", e)
         return None
 
 
@@ -96,7 +119,8 @@ def _load_registry(user: str) -> list:
     if not p.exists():
         return []
     try:
-        return json.loads(p.read_text(encoding="utf-8"))
+        data = json.loads(p.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
     except Exception:
         return []
 
@@ -108,7 +132,7 @@ def _save_registry(user: str, docs: list):
 
 
 def list_user_documents(user: str) -> list:
-    """Список документов, загруженных пользователем: [{name, chunks}]."""
+    """Список документов, загруженных пользователем: [{name, chunks, doc_id?}]."""
     return _load_registry(user)
 
 
@@ -116,42 +140,71 @@ def add_user_document(user: str, filename: str, text: str) -> str:
     """Добавляет текст документа в личную базу знаний пользователя."""
     if not text or not text.strip():
         return "❌ Из файла не удалось извлечь текст."
-    if len(text) > 200_000:
-        text = text[:200_000]
+    if len(text) > MAX_DOC_TEXT:
+        text = text[:MAX_DOC_TEXT]
+
+    safe_user = _safe_name(user)
+    registry = _load_registry(user)
+    if len(registry) >= MAX_DOCS_PER_USER:
+        return (f"❌ В личной базе уже {MAX_DOCS_PER_USER} документов — лимит. "
+                "Удалите что-нибудь и попробуйте снова.")
 
     try:
-        vs = _collection("user_" + _safe_name(user))
+        from langchain_core.documents import Document
+        vs = _collection("user_" + safe_user)
         chunks = _chunk_text(text)
         if not chunks:
             return "❌ Текст файла оказался пустым."
-        metadatas = [{"source": filename, "user": _safe_name(user)}] * len(chunks)
-        vs.add_documents(
-            __import__("langchain_core.documents", fromlist=["Document"]).Document(
-                page_content=c, metadata=m
-            )
-            for c, m in zip(chunks, metadatas)
-        )
-        registry = _load_registry(user)
-        registry.append({"name": filename, "chunks": len(chunks)})
+        if len(chunks) > MAX_DOC_CHUNKS:
+            chunks = chunks[:MAX_DOC_CHUNKS]
+
+        doc_id = uuid.uuid4().hex[:12]
+        documents = [
+            Document(page_content=c, metadata={
+                "source": filename,
+                "user": safe_user,
+                "doc_id": doc_id,
+            })
+            for c in chunks
+        ]
+        vs.add_documents(documents, ids=[str(uuid.uuid4()) for _ in documents])
+
+        registry.append({"name": filename, "chunks": len(chunks), "doc_id": doc_id})
         _save_registry(user, registry)
+        log_event(user, "rag_add", filename)
         return f"✅ Документ «{filename}» добавлен в базу знаний ({len(chunks)} фрагментов)."
     except Exception as e:
         return f"❌ Не удалось добавить документ: {e}"
 
 
 def delete_user_document(user: str, index: int) -> str:
-    """Удаляет документ пользователя из базы (по позиции в списке)."""
+    """Удаляет документ пользователя из базы (по позиции в списке).
+    Ищет чанки по doc_id (или по паре пользователь+имя для старых записей),
+    поэтому одноимённые документы не задеваются."""
     registry = _load_registry(user)
+    try:
+        index = int(index)
+    except Exception:
+        return "❌ Некорректный номер документа."
     if index < 0 or index >= len(registry):
         return "❌ Документ не найден."
     doc = registry.pop(index)
+
+    safe_user = _safe_name(user)
     try:
-        vs = _collection("user_" + _safe_name(user))
-        # Удаляем все чанки этого документа по метаданным
-        found = vs.get(where={"source": doc["name"]})
-        if found.get("ids"):
-            vs._collection.delete(ids=found["ids"])
+        vs = _collection("user_" + safe_user)
+        doc_id = doc.get("doc_id")
+        if doc_id:
+            where = {"$and": [{"user": safe_user}, {"doc_id": doc_id}]}
+        else:
+            # Старая запись без doc_id — запасной фильтр: пользователь + имя файла
+            where = {"$and": [{"user": safe_user}, {"source": doc["name"]}]}
+        found = vs.get(where=where)
+        ids = found.get("ids") or []
+        if ids:
+            vs._collection.delete(ids=ids)
         _save_registry(user, registry)
+        log_event(user, "rag_delete", doc["name"])
         return f"🗑 Документ «{doc['name']}» удалён из базы знаний."
     except Exception as e:
         # Возвращаем запись на место, чтобы список не разъехался с базой
@@ -163,12 +216,16 @@ def delete_user_document(user: str, index: int) -> str:
 # ============================== ПОИСК ==============================
 def get_knowledge_context(query: str, user: str = None) -> str:
     """Ищет информацию в базе знаний: сначала в общей, затем в личной пользователя."""
+    q = str(query or "").strip()[:QUERY_MAX_CHARS]
+    if not q:
+        return ""
+
     pieces = []  # (текст, источник)
 
     try:
         vs = _init_base_collection()
         if vs:
-            for res in vs.similarity_search(query, k=2):
+            for res in vs.similarity_search(q, k=SEARCH_K):
                 src = (res.metadata or {}).get("source", "docs")
                 pieces.append((res.page_content, src))
     except Exception:
@@ -178,7 +235,7 @@ def get_knowledge_context(query: str, user: str = None) -> str:
         try:
             if _load_registry(user):
                 uvs = _collection("user_" + _safe_name(user))
-                for res in uvs.similarity_search(query, k=2):
+                for res in uvs.similarity_search(q, k=SEARCH_K):
                     src = (res.metadata or {}).get("source", "документ пользователя")
                     pieces.append((res.page_content, src))
         except Exception:
@@ -188,8 +245,12 @@ def get_knowledge_context(query: str, user: str = None) -> str:
         return ""
 
     context = "\n\n--- ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ ---\n"
+    total = 0
     for text, src in pieces:
+        if total + len(text) > CONTEXT_MAX_CHARS:
+            break
         context += f"[Источник: {src}]\n{text}\n---\n"
+        total += len(text)
     context += (
         "Если ты используешь эту информацию, обязательно упомяни в ответе, "
         "из какого документа(ов) она взята, например: «Согласно документу X…». "
