@@ -2,13 +2,16 @@
 Инструменты ассистента с защитой:
 - аудит вызовов в data/audit.log (AUDIT_*),
 - лимиты частоты вызовов инструментов (RATE_LIMIT_*),
-- SSRF-проверка внешних URL (SSRF_*),
+- SSRF-проверка внешних URL (SSRF_*), включая РЕДИРЕКТЫ,
 - песочница для python_exec (SANDBOX_*),
 - LFI-проверка путей (LFI_*),
 - plot_chart: построение графиков matplotlib и показ в чате (PLOT_*),
 - analyze_data: pandas-анализ загруженной таблицы из чата (ANALYZE_*),
 - dunder-защита в analyze_data: блокировка __-атрибутов закрывает обход
-  песочницы через __class__/__globals__/__subclasses__.
+  песочницы через __class__/__globals__/__subclasses__,
+- save_reminder: напоминания с парсингом естественного языка («через час»,
+  «завтра в 15:00», «в пятницу», ISO-даты),
+- read_url: чтение веб-страниц по ссылке с SSRF-защитой и извлечением текста.
 
 Имена функций сохранены для совместимости с gigachat_api.py (FUNCTION_MAP)
 и app.py (импорт _memory_path).
@@ -17,6 +20,7 @@
 import math
 import re
 import io
+import html
 import json
 import time
 import base64
@@ -26,8 +30,8 @@ import ipaddress
 import requests
 import streamlit as st
 from pathlib import Path
-from urllib.parse import quote, urlparse
-from datetime import datetime
+from urllib.parse import quote, urlparse, urljoin
+from datetime import datetime, timedelta
 from simpleeval import simple_eval
 
 import matplotlib
@@ -43,6 +47,7 @@ from config import (
     AUDIT_ENABLED, AUDIT_LOG_PATH,
     PLOT_MAX_POINTS, PLOT_MAX_SERIES, PLOT_DPI, PLOT_WIDTH, PLOT_HEIGHT,
     ANALYZE_MAX_ROWS, ANALYZE_MAX_OUTPUT, ANALYZE_MAX_CODE_CHARS,
+    MAX_ACTIVE_REMINDERS,
 )
 
 # RestrictedPython — необязательная зависимость: модуль импортируется и без неё
@@ -656,3 +661,363 @@ def analyze_data(code: str) -> str:
         out += (f"\n\n… [таблица обрезана до {ANALYZE_MAX_ROWS} строк "
                 f"из {total_rows}]")
     return (f"Данные: «{table_name}», колонки: {list(df.columns)}\n\nРезультат анализа:\n{out}")
+
+
+# ============================================================
+# ==============  НАПОМИНАНИЯ (save_reminder)  ===============
+# ============================================================
+_WEEKDAY_WORDS = {
+    "понедельник": 0, "понедельнику": 0,
+    "вторник": 1, "вторнику": 1,
+    "среду": 2, "среда": 2, "среде": 2,
+    "четверг": 3, "четвергу": 3,
+    "пятницу": 4, "пятница": 4, "пятнице": 4,
+    "субботу": 5, "суббота": 5, "субботе": 5,
+    "воскресенье": 6, "воскресенью": 6,
+}
+
+
+def _default_hour(text: str) -> int:
+    """Час по умолчанию, если пользователь назвал только день: «вечером», «утром»..."""
+    if re.search(r"вечер", text):
+        return 19
+    if re.search(r"утр", text):
+        return 9
+    if re.search(r"\bдн(ём|ем|я)\b", text):
+        return 13
+    if re.search(r"ноч", text):
+        return 22
+    return 9
+
+
+def _parse_when(raw: str, now: datetime):
+    """Разбирает формулировку времени. Возвращает (datetime, "") или (None, текст_ошибки).
+    Понимает: ISO-даты, «через N минут/часов/дней/недель», «через полчаса»,
+    «через час/день/неделю/месяц/год», «dd.mm.yyyy [HH:MM]», «dd.mm [HH:MM]»,
+    «завтра/послезавтра/сегодня [в HH:MM / вечером]», «в пятницу [в 18:00]», «HH:MM»."""
+    s = raw.lower().replace("ё", "е").strip()
+
+    # 1) ISO-дата/время
+    try:
+        dt = datetime.fromisoformat(s)
+        if dt.tzinfo is not None:
+            dt = dt.replace(tzinfo=None)
+        if dt <= now:
+            return None, "❌ Это время уже прошло. Сообщи пользователю и попроси указать более позднее."
+        return dt, ""
+    except ValueError:
+        pass
+
+    # 2) «через ...» с числом: минут, часов, дней, недель
+    m = re.search(
+        r"через\s+(\d+(?:[.,]\d+)?)\s*(мин|минут\w*|час\w*|ч\b|дн\w*|недел\w*)", s
+    )
+    if m:
+        try:
+            num = float(m.group(1).replace(",", "."))
+        except ValueError:
+            num = None
+        unit = m.group(2)
+        if num is not None:
+            if unit.startswith("мин"):
+                return now + timedelta(minutes=num), ""
+            if unit.startswith("час") or unit == "ч":
+                return now + timedelta(hours=num), ""
+            if unit.startswith("недел"):
+                return now + timedelta(weeks=num), ""
+            return now + timedelta(days=num), ""
+
+    # 2b) «через полчаса», «через полтора часа», «через пару ...», «через час/день/...»
+    m = re.search(r"через\s+полчас\w*", s)
+    if m:
+        return now + timedelta(minutes=30), ""
+    m = re.search(r"через\s+полтора\s*час\w*", s)
+    if m:
+        return now + timedelta(minutes=90), ""
+    m = re.search(r"через\s+пару\s*(минут\w*|час\w*|дн\w*)", s)
+    if m:
+        u = m.group(1)
+        if u.startswith("мин"):
+            return now + timedelta(minutes=2), ""
+        if u.startswith("час"):
+            return now + timedelta(hours=2), ""
+        return now + timedelta(days=2), ""
+    m = re.search(r"через\s+(час|день|неделю|месяц|год)\b", s)
+    if m:
+        word = m.group(1)
+        delta = {"час": timedelta(hours=1), "день": timedelta(days=1),
+                 "неделю": timedelta(weeks=1), "месяц": timedelta(days=30),
+                 "год": timedelta(days=365)}[word]
+        return now + delta, ""
+
+    # 3) Полная дата с годом: dd.mm.yyyy [HH:MM]
+    m = re.search(r"(\d{1,2})[.](\d{1,2})[.](\d{4})(?:\s*(?:в\s*)?(\d{1,2}):(\d{2}))?", s)
+    if m:
+        d, mo, y = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        try:
+            base = datetime(y, mo, d)
+        except ValueError:
+            return None, (f"❌ Некорректная дата «{d}.{mo}.{y}». Сообщи пользователю "
+                          "и попроси указать дату заново.")
+        if m.group(4) is not None:
+            hh, mm = int(m.group(4)), int(m.group(5) or 0)
+            if not (0 <= hh <= 23 and 0 <= mm <= 59):
+                return None, "❌ Некорректное время. Сообщи пользователю и попроси уточнить."
+            dt = base.replace(hour=hh, minute=mm)
+            if dt <= now:
+                return None, "❌ Это время уже прошло. Сообщи пользователю и попроси указать более позднее."
+            return dt, ""
+        return base.replace(hour=_default_hour(s)), ""
+
+    # 4) Дата без года: dd.mm [HH:MM]
+    m = re.search(r"(\d{1,2})[.](\d{1,2})(?!\d)(?:\s*(?:в\s*)?(\d{1,2}):(\d{2}))?", s)
+    if m:
+        d, mo = int(m.group(1)), int(m.group(2))
+        try:
+            base = datetime(now.year, mo, d)
+        except ValueError:
+            return None, (f"❌ Некорректная дата «{d}.{mo}». Сообщи пользователю "
+                          "и попроси указать дату заново.")
+        if base.date() < now.date():
+            base = base.replace(year=now.year + 1)
+        if m.group(3) is not None:
+            hh, mm = int(m.group(3)), int(m.group(4) or 0)
+            if not (0 <= hh <= 23 and 0 <= mm <= 59):
+                return None, "❌ Некорректное время. Сообщи пользователю и попроси уточнить."
+            dt = base.replace(hour=hh, minute=mm)
+            if dt <= now:
+                return None, "❌ Это время уже прошло. Сообщи пользователю и попроси указать более позднее."
+            return dt, ""
+        return base.replace(hour=_default_hour(s)), ""
+
+    # 5) «завтра / послезавтра / сегодня» [+ время или «вечером»]
+    day_delta = None
+    if re.search(r"\bпослезавтра\b", s):
+        day_delta = 2
+    elif re.search(r"\bзавтра\b", s):
+        day_delta = 1
+    elif re.search(r"\bсегодня\b", s):
+        day_delta = 0
+    if day_delta is not None:
+        base = now + timedelta(days=day_delta)
+        m = re.search(r"(\d{1,2}):(\d{2})", s)
+        if m:
+            hh, mm = int(m.group(1)), int(m.group(2))
+            if not (0 <= hh <= 23 and 0 <= mm <= 59):
+                return None, "❌ Некорректное время. Сообщи пользователю и попроси уточнить."
+        else:
+            hh, mm = _default_hour(s), 0
+        dt = base.replace(hour=hh, minute=mm, second=0, microsecond=0)
+        if dt <= now:
+            return None, ("❌ Это время уже прошло. Сообщи пользователю и попроси "
+                          "указать более позднее время или другой день.")
+        return dt, ""
+
+    # 6) День недели: «в пятницу [в 18:00]»
+    for word, wd in _WEEKDAY_WORDS.items():
+        if re.search(rf"\b{word}\b", s):
+            days_ahead = (wd - now.weekday()) % 7
+            if days_ahead == 0:
+                days_ahead = 7  # «в пятницу» сегодня = следующая пятница
+            base = now + timedelta(days=days_ahead)
+            m = re.search(r"(\d{1,2}):(\d{2})", s)
+            if m:
+                hh, mm = int(m.group(1)), int(m.group(2))
+                if not (0 <= hh <= 23 and 0 <= mm <= 59):
+                    return None, "❌ Некорректное время. Сообщи пользователю и попроси уточнить."
+            else:
+                hh, mm = _default_hour(s), 0
+            return base.replace(hour=hh, minute=mm, second=0, microsecond=0), ""
+
+    # 7) Только время: «15:00» или «в 15:00»
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", s) or re.search(r"\bв\s+(\d{1,2}):(\d{2})\b", s)
+    if m:
+        hh, mm = int(m.group(1)), int(m.group(2))
+        if not (0 <= hh <= 23 and 0 <= mm <= 59):
+            return None, "❌ Некорректное время. Сообщи пользователю и попроси уточнить."
+        dt = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+        if dt <= now:
+            dt += timedelta(days=1)  # «на 15:00» после 15:00 = завтра
+        return dt, ""
+
+    return None, ("❌ Не понял время «" + raw[:60] + "». Сообщи пользователю, что время "
+                  "стоит указать понятнее: «завтра в 15:00», «через 2 часа», "
+                  "«в пятницу вечером», «25.12.2026 18:00».")
+
+
+def save_reminder(text: str, when: str) -> str:
+    """Сохраняет напоминание пользователя. Время парсится из естественной формулировки.
+    Напоминания показываются в панели сайдбара и всплывают в контексте диалога."""
+    if not _tool_rate_ok("save_reminder"):
+        return ("⚠️ Лимит сохранения напоминаний исчерпан. Скажи пользователю подождать "
+                "около минуты и повторить.")
+    t = " ".join(str(text or "").split())[:300]
+    if not t:
+        return ("⚠️ Не указан текст напоминания. Уточни у пользователя, о чём напомнить, "
+                "и вызови инструмент снова.")
+    w = str(when or "").strip()
+    if not w:
+        return ("⚠️ Не указано время. Уточни у пользователя, когда напомнить "
+                "(например: «завтра в 15:00», «через час»), и вызови снова.")
+
+    now = datetime.now()
+    dt, err = _parse_when(w, now)
+    if err:
+        return err
+
+    try:
+        from chat_storage import add_reminder, list_reminders
+    except Exception:
+        return "⚠️ Хранилище напоминаний недоступно. Скажи пользователю попробовать позже."
+
+    user = _current_user()
+    try:
+        if len(list_reminders(user)) >= MAX_ACTIVE_REMINDERS:
+            return ("⚠️ У пользователя слишком много активных напоминаний (лимит "
+                    f"{MAX_ACTIVE_REMINDERS}). Скажи об этом и предложи удалить старые "
+                    "в панели напоминаний.")
+    except Exception:
+        pass
+
+    rid = add_reminder(user, t, dt)
+    if rid is None:
+        return "❌ Не удалось сохранить напоминание. Скажи пользователю попробовать позже."
+    _audit("tool_call", f"save_reminder: {t[:80]} @ {dt.isoformat()}")
+    return (f"✅ Напоминание сохранено на {dt.strftime('%d.%m.%Y %H:%M')}: «{t}». "
+            "Подтверди пользователю время своими словами.")
+
+
+# ============================================================
+# ==============  ЧТЕНИЕ ССЫЛОК (read_url)  ==================
+# ============================================================
+_READ_URL_MAX_BYTES = 2_000_000   # максимум скачиваемого содержимого
+_READ_URL_MAX_CHARS = 5500        # максимум текста в результате (лимит TOOL_RESULT_MAX — 6000)
+_READ_MAX_REDIRECTS = 4
+
+_TEXT_CONTENT_TYPES = ("text/html", "text/plain", "application/json",
+                       "text/xml", "application/xml")
+
+
+def _strip_html_regex(raw_html: str) -> str:
+    """Запасное извлечение текста без BeautifulSoup: вырезаем теги."""
+    raw_html = re.sub(r"(?is)<(script|style|noscript)[^>]*>.*?</\1>", " ", raw_html)
+    raw_html = re.sub(r"(?s)<[^>]+>", " ", raw_html)
+    raw_html = html.unescape(raw_html)
+    return raw_html
+
+
+def read_url(url: str) -> str:
+    """Открывает веб-страницу и возвращает её текст.
+    Защита: SSRF-проверка КАЖДОГО шага редиректа, лимит размера, только текстовые типы."""
+    if not _tool_rate_ok("read_url"):
+        return ("⚠️ Лимит чтения ссылок исчерпан. Скажи пользователю подождать "
+                "около минуты и повторить.")
+    u = str(url or "").strip()
+    if not u:
+        return "⚠️ Пустой URL. Уточни у пользователя ссылку."
+    if not u.lower().startswith(("http://", "https://")):
+        u = "https://" + u
+
+    _audit("tool_call", f"read_url: {u[:150]}")
+
+    # Ручной проход редиректов: каждый промежуточный адрес проверяем на SSRF
+    current = u
+    resp = None
+    for _ in range(_READ_MAX_REDIRECTS):
+        err = _safe_url(current)
+        if err:
+            _audit("tool_call", f"read_url: заблокировано ({err[:60]})")
+            return err
+        try:
+            resp = requests.get(
+                current,
+                headers={
+                    "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                                   "AppleWebKit/537.36 (KHTML, like Gecko) "
+                                   "Chrome/120.0 Safari/537.36"),
+                    "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5",
+                    "Accept-Language": "ru,en;q=0.8",
+                },
+                timeout=SSRF_REQUEST_TIMEOUT, stream=True, allow_redirects=False,
+            )
+        except requests.Timeout:
+            return ("❌ Сайт не ответил вовремя (таймаут). Сообщи пользователю, что "
+                    "страница недоступна прямо сейчас.")
+        except requests.RequestException as e:
+            return (f"❌ Не удалось открыть страницу: {type(e).__name__}. "
+                    "Сообщи пользователю и предложи проверить ссылку.")
+
+        if 300 <= resp.status_code < 400:
+            location = resp.headers.get("Location", "")
+            if not location:
+                break
+            current = urljoin(current, location)
+            resp.close()
+            continue
+        break
+
+    if resp is None:
+        return "❌ Не удалось открыть страницу. Сообщи об этом пользователю."
+
+    try:
+        if resp.status_code != 200:
+            return (f"❌ Сайт вернул HTTP {resp.status_code}. Сообщи пользователю, что "
+                    "страница недоступна, и предложи попробовать другую ссылку.")
+
+        ctype = (resp.headers.get("Content-Type") or "").lower()
+        if not any(t in ctype for t in _TEXT_CONTENT_TYPES):
+            return ("❌ По ссылке не текстовая страница (тип: " + ctype.split(";")[0] +
+                    "). Сообщи пользователю, что читать могу только текстовые страницы.")
+
+        data = b""
+        for chunk in resp.iter_content(chunk_size=65536):
+            data += chunk
+            if len(data) > _READ_URL_MAX_BYTES:
+                break
+    finally:
+        resp.close()
+
+    # Кодировка: из заголовков, с запасными вариантами
+    charset = resp.encoding or "utf-8"
+    try:
+        text = data.decode(charset, errors="replace")
+    except (LookupError, UnicodeDecodeError):
+        text = data.decode("utf-8", errors="replace")
+    if text.count("\ufffd") > len(text) // 10:  # много «замен» — пробуем cp1251
+        try:
+            text = data.decode("cp1251", errors="replace")
+        except Exception:
+            pass
+
+    # Извлечение текста: BeautifulSoup, если есть; иначе запасной regex
+    if re.search(r"<(html|body|div|p)\b", text, re.IGNORECASE):
+        try:
+            from bs4 import BeautifulSoup
+            soup = BeautifulSoup(text, "html.parser")
+            for tag in soup(["script", "style", "noscript", "header",
+                             "footer", "nav", "aside", "form"]):
+                tag.decompose()
+            text = soup.get_text(separator="\n")
+        except Exception:
+            text = _strip_html_regex(text)
+
+    text = re.sub(r"[ \t]+", " ", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    text = "\n".join(ln.strip() for ln in text.splitlines() if ln.strip())
+
+    if len(text.strip()) < 40:
+        return ("❌ На странице не найден читаемый текст (возможно, она построена "
+                "на JavaScript). Сообщи пользователю и предложи поискать информацию "
+                "через web_search.")
+
+    truncated = len(text) > _READ_URL_MAX_CHARS
+    if truncated:
+        text = text[:_READ_URL_MAX_CHARS]
+
+    return (
+        f"Содержимое страницы {current}:\n\n{text}"
+        + ("\n\n… [текст обрезан]" if truncated else "")
+        + "\n\nИспользуй эти данные для ответа по существу. Не выдумывай то, чего нет "
+          "на странице. Если пользователь просил пересказ — перескажи своими словами, "
+          "сохрани ключевые факты и цифры."
+    )
