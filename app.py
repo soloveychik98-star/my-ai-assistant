@@ -7,19 +7,13 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-import requests
 import json
-import math
-import io
-import os
 import time
-import uuid
 import html
 import re
 import markdown as md_lib
 import tempfile
 import warnings
-import base64
 import logging
 logging.basicConfig(
     level=logging.INFO,
@@ -28,20 +22,13 @@ logging.basicConfig(
 logger = logging.getLogger("assistant")
 from datetime import datetime, date, timedelta
 from pathlib import Path
-from simpleeval import simple_eval
-from concurrent.futures import ThreadPoolExecutor
 from styles import CSS_STYLE
 st.markdown(CSS_STYLE, unsafe_allow_html=True)
-from tools import calculate, get_current_time, web_search, get_weather, save_memory, python_exec
 from config import (
-    SYSTEM_PROMPT, MODE_EXTRA, MODES,
-    AVAILABLE_FUNCTIONS, TOOL_LABELS,
-    CA_BUNDLE,
+    SYSTEM_PROMPT, MODES, TOOL_LABELS,
 )
-from rag import load_vector_store, get_knowledge_context
-from gigachat_api import get_gigachat_token, call_gigachat_with_tools, analyze_image
+from gigachat_api import call_gigachat_with_tools, analyze_image
 from prompt_shield import PromptShieldEngine
-from market_tools import market_chart
 from file_handlers import extract_text_from_file, transcribe_audio
 
 warnings.filterwarnings("ignore")
@@ -62,11 +49,7 @@ if shield is None:
     st.warning("🛡️ Система безопасности промптов не инициализирована — проверки сообщений отключены.")
 
 
-# ============================== КЛЮЧИ / ПРОМПТ ==============================
-# ВОТ СЮДА ВСТАВЛЯЕМ ФУНКЦИЮ ПАМЯТИ
-
-# А ВОТ ТУТ УЖЕ ИДЕТ СЛОВАРЬ
-
+# ============================== ОФОРМЛЕНИЕ ОТВЕТА ==============================
 def polish_answer(text: str) -> str:
     # Вычищаем технические маркеры источников любых видов:
     # [sources=], [sources=1,2], [source=3], [ref=], [источники=]
@@ -90,7 +73,7 @@ LOGO_SVG = (
     "<path fill='url(#lg)' d='M12 1.5l2.6 6.9 6.9 2.6-6.9 2.6L12 20.5l-2.6-6.9-6.9-2.6 6.9-2.6z'/>"
     "<circle cx='19.5' cy='4.5' r='1.6' fill='#f59e0b'/></svg>"
 )
-     
+
 # ============================== ХРАНИЛИЩЕ ==============================
 from chat_storage import (
     init_storage,
@@ -145,24 +128,6 @@ def chat_group(updated_iso):
         return "На этой неделе"
     return "Ранее"
 
-# ============================== GIGACHAT API ==============================
-import base64  # Убедитесь, что эта строка есть в самом верху файла среди импортов!
-
-def _auth_header_from_key(raw: str) -> str:
-    """Готовит значение для заголовка Basic: принимает и Base64, и client_id:secret."""
-    value = "".join((raw or "").split()).strip('"').strip("'")
-    if value.lower().startswith("basic"):
-        value = value[5:].strip()
-    try:
-        decoded = base64.b64decode(value, validate=True)
-        if b":" in decoded and len(decoded) > 20:
-            return value
-    except Exception:
-        pass
-    if ":" in value:
-        return base64.b64encode(value.encode("utf-8")).decode("utf-8")
-    return base64.b64encode((":" + value).encode("utf-8")).decode("utf-8")
-
 # ============================== РЕНДЕР ==============================
 def render_message(role, content, attachment=None, tools=None, welcome=False, charts=None):
     if welcome:
@@ -216,6 +181,26 @@ def render_typing():
         '</div>',
         unsafe_allow_html=True,
     )
+
+def type_answer(answer: str):
+    """Эффект печатной машинки: показываем готовый ответ порциями."""
+    if not answer:
+        return
+    words = answer.split(" ")
+    group = max(1, len(words) // 120)  # длинные ответы не печатаются дольше ~4 секунд
+    box = st.empty()
+    shown = ""
+    for i in range(0, len(words), group):
+        shown += " ".join(words[i:i + group]) + " "
+        box.markdown(
+            '<div class="msg-row assistant">'
+            f'<div class="ai-avatar">{SPARKLE_SVG}</div>'
+            '<div class="bubble"><div class="sender">Ассистент</div>'
+            f'{md_lib.markdown(polish_answer(shown), extensions=["tables", "fenced_code", "nl2br"])}'
+            '</div></div>',
+            unsafe_allow_html=True,
+        )
+        time.sleep(0.02)
 
 def queue_user_message(display, full=None, attachment=None):
     st.session_state.messages.append({
@@ -513,6 +498,9 @@ if st.session_state.pending_answer:
             answer, tools_used = call_gigachat_with_tools(
                 st.session_state.messages, mode=st.session_state.thinking_mode
             )
+
+    # Эффект печатной машинки: ответ проявляется постепенно
+    type_answer(answer)
 
     charts = st.session_state.pop("_pending_charts", [])
     msg = {"role": "assistant", "content": answer, "tools": tools_used}
