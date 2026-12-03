@@ -184,6 +184,8 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .bubble th, .bubble td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; }
 .bubble th { background: #f1eefc; font-weight: 700; }
 .bubble tr:nth-child(even) td { background: #faf9ff; }
+/* Ссылки (в т.ч. длинные URL в «Источниках») должны переноситься красиво */
+.bubble a { color: #4f46e5; overflow-wrap: anywhere; }
 
 .welcome-wrap { text-align: center; }
 .welcome-hi {
@@ -226,12 +228,13 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .st-key-composer [data-testid="stVerticalBlock"] { gap: 0 !important; }
 .st-key-composer [data-testid="stElementContainer"] { margin: 0 !important; }
 .st-key-composer [data-testid="stHorizontalBlock"] { align-items: center !important; gap: 8px !important; }
-.st-key-composer [data-testid="stColumn"] > div { width: 100%; }
+.st-key-composer [data-testid="stColumn"] > div { width: 100%; min-width: 0 !important; }
 .st-key-composer [data-testid="stTextInputRootElement"] {
     border: none !important; background: transparent !important; box-shadow: none !important;
     height: 42px !important; display: flex !important; align-items: center !important;
+    width: 100% !important; min-width: 0 !important;
 }
-.st-key-composer [data-testid="stTextInput"] input { font-size: 15px !important; color: var(--ink); height: 40px !important; }
+.st-key-composer [data-testid="stTextInput"] input { font-size: 15px !important; color: var(--ink); height: 40px !important; width: 100% !important; }
 .st-key-composer [data-testid="stTextInput"] input::placeholder { color: #9a97a8; }
 
 /* Круглые кнопки композера (микрофон, отправка, стоп; «＋» стилизуется в CSS_EXTRAS) */
@@ -360,22 +363,33 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
     section[data-testid="stSidebar"] { min-width: min(320px, 86vw) !important; max-width: min(320px, 86vw) !important; }
     .st-key-topnav [data-testid="stColumn"] { flex: 1 1 auto !important; width: auto !important; min-width: 0 !important; }
     .st-key-topnav [data-testid="stColumn"]:has(.st-key-nav_meta_wrap) { display: none !important; }
-    /* Ключевой фикс мобильного композера: не даём колонкам переноситься на новые строки */
-    .st-key-composer [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; }
-    .st-key-composer { padding: 8px; }
+    /* Композер: один ряд без переноса. Колонки сжимаются, а не выталкиваются за экран */
+    .st-key-composer [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: 5px !important; }
+    .st-key-composer [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+        flex: 0 0 auto !important; width: auto !important; min-width: 0 !important;
+    }
+    /* Поле ввода — единственная растягивающаяся колонка */
+    .st-key-composer [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:nth-child(2) {
+        flex: 1 1 0% !important; width: auto !important; min-width: 0 !important;
+    }
+    .st-key-composer { padding: 6px; border-radius: 20px; width: calc(100vw - 12px); }
     .st-key-mic_wrap button,
     .st-key-send_wrap button, .st-key-stop_wrap button {
-        width: 34px !important; height: 34px !important; min-height: 34px !important;
+        width: 36px !important; height: 36px !important; min-height: 36px !important; max-height: 36px !important;
         display: flex !important; align-items: center !important; justify-content: center !important;
         margin: 0 auto !important;
     }
     .st-key-mic_wrap button::before,
     .st-key-send_wrap button::before, .st-key-stop_wrap button::before {
-        width: 16px !important; height: 16px !important;
+        width: 15px !important; height: 15px !important;
     }
-    .st-key-mode_wrap button { height: 34px !important; padding: 0 4px !important; }
-    .st-key-mode_wrap button p { font-size: 11.5px !important; }
-    .st-key-composer [data-testid="stTextInputRootElement"] { height: 34px !important; }
+    .st-key-plus_up [data-testid="stFileUploaderDropzone"] {
+        width: 36px !important; height: 36px !important; min-height: 36px !important;
+    }
+    .st-key-mode_wrap button { height: 36px !important; padding: 0 3px !important; }
+    .st-key-mode_wrap button p { font-size: 11px !important; white-space: nowrap; }
+    .st-key-composer [data-testid="stTextInputRootElement"] { height: 36px !important; }
+    .st-key-composer [data-testid="stTextInput"] input { font-size: 14px !important; height: 34px !important; }
     /* Панель действий под ответом: на мобильном разрешаем перенос строк */
     [data-testid="stHorizontalBlock"]:has([class*="st-key-rlike_"]) { flex-wrap: wrap; row-gap: 4px; }
     .bubble { max-width: 88%; }
@@ -410,7 +424,6 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
 .bubble h1 { font-size: 1.35em; }
 .bubble h2 { font-size: 1.2em; }
 .bubble h3 { font-size: 1.1em; }
-.bubble a { color: #4f46e5; }
 .bubble strong { font-weight: 700; }
 .bubble blockquote {
     margin: .5em 0; padding: 6px 12px;
