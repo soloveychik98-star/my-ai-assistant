@@ -939,9 +939,9 @@ if not visible and not st.session_state.pending_answer:
         welcome=True,
     )
     suggestions = [
-        "Объясни, как работает нейросеть, простыми словами",
+        "Как работает нейросеть — просто",
         "Посчитай: (254 × 89 + 17) ÷ 3",
-        "Напиши короткое стихотворение о программисте",
+        "Стихотворение о программисте",
         "Начать викторину",
     ]
     r1 = st.columns(2)
@@ -977,8 +977,10 @@ for i, m in enumerate(visible):
         dislike_label = "👎" if cur != "dislike" else "👎✓"
 
         if is_last and not _worker["running"]:
-            a1, a2, a3, a4, a5, a6, a7, a8 = st.columns(
-                [0.05, 0.05, 0.12, 0.12, 0.11, 0.08, 0.07, 0.07],
+            # Хвостовая пустая колонка прижимает все кнопки к левому краю —
+            # лента действий не растягивается по всей ширине экрана
+            a1, a2, a3, a4, a5, a6, a7, a8, a_sp = st.columns(
+                [0.05, 0.05, 0.10, 0.10, 0.10, 0.07, 0.06, 0.06, 0.41],
                 vertical_alignment="center", gap="small",
             )
         else:
@@ -1099,8 +1101,12 @@ if st.session_state.pending_answer:
         st.rerun()
 
 # ============================== КОМПОЗЕР ==============================
+def _queue_send():
+    """Enter в поле ввода — ставит флаг отправки (колбэк on_change)."""
+    st.session_state.send_now = True
+
+
 mic_clicked = False
-send_submitted = False
 with st.container(key="composer"):
 
     if st.session_state.get("show_voice"):
@@ -1131,8 +1137,10 @@ with st.container(key="composer"):
                 if st.button(label, key=key, help="Открепить"):
                     detach = kind
 
-    c_plus, c_text, c_mode, c_mic = st.columns(
-        [0.08, 0.64, 0.13, 0.15], vertical_alignment="center", gap="small"
+    # Порядок справа налево: ＋ · поле · Авто · ↑ · 🎙
+    # Поле уже — правый кластер (Авто, ↑, 🎙) прижат правее и компактнее
+    c_plus, c_text, c_mode, c_send, c_mic = st.columns(
+        [0.07, 0.62, 0.11, 0.08, 0.08], vertical_alignment="center", gap="small"
     )
 
     with c_plus:
@@ -1158,18 +1166,16 @@ with st.container(key="composer"):
     with c_text:
         if _worker["running"]:
             with st.container(key="stop_wrap"):
-                if st.button(" ", key="btn_gen_stop", help="Остановить генерацию"):
+                if st.button("⏹", key="btn_gen_stop", help="Остановить генерацию"):
                     st.session_state["_stop_requested"] = True
         else:
-            with st.form(key="send_form", border=False):
-                f1, f2 = st.columns([0.86, 0.14], vertical_alignment="center", gap="small")
-                with f1:
-                    st.text_input("Сообщение", placeholder="Задайте вопрос…",
-                                  key=f"user_text_{st.session_state.up_nonce}",
-                                  label_visibility="collapsed")
-                with f2:
-                    with st.container(key="send_wrap"):
-                        send_submitted = st.form_submit_button("↑", help="Отправить (или Enter)")
+            st.text_input(
+                "Сообщение",
+                placeholder="Задайте вопрос…",
+                key=f"user_text_{st.session_state.up_nonce}",
+                label_visibility="collapsed",
+                on_change=_queue_send,
+            )
 
     with c_mode:
         with st.container(key="mode_wrap"):
@@ -1182,6 +1188,14 @@ with st.container(key="composer"):
                             if st.button(mname, key=f"pick_mode_{i}", use_container_width=True):
                                 st.session_state.thinking_mode = mname
                                 st.rerun()
+
+    with c_send:
+        with st.container(key="send_wrap"):
+            if _worker["running"]:
+                st.button("⏹", key="btn_send_disabled", disabled=True)
+            else:
+                if st.button("↑", key="btn_send", help="Отправить"):
+                    st.session_state.send_now = True
 
     with c_mic:
         with st.container(key="mic_wrap"):
@@ -1207,7 +1221,7 @@ if mic_clicked:
     st.session_state.show_voice = not st.session_state.get("show_voice", False)
     st.rerun()
 
-if send_submitted:
+if st.session_state.pop("send_now", False):
     text = (st.session_state.get(f"user_text_{st.session_state.up_nonce}") or "").strip()
     fname, file_text, image_bytes = None, None, None
 
