@@ -4,7 +4,9 @@
 - лимиты частоты вызовов инструментов (RATE_LIMIT_*),
 - SSRF-проверка внешних URL (SSRF_*),
 - песочница для python_exec (SANDBOX_*),
-- LFI-проверка путей (LFI_*).
+- LFI-проверка путей (LFI_*),
+- plot_chart: построение графиков matplotlib и показ в чате (PLOT_*),
+- analyze_data: pandas-анализ загруженной таблицы из чата (ANALYZE_*).
 
 Имена функций сохранены для совместимости с gigachat_api.py (FUNCTION_MAP)
 и app.py (импорт _memory_path).
@@ -12,8 +14,10 @@
 
 import math
 import re
+import io
 import json
 import time
+import base64
 import socket
 import threading
 import ipaddress
@@ -24,6 +28,9 @@ from urllib.parse import quote, urlparse
 from datetime import datetime
 from simpleeval import simple_eval
 
+import matplotlib
+matplotlib.use("Agg")  # без экрана — рендер в память (важно для сервера)
+
 from config import (
     RATE_LIMIT_ENABLED, RATE_LIMIT_TOOLS_MAX, RATE_LIMIT_TOOLS_WINDOW,
     SSRF_PROTECT, SSRF_ALLOWED_SCHEMES, SSRF_ALLOWED_HOSTS,
@@ -32,6 +39,8 @@ from config import (
     SANDBOX_ENABLED, SANDBOX_TIMEOUT_SEC, SANDBOX_MAX_OUTPUT,
     SANDBOX_BANNED_MODULES, SANDBOX_BANNED_CALLS,
     AUDIT_ENABLED, AUDIT_LOG_PATH,
+    PLOT_MAX_POINTS, PLOT_MAX_SERIES, PLOT_DPI, PLOT_WIDTH, PLOT_HEIGHT,
+    ANALYZE_MAX_ROWS, ANALYZE_MAX_OUTPUT, ANALYZE_MAX_CODE_CHARS,
 )
 
 # RestrictedPython — необязательная зависимость: модуль импортируется и без неё
@@ -378,6 +387,24 @@ def _sandbox_preflight(code: str) -> str:
     return ""
 
 
+def _run_with_timeout(runner, timeout_sec: int):
+    """Исполняет runner() в потоке с таймаутом. Возвращает (ошибка|None)."""
+    box = {}
+
+    def _run():
+        try:
+            runner()
+        except BaseException as e:
+            box["err"] = e
+
+    t = threading.Thread(target=_run, daemon=True)
+    t.start()
+    t.join(timeout=timeout_sec)
+    if t.is_alive():
+        return TimeoutError(f"превышен лимит {timeout_sec} сек")
+    return box.get("err")
+
+
 def python_exec(code: str) -> str:
     """Безопасно выполняет Python-код: RestrictedPython + префлайт + таймаут."""
     if not _tool_rate_ok("python_exec"):
@@ -412,30 +439,206 @@ def python_exec(code: str) -> str:
     glb["datetime"] = datetime
     glb["_import_"] = _sandbox_import
 
-    box = {}
-
-    def _run():
-        try:
-            exec(byte_code, glb, loc)
-        except BaseException as e:
-            box["err"] = e
-
-    # Поток-демон: join с таймаутом реально не вешает сервер.
-    # Оговорка: поток, зависший в бесконечном цикле, продолжит жить до перезапуска
-    # процесса — полностью убить его средствами Python нельзя.
-    t = threading.Thread(target=_run, daemon=True)
-    t.start()
-    t.join(timeout=SANDBOX_TIMEOUT_SEC)
-
-    if t.is_alive():
-        _audit("tool_call", f"python_exec: превышен лимит {SANDBOX_TIMEOUT_SEC}с")
-        return (f"❌ Код выполнялся слишком долго (лимит {SANDBOX_TIMEOUT_SEC} сек) "
-                "и был остановлен. Упрости вычисление.")
-    if "err" in box:
-        _audit("tool_call", f"python_exec: {type(box['err']).__name__}")
-        return f"❌ Ошибка выполнения кода: {box['err']}"
+    err = _run_with_timeout(lambda: exec(byte_code, glb, loc), SANDBOX_TIMEOUT_SEC)
+    if isinstance(err, TimeoutError):
+        _audit("tool_call", f"python_exec: {err}")
+        return (f"❌ Код выполнялся слишком долго ({err}) и был остановлен. "
+                "Упрости вычисление.")
+    if err:
+        _audit("tool_call", f"python_exec: {type(err).__name__}")
+        return f"❌ Ошибка выполнения кода: {err}"
 
     result = loc.get("result")
     if result is not None:
         return str(result)[:SANDBOX_MAX_OUTPUT]
     return "✅ Код выполнен успешно (нет переменной 'result' для вывода)."
+
+
+# ============================================================
+# ==============  ГРАФИКИ (plot_chart)  ======================
+# ============================================================
+def plot_chart(title: str, labels, series, kind: str = "line",
+               xlabel: str = "", ylabel: str = "") -> str:
+    """Строит график по готовым числовым данным и показывает его в чате.
+    Добавляет PNG (base64) в _pending_charts — app.py отрисует под ответом."""
+    if not _tool_rate_ok("plot_chart"):
+        return ("⚠️ Лимит построения графиков исчерпан. Скажи пользователю подождать "
+                "около минуты и повторить.")
+    _audit("tool_call", "plot_chart")
+
+    # --- валидация аргументов ---
+    title = str(title or "График")[:120]
+    kind = "bar" if str(kind or "").lower().strip() == "bar" else "line"
+    xlabel = str(xlabel or "")[:80]
+    ylabel = str(ylabel or "")[:80]
+
+    try:
+        labels = [str(l) for l in list(labels)[:PLOT_MAX_POINTS]]
+    except Exception:
+        return "❌ Аргумент labels должен быть списком подписей (строк)."
+    if not labels:
+        return "❌ Список подписей labels пуст — передай хотя бы одну точку."
+
+    if not isinstance(series, list) or not series:
+        return "❌ Аргумент series должен быть списком серий: [{'name': ..., 'values': [...]}]."
+    if len(series) > PLOT_MAX_SERIES:
+        series = series[:PLOT_MAX_SERIES]
+
+    clean_series = []
+    for s in series:
+        try:
+            name = str((s or {}).get("name", "ряд"))[:80]
+            vals = list((s or {}).get("values", []))[:PLOT_MAX_POINTS]
+            nums = [float(v) for v in vals]
+        except (TypeError, ValueError):
+            return (f"❌ Серия «{name if 'name' in dir() else 'без имени'}»: значения "
+                    "должны быть числами. Сначала посчитай данные (python_exec), "
+                    "потом вызывай plot_chart.")
+        if not nums:
+            return f"❌ Серия «{name}» пустая — передай числовые значения."
+        clean_series.append((name, nums))
+
+    # Все серии и подписи должны согласоваться по длине
+    n = len(labels)
+    for name, nums in clean_series:
+        if len(nums) != n:
+            return (f"❌ Длина серии «{name}» ({len(nums)}) не совпадает с числом "
+                    f"подписей ({n}). Проверь данные и вызови снова.")
+
+    # --- отрисовка ---
+    try:
+        import matplotlib.pyplot as plt
+        fig, ax = plt.subplots(figsize=(PLOT_WIDTH, PLOT_HEIGHT), dpi=PLOT_DPI)
+        x = range(n)
+        if kind == "bar":
+            width = 0.8 / max(len(clean_series), 1)
+            for i, (name, nums) in enumerate(clean_series):
+                ax.bar([j + i * width for j in x], nums, width=width, label=name)
+        else:
+            for name, nums in clean_series:
+                ax.plot(x, nums, marker="o", markersize=3, linewidth=1.8, label=name)
+        ax.set_title(title)
+        if xlabel:
+            ax.set_xlabel(xlabel)
+        if ylabel:
+            ax.set_ylabel(ylabel)
+        if n <= 30:
+            ax.set_xticks(list(x))
+            ax.set_xticklabels(labels, rotation=45 if max(len(str(l)) for l in labels) > 4 else 0,
+                               fontsize=8)
+        else:
+            ax.set_xticks(list(x)[::max(1, n // 10)])
+            ax.set_xticklabels([labels[i] for i in range(0, n, max(1, n // 10))],
+                               rotation=45, fontsize=8)
+        ax.grid(True, alpha=0.3)
+        if len(clean_series) > 1:
+            ax.legend(fontsize=8)
+        fig.tight_layout()
+
+        buf = io.BytesIO()
+        fig.savefig(buf, format="png")
+        plt.close(fig)
+        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+
+        st.session_state.setdefault("_pending_charts", []).append(b64)
+        return ("✅ График построен и показан пользователю под ответом. "
+                "Прокомментируй его выводы по данным.")
+    except Exception as e:
+        return f"❌ Не удалось построить график: {type(e).__name__}: {e}"
+
+
+# ============================================================
+# ==============  АНАЛИЗ ТАБЛИЦ (analyze_data)  ==============
+# ============================================================
+_ANALYZE_BUILTINS = {
+    "len": len, "str": str, "int": int, "float": float, "bool": bool,
+    "sum": sum, "min": min, "max": max, "sorted": sorted, "round": round,
+    "abs": abs, "enumerate": enumerate, "zip": zip, "list": list,
+    "dict": dict, "set": set, "tuple": tuple, "range": range, "repr": repr,
+}
+
+_TABLE_EXTS = (".csv", ".xlsx", ".xls")
+
+
+def _load_table(raw: bytes, filename: str):
+    """Загружает таблицу из байтов: CSV (авто-разделитель, кодировки) или Excel."""
+    import pandas as pd
+    name = (filename or "").lower()
+    if name.endswith((".xlsx", ".xls")):
+        return pd.read_excel(io.BytesIO(raw))
+    for enc in ("utf-8", "cp1251", "utf-16"):
+        try:
+            return pd.read_csv(io.BytesIO(raw), sep=None, engine="python", encoding=enc)
+        except Exception:
+            continue
+    return pd.read_csv(io.BytesIO(raw))
+
+
+def analyze_data(code: str) -> str:
+    """Pandas-анализ таблицы, загруженной в текущий чат (df уже подготовлен).
+    Код исполняется в ограниченном пространстве: префлайт + таймаут + белые builtins."""
+    if not _tool_rate_ok("analyze_data"):
+        return ("⚠️ Лимит анализа таблиц исчерпан. Скажи пользователю подождать "
+                "около минуты и повторить.")
+    code = str(code or "")[:ANALYZE_MAX_CODE_CHARS]
+
+    table_name = ""
+    raw = None
+    try:
+        table_name = st.session_state.get("_table_name", "") or ""
+        raw = st.session_state.get("_table_bytes", None)
+    except Exception:
+        return "⚠️ Анализ таблиц недоступен в этой сессии."
+    if raw is None:
+        return ("⚠️ В текущем чате нет загруженной таблицы. Попроси пользователя "
+                "прикрепить CSV или Excel-файл скрепкой, а затем повтори анализ.")
+
+    blocked = _sandbox_preflight(code)
+    if blocked:
+        _audit("tool_call", f"analyze_data: блок префлайта ({blocked[:60]})")
+        return blocked
+    _audit("tool_call", f"analyze_data: {table_name}")
+
+    try:
+        import pandas as pd
+        import numpy as np
+        df = _load_table(raw, table_name)
+        truncated = False
+        if len(df) > ANALYZE_MAX_ROWS:
+            df = df.head(ANALYZE_MAX_ROWS)
+            truncated = True
+    except Exception as e:
+        return f"❌ Не удалось прочитать таблицу «{table_name}»: {type(e).__name__}: {e}"
+
+    printed = []
+    glb = {
+        "df": df,
+        "pd": pd,
+        "np": np,
+        "math": math,
+        "__builtins__": dict(_ANALYZE_BUILTINS,
+                             print=lambda *a, **kw: printed.append(" ".join(map(str, a)))),
+    }
+    loc: dict = {}
+
+    err = _run_with_timeout(lambda: exec(code, glb, loc), SANDBOX_TIMEOUT_SEC)
+    if isinstance(err, TimeoutError):
+        _audit("tool_call", f"analyze_data: {err}")
+        return f"❌ Анализ выполнялся слишком долго ({err}). Упрости запрос."
+    if err:
+        _audit("tool_call", f"analyze_data: {type(err).__name__}")
+        return f"❌ Ошибка анализа: {err}"
+
+    result = loc.get("result")
+    if result is None and not printed:
+        return ("✅ Код выполнен, но переменная 'result' не задана. "
+                "Сохрани итог анализа в переменную result и повтори.")
+    parts = []
+    if printed:
+        parts.append("\n".join(printed)[:1000])
+    if result is not None:
+        parts.append(str(result))
+    out = "\n".join(parts)[:ANALYZE_MAX_OUTPUT]
+    if truncated:
+        out += f"\n\n… [таблица обрезана до {ANALYZE_MAX_ROWS} строк из {len(df)}+]"
+    return (f"Данные: «{table_name}», колонки: {list(df.columns)}\n\nРезультат анализа:\n{out}")
