@@ -13,3 +13,4 @@ matplotlib
 ddgs
 simpleeval
 RestrictedPython
+markdown
