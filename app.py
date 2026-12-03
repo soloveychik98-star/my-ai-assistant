@@ -38,6 +38,7 @@ from config import (
     AVAILABLE_FUNCTIONS, TOOL_LABELS,
     CA_BUNDLE,
 )
+from rag import load_vector_store, get_knowledge_context
 from prompt_shield import PromptShieldEngine
 from market_tools import market_chart
 
