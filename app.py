@@ -47,10 +47,6 @@ from file_handlers import extract_text_from_file, transcribe_audio
 warnings.filterwarnings("ignore")
 
 CHATS_FILE = Path(__file__).parent / "user_chats.json"
-GIGACHAT_AUTH_KEY = st.secrets.get("GIGACHAT_KEY", "")
-OAUTH_URL = "https://ngw.devices.sberbank.ru:9443/api/v2/oauth"
-API_URL   = "https://gigachat.devices.sberbank.ru/api/v1/chat/completions"
-FILES_URL = "https://gigachat.devices.sberbank.ru/api/v1/files"
 shield = None
 for _kwargs in (
     {"db_dir": Path(tempfile.gettempdir())},
