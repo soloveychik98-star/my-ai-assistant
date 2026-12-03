@@ -3,17 +3,68 @@
 Заменяет user_chats.json: транзакции вместо перезаписи всего файла,
 автоматический перенос старой истории при первом запуске.
 
-Дополнительно: бэкап/восстановление (ZIP) и реакции на сообщения.
+Дополнительно:
+- реакции на сообщения (у каждого пользователя свои),
+- бэкап/восстановление (ZIP) с защитой от zip-slip,
+- таблица событий (аудит действий),
+- хранение пароля пользователя в виде PBKDF2-хеша (для включаемой авторизации).
 """
 import io
 import json
 import sqlite3
 import zipfile
+import hashlib
+import hmac
+import secrets as pysecrets
 from datetime import datetime
 from pathlib import Path
 
+from config import AUDIT_ENABLED
+
 DB_PATH = Path(__file__).parent / "chats.db"
 OLD_JSON = Path(__file__).parent / "user_chats.json"
+
+PBKDF2_ITERATIONS = 200_000
+
+_VALID_REACTIONS = ("like", "dislike")
+
+_CHATS_SQL = """
+    CREATE TABLE IF NOT EXISTS chats (
+        id TEXT PRIMARY KEY,
+        username TEXT NOT NULL,
+        title TEXT,
+        created_at TEXT,
+        updated_at TEXT,
+        messages_json TEXT
+    )
+"""
+_REACTIONS_SQL_NEW = """
+    CREATE TABLE reactions (
+        chat_id TEXT NOT NULL,
+        msg_index INTEGER NOT NULL,
+        username TEXT NOT NULL,
+        reaction TEXT NOT NULL,
+        created_at TEXT,
+        PRIMARY KEY (chat_id, msg_index, username)
+    )
+"""
+_EVENTS_SQL = """
+    CREATE TABLE IF NOT EXISTS events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ts TEXT,
+        username TEXT,
+        event TEXT,
+        detail TEXT
+    )
+"""
+_USERS_SQL = """
+    CREATE TABLE IF NOT EXISTS users (
+        username TEXT PRIMARY KEY,
+        password_hash TEXT,
+        created_at TEXT,
+        updated_at TEXT
+    )
+"""
 
 
 def _conn():
@@ -24,41 +75,62 @@ def _conn():
     return conn
 
 
-def _row_to_chat(row) -> dict:
-    return {
-        "id": row["id"],
-        "title": row["title"],
-        "created_at": row["created_at"],
-        "updated_at": row["updated_at"],
-        "messages": json.loads(row["messages_json"]),
-    }
+def _now_iso() -> str:
+    return datetime.now().isoformat()
+
+
+def _current_user():
+    """Имя пользователя из сессии Streamlit (ленивый импорт — модуль работает и без st)."""
+    try:
+        import streamlit as st
+        return (st.session_state.get("username") or "").strip() or None
+    except Exception:
+        return None
+
+
+def _ensure_reactions(conn):
+    """Создаёт таблицу реакций; если лежит старая схема (без username в ключе) —
+    переносит данные в новую, чтобы реакции разных пользователей не затирали друг друга."""
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='reactions'"
+    ).fetchone()
+    if row is None:
+        conn.execute(_REACTIONS_SQL_NEW)
+        return
+    norm = " ".join((row["sql"] or "").split())
+    tail = norm.split("PRIMARY KEY", 1)[1] if "PRIMARY KEY" in norm else ""
+    if ", username)" in tail or ",username)" in tail:
+        return  # схема уже новая
+    try:
+        old = conn.execute(
+            "SELECT chat_id, msg_index, username, reaction, created_at FROM reactions"
+        ).fetchall()
+        conn.execute("DROP TABLE reactions")
+        conn.execute(_REACTIONS_SQL_NEW)
+        for r in old:
+            conn.execute(
+                "INSERT OR REPLACE INTO reactions VALUES (?,?,?,?,?)",
+                (r["chat_id"], r["msg_index"], r["username"], r["reaction"], r["created_at"]),
+            )
+    except Exception:
+        # миграция не удалась — гарантируем рабочую схему, чтобы приложение не падало
+        try:
+            conn.execute("DROP TABLE IF EXISTS reactions")
+            conn.execute(_REACTIONS_SQL_NEW)
+        except Exception:
+            pass
 
 
 def init_storage():
     """Создаёт таблицы и один раз переносит историю из JSON."""
     conn = _conn()
     try:
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS chats (
-                id TEXT PRIMARY KEY,
-                username TEXT NOT NULL,
-                title TEXT,
-                created_at TEXT,
-                updated_at TEXT,
-                messages_json TEXT
-            )
-        """)
+        conn.execute(_CHATS_SQL)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_user ON chats(username)")
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS reactions (
-                chat_id TEXT NOT NULL,
-                msg_index INTEGER NOT NULL,
-                username TEXT NOT NULL,
-                reaction TEXT NOT NULL,
-                created_at TEXT,
-                PRIMARY KEY (chat_id, msg_index)
-            )
-        """)
+        _ensure_reactions(conn)
+        conn.execute(_EVENTS_SQL)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_events_user ON events(username)")
+        conn.execute(_USERS_SQL)
         conn.commit()
 
         empty = conn.execute("SELECT COUNT(*) FROM chats").fetchone()[0] == 0
@@ -92,37 +164,174 @@ def init_storage():
         conn.close()
 
 
+def _row_to_chat(row) -> dict:
+    return {
+        "id": row["id"],
+        "title": row["title"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+        "messages": json.loads(row["messages_json"]),
+    }
+
+
 # ============================== РЕАКЦИИ ==============================
 def set_reaction(user, chat_id, msg_index: int, reaction: str):
-    """Ставит или меняет реакцию ('like' / 'dislike') на сообщение."""
+    """Ставит или меняет реакцию ('like' / 'dislike') на сообщение.
+    У каждого пользователя своя реакция: ключ (chat_id, msg_index, username)."""
+    user = str(user or "").strip() or "guest"
+    if reaction not in _VALID_REACTIONS:
+        reaction = ""
+    try:
+        msg_index = int(msg_index)
+    except Exception:
+        return
     conn = _conn()
     try:
         if reaction:
             conn.execute(
                 "INSERT OR REPLACE INTO reactions VALUES (?,?,?,?,?)",
-                (chat_id, msg_index, user, reaction, datetime.now().isoformat()),
+                (chat_id, msg_index, user, reaction, _now_iso()),
             )
         else:
             conn.execute(
-                "DELETE FROM reactions WHERE chat_id=? AND msg_index=?",
-                (chat_id, msg_index),
+                "DELETE FROM reactions WHERE chat_id=? AND msg_index=? AND username=?",
+                (chat_id, msg_index, user),
             )
         conn.commit()
+    except Exception:
+        pass
     finally:
         conn.close()
 
 
-def get_reactions(chat_id) -> dict:
-    """Возвращает {индекс_сообщения: 'like'|'dislike'} для чата."""
+def get_reactions(chat_id, user=None) -> dict:
+    """Возвращает {индекс_сообщения: 'like'|'dislike'} для чата.
+    По умолчанию — реакции текущего пользователя из сессии."""
+    if user is None:
+        user = _current_user()
     conn = _conn()
     try:
-        rows = conn.execute(
-            "SELECT msg_index, reaction FROM reactions WHERE chat_id=?",
-            (chat_id,),
-        ).fetchall()
+        if user:
+            rows = conn.execute(
+                "SELECT msg_index, reaction FROM reactions WHERE chat_id=? AND username=?",
+                (chat_id, user),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT msg_index, reaction FROM reactions WHERE chat_id=?",
+                (chat_id,),
+            ).fetchall()
         return {r["msg_index"]: r["reaction"] for r in rows}
     finally:
         conn.close()
+
+
+# ============================== СОБЫТИЯ (АУДИТ) ==============================
+def log_event(user, event, detail=""):
+    """Пишет событие в таблицу events. Никогда не ломает работу вызывающего кода."""
+    if not AUDIT_ENABLED:
+        return
+    conn = _conn()
+    try:
+        conn.execute(
+            "INSERT INTO events (ts, username, event, detail) VALUES (?,?,?,?)",
+            (_now_iso(), str(user or "guest"), str(event), str(detail)[:400]),
+        )
+        conn.commit()
+    except Exception:
+        pass
+    finally:
+        conn.close()
+
+
+def get_recent_events(limit=100, user=None) -> list:
+    """Последние события (аудит). limit ограничен диапазоном 1..500."""
+    try:
+        limit = max(1, min(int(limit), 500))
+    except Exception:
+        limit = 100
+    conn = _conn()
+    try:
+        if user:
+            rows = conn.execute(
+                "SELECT ts, username, event, detail FROM events WHERE username=? "
+                "ORDER BY id DESC LIMIT ?",
+                (user, limit),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT ts, username, event, detail FROM events ORDER BY id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+# ============================== ПАРОЛИ (ХЕШИРОВАНИЕ) ==============================
+def hash_password(password: str) -> str:
+    """PBKDF2-SHA256 с индивидуальной солью. Формат: pbkdf2_sha256$iter$salt$hash."""
+    salt = pysecrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac(
+        "sha256", str(password).encode("utf-8"), bytes.fromhex(salt), PBKDF2_ITERATIONS
+    )
+    return f"pbkdf2_sha256${PBKDF2_ITERATIONS}${salt}${digest.hex()}"
+
+
+def set_user_password(user, password) -> bool:
+    """Сохраняет хеш пароля пользователя. Возвращает True при успехе."""
+    user = str(user or "").strip()
+    password = str(password or "")
+    if not user or not password:
+        return False
+    conn = _conn()
+    try:
+        conn.execute(
+            "INSERT OR REPLACE INTO users (username, password_hash, created_at, updated_at) "
+            "VALUES (?,?,?,?)",
+            (user, hash_password(password), _now_iso(), _now_iso()),
+        )
+        conn.commit()
+        return True
+    except Exception:
+        return False
+    finally:
+        conn.close()
+
+
+def has_password(user) -> bool:
+    """True, если для пользователя задан пароль."""
+    conn = _conn()
+    try:
+        row = conn.execute(
+            "SELECT password_hash FROM users WHERE username=?", (str(user or ""),)
+        ).fetchone()
+        return bool(row and row["password_hash"])
+    finally:
+        conn.close()
+
+
+def verify_user_password(user, password) -> bool:
+    """Проверяет пароль по хешу. Для неизвестного пользователя — False."""
+    conn = _conn()
+    try:
+        row = conn.execute(
+            "SELECT password_hash FROM users WHERE username=?", (str(user or ""),)
+        ).fetchone()
+    finally:
+        conn.close()
+    if not row or not row["password_hash"]:
+        return False
+    try:
+        algo, iters, salt, hexdigest = row["password_hash"].split("$", 3)
+        if algo != "pbkdf2_sha256":
+            return False
+        digest = hashlib.pbkdf2_hmac(
+            "sha256", str(password).encode("utf-8"), bytes.fromhex(salt), int(iters)
+        )
+        return hmac.compare_digest(digest.hex(), hexdigest)
+    except Exception:
+        return False
 
 
 # ============================== БЭКАП / ВОССТАНОВЛЕНИЕ ==============================
@@ -130,6 +339,15 @@ def _memory_files() -> list:
     """Все файлы памяти пользователей, лежащие рядом с чатами."""
     base = Path(__file__).parent
     return sorted(base.glob("memory_*.txt"))
+
+
+def _safe_member_name(name: str) -> bool:
+    """Запрет zip-slip: только плоские имена в корне архива."""
+    if not name or name.startswith("/") or name.startswith("\\"):
+        return False
+    if ".." in name or "\\" in name:
+        return False
+    return "/" not in name
 
 
 def create_backup() -> bytes:
@@ -176,6 +394,8 @@ def restore_backup(zip_bytes: bytes) -> str:
     chats = []
     reactions = []
     for name in zf.namelist():
+        if not _safe_member_name(name):
+            continue
         if name.startswith("chats_") and name.endswith(".json"):
             try:
                 chats = json.loads(zf.read(name).decode("utf-8"))
@@ -187,13 +407,12 @@ def restore_backup(zip_bytes: bytes) -> str:
             except Exception:
                 reactions = []
 
-    if not chats:
+    if not isinstance(chats, list) or not chats:
         return "❌ В бэкапе не найден файл chats_*.json — восстанавливать нечего."
 
-    # Файлы памяти — просто распаковываем рядом (перезапись = объединение невозможно,
-    # но имена совпадают только у того же пользователя, это ок)
+    # Файлы памяти — просто распаковываем рядом. Имена проверяем на zip-slip.
     for name in zf.namelist():
-        if name.startswith("memory_") and name.endswith(".txt"):
+        if _safe_member_name(name) and name.startswith("memory_") and name.endswith(".txt"):
             try:
                 (Path(__file__).parent / name).write_bytes(zf.read(name))
             except Exception:
@@ -217,12 +436,16 @@ def restore_backup(zip_bytes: bytes) -> str:
             try:
                 conn.execute(
                     "INSERT OR REPLACE INTO reactions VALUES (?,?,?,?,?)",
-                    (r["chat_id"], r["msg_index"], r.get("username", "guest"),
+                    (r["chat_id"], int(r["msg_index"]), r.get("username", "guest"),
                      r["reaction"], r.get("created_at", "")),
                 )
             except Exception:
                 continue
         conn.commit()
+        try:
+            log_event("system", "restore_backup", f"чатов: {n_chats}")
+        except Exception:
+            pass
     finally:
         conn.close()
     return f"✅ Восстановлено чатов: {n_chats}. Перезапустите страницу, чтобы увидеть историю."
@@ -243,7 +466,7 @@ def get_user_chats(user):
 
 def create_new_chat(user, title="Новый чат", initial_messages=None):
     chat_id = f"chat_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}"
-    now = datetime.now().isoformat()
+    now = _now_iso()
     messages = initial_messages if initial_messages is not None else []
     conn = _conn()
     try:
@@ -266,14 +489,14 @@ def update_chat(user, chat_id, messages, new_title=None):
                 "UPDATE chats SET messages_json=?, updated_at=?, title=? "
                 "WHERE id=? AND username=?",
                 (json.dumps(messages, ensure_ascii=False),
-                 datetime.now().isoformat(), new_title, chat_id, user),
+                 _now_iso(), new_title, chat_id, user),
             )
         else:
             conn.execute(
                 "UPDATE chats SET messages_json=?, updated_at=? "
                 "WHERE id=? AND username=?",
                 (json.dumps(messages, ensure_ascii=False),
-                 datetime.now().isoformat(), chat_id, user),
+                 _now_iso(), chat_id, user),
             )
         conn.commit()
     finally:
@@ -293,6 +516,7 @@ def delete_chat(user, chat_id):
         conn.commit()
     finally:
         conn.close()
+    log_event(user, "chat_delete", chat_id)
     return removed, index
 
 
@@ -303,7 +527,7 @@ def restore_chat(user, chat, index):
             "INSERT OR REPLACE INTO chats VALUES (?,?,?,?,?,?)",
             (chat["id"], user, chat.get("title", "Чат"),
              chat.get("created_at", ""),
-             chat.get("updated_at", datetime.now().isoformat()),
+             chat.get("updated_at", _now_iso()),
              json.dumps(chat.get("messages", []), ensure_ascii=False)),
         )
         conn.commit()
