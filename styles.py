@@ -232,10 +232,6 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 }
 .st-key-composer [data-testid="stTextInput"] input { font-size: 15px !important; color: var(--ink); height: 40px !important; }
 .st-key-composer [data-testid="stTextInput"] input::placeholder { color: #9a97a8; }
-.st-key-composer [data-testid="stFormSubmitButton"] {
-    position: absolute !important; width: 1px !important; height: 1px !important;
-    overflow: hidden !important; opacity: 0 !important; pointer-events: none !important;
-}
 
 /* ЧИСТЫЙ КОМПОЗЕР */
 /* ЖЕСТКИЙ ФИКС КНОПОК (ЧТОБЫ СТОЯЛИ ПО ЦЕНТРУ) */
