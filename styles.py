@@ -616,6 +616,7 @@ div[data-baseweb="popover"] > div { background: var(--surface) !important; }
 [data-testid="stDialog"] > div { background: var(--surface) !important; }
 [data-testid="stToast"] { background: #26232f !important; }
 </style>
+"""
 CSS_EXTRAS = """
 <style>
 /* ===== Иконки вместо эмодзи ===== */
