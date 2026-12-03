@@ -634,14 +634,14 @@ with st.sidebar:
             mime="text/markdown", use_container_width=True)
 
     st.markdown("<hr>", unsafe_allow_html=True)
-    st.markdown('<div class="sidebar-title">Настройки ответов</div>', unsafe_allow_html=True)
+        st.markdown('<div class="sidebar-title">Настройки ответов</div>', unsafe_allow_html=True)
     st.session_state.style_mode = st.selectbox(
         "Стиль ответа", STYLE_MODES,
         key="style_pick", label_visibility="collapsed",
     )
-        theme_label = "Тема: тёмная" if st.session_state.theme == "Светлая" else "Тема: светлая"
+    st.session_state.quiz_mode = st.toggle("Режим викторины", key="quiz_toggle")
     with st.container(key="theme_toggle"):
-        theme_label = "🌙 Тёмная тема" if st.session_state.theme == "Светлая" else "☀️ Светлая тема"
+        theme_label = "Тема: тёмная" if st.session_state.theme == "Светлая" else "Тема: светлая"
         if st.button(theme_label, key="theme_btn", use_container_width=True):
             st.session_state.theme = "Тёмная" if st.session_state.theme == "Светлая" else "Светлая"
             st.rerun()
