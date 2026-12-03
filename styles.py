@@ -717,5 +717,39 @@ CSS_EXTRAS = """
     align-items: center !important;
     justify-content: center !important;
 }
+/* Плюс = сама зона загрузки: один клик открывает проводник */
+.st-key-plus_up [data-testid="stFileUploader"] { margin: 0 !important; }
+.st-key-plus_up [data-testid="stFileUploaderDropzone"] {
+    width: 42px !important; height: 42px !important; min-height: 42px !important;
+    padding: 0 !important; border-radius: 50% !important;
+    background: #f2f0f7 !important; border: none !important;
+    display: flex !important; align-items: center !important; justify-content: center !important;
+}
+.st-key-plus_up [data-testid="stFileUploaderDropzone"] > * { display: none !important; }
+.st-key-plus_up [data-testid="stFileUploaderDropzone"]::before {
+    content: ""; width: 18px; height: 18px; background: #3c3a46;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.6'%20stroke-linecap='round'%3E%3Cpath%20d='M12%205v14M5%2012h14'/%3E%3C/svg%3E") no-repeat center / contain;
+    mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.6'%20stroke-linecap='round'%3E%3Cpath%20d='M12%205v14M5%2012h14'/%3E%3C/svg%3E") no-repeat center / contain;
+}
+.st-key-plus_up [data-testid="stFileUploaderDropzone"]:hover { background: #e9e6f2 !important; }
+
+/* Микрофон = сам виджет записи, компактный */
+.st-key-mic_up [data-testid="stAudioInput"] {
+    background: transparent !important; border: none !important; padding: 0 !important;
+}
+.st-key-mic_up [data-testid="stAudioInput"] small { display: none !important; }
+.st-key-mic_up [data-testid="stAudioInput"] button {
+    width: 42px !important; height: 42px !important; min-height: 42px !important;
+    padding: 0 !important; border-radius: 50% !important; border: none !important;
+    background: #f2f0f7 !important; color: #3c3a46 !important;
+    display: flex !important; align-items: center !important; justify-content: center !important;
+    margin: 0 auto !important;
+}
+.st-key-mic_up [data-testid="stAudioInput"] button:hover { background: #e9e6f2 !important; }
+.st-key-plus_up [data-testid="stFileUploaderDropzone"] { background: #2a2738 !important; }
+.st-key-plus_up [data-testid="stFileUploaderDropzone"]::before { background: #b6b2c6; }
+.st-key-plus_up [data-testid="stFileUploaderDropzone"]:hover { background: #353146 !important; }
+.st-key-mic_up [data-testid="stAudioInput"] button { background: #2a2738 !important; color: #b6b2c6 !important; }
+.st-key-mic_up [data-testid="stAudioInput"] button:hover { background: #353146 !important; }
 </style>
 """
