@@ -22,6 +22,7 @@ import base64
 from datetime import datetime, date, timedelta
 from pathlib import Path
 from simpleeval import simple_eval
+from concurrent.futures import ThreadPoolExecutor
 from styles import CSS_STYLE
 st.markdown(CSS_STYLE, unsafe_allow_html=True)
 from tools import calculate, get_current_time, web_search, get_weather, save_memory, python_exec
