@@ -383,7 +383,7 @@ def type_answer(answer: str):
     shown = ""
     for i in range(0, len(words), group):
         shown += " ".join(words[i:i + group]) + " "
-        box.markdown(_assistant_bubble_html(shown))
+        box.markdown(_assistant_bubble_html(shown), unsafe_allow_html=True)
         time.sleep(0.02)
 
 
@@ -436,6 +436,7 @@ def start_fresh_chat():
     st.session_state.pending_file = None
     st.session_state.pending_audio = None
     st.session_state.pending_answer = False
+    st.session_state.show_voice = False
     st.session_state.up_nonce += 1
 
 
@@ -448,6 +449,7 @@ def open_chat_by_id(chat_id):
         st.session_state.pending_file = None
         st.session_state.pending_audio = None
         st.session_state.pending_answer = False
+        st.session_state.show_voice = False
         st.session_state.tts_idx = None
         update_chat(st.session_state.username, chat_id, chat["messages"])
 
@@ -463,6 +465,8 @@ if "pending_file" not in st.session_state:
     st.session_state.pending_file = None
 if "pending_audio" not in st.session_state:
     st.session_state.pending_audio = None
+if "show_voice" not in st.session_state:
+    st.session_state.show_voice = False
 if "thinking_mode" not in st.session_state:
     st.session_state.thinking_mode = "Авто"
 if "pending_answer" not in st.session_state:
@@ -938,6 +942,21 @@ if st.session_state.pending_answer:
 # ============================== КОМПОЗЕР ==============================
 with st.container(key="composer"):
 
+    if st.session_state.get("show_voice"):
+        with st.container(key="voice_box"):
+            if hasattr(st, "audio_input"):
+                audio = st.audio_input("Запись", key=f"audio_rec_{st.session_state.up_nonce}",
+                                       label_visibility="collapsed")
+            else:
+                audio = st.file_uploader("Аудио WAV", type=["wav"],
+                                         key=f"audio_rec_{st.session_state.up_nonce}",
+                                         label_visibility="collapsed")
+            if audio is not None:
+                st.session_state.pending_audio = audio
+                st.markdown('<div class="voice-ok">● Запись готова — нажмите стрелку</div>', unsafe_allow_html=True)
+            else:
+                st.session_state.pending_audio = None
+
     chips = []
     if st.session_state.pending_file is not None:
         chips.append(("chip_file", f"{st.session_state.pending_file.name}  ✕", "file"))
@@ -952,7 +971,7 @@ with st.container(key="composer"):
                     detach = kind
 
     c_plus, c_text, c_mode, c_send, c_mic = st.columns(
-        [0.08, 0.50, 0.14, 0.08, 0.20], vertical_alignment="center", gap="small"
+        [0.08, 0.60, 0.14, 0.08, 0.08], vertical_alignment="center", gap="small"
     )
 
     with c_plus:
@@ -998,16 +1017,8 @@ with st.container(key="composer"):
             send_clicked = st.button("↑", key="btn_send", help="Отправить")
 
     with c_mic:
-        with st.container(key="mic_up"):
-            if hasattr(st, "audio_input"):
-                audio = st.audio_input("Запись", key=f"audio_rec_{st.session_state.up_nonce}",
-                                       label_visibility="collapsed")
-            else:
-                audio = None
-            if audio is not None:
-                st.session_state.pending_audio = audio
-                st.session_state.up_nonce += 1
-                st.rerun()
+        with st.container(key="mic_wrap_on" if st.session_state.get("show_voice") else "mic_wrap"):
+            mic_clicked = st.button("🎙", key="btn_mic", help="Записать голосовое")
 
 # ============================== ОБРАБОТКА ==============================
 if logo_nav_clicked or logo_side_clicked:
@@ -1022,6 +1033,10 @@ if detach == "file":
 if detach == "audio":
     st.session_state.pending_audio = None
     st.session_state.up_nonce += 1
+    st.rerun()
+
+if mic_clicked:
+    st.session_state.show_voice = not st.session_state.get("show_voice", False)
     st.rerun()
 
 if send_clicked:
@@ -1081,5 +1096,6 @@ if send_clicked:
         queue_user_message(display, full=full, attachment=fname)
         st.session_state.pending_file = None
         st.session_state.pending_audio = None
+        st.session_state.show_voice = False
         st.session_state.up_nonce += 1
         st.rerun()
