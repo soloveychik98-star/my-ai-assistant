@@ -118,6 +118,9 @@ from chat_storage import (
     set_reaction,
     get_reactions,
     log_event,
+    list_reminders,
+    delete_reminder,
+    mark_reminder_done,
 )
 from chat_storage import create_new_chat as _create_new_chat_sqlite
 
@@ -809,6 +812,38 @@ with st.sidebar:
             st.caption("Пока ничего не запомнено. Скажите: «запомни, что я люблю Python».")
 
     st.markdown("<hr>", unsafe_allow_html=True)
+    st.markdown('<div class="sidebar-title">Напоминания</div>', unsafe_allow_html=True)
+    try:
+        _rems = list_reminders(st.session_state.username)
+        _now_dt = datetime.now()
+        if _rems:
+            for r_ in _rems[:10]:
+                try:
+                    d_ = datetime.fromisoformat(r_["due_at"])
+                    when_s = d_.strftime("%d.%m %H:%M")
+                    overdue = d_ <= _now_dt
+                except Exception:
+                    when_s = r_["due_at"][:16]
+                    overdue = False
+                mark = "⚠️ " if overdue else "📅 "
+                rc1, rc2, rc3 = st.columns([0.62, 0.19, 0.19])
+                rc1.caption(f"{mark}{when_s} · {r_['text'][:40]}")
+                with rc2:
+                    if st.button("✓", key=f"rem_done_{r_['id']}", help="Выполнено"):
+                        mark_reminder_done(st.session_state.username, r_["id"])
+                        st.rerun()
+                with rc3:
+                    if st.button("✕", key=f"rem_del_{r_['id']}", help="Удалить"):
+                        delete_reminder(st.session_state.username, r_["id"])
+                        st.rerun()
+            if len(_rems) > 10:
+                st.caption(f"…и ещё {len(_rems) - 10}")
+        else:
+            st.caption("Напоминаний нет. Скажите боту: «напомни завтра в 15:00…»")
+    except Exception:
+        pass
+
+    st.markdown("<hr>", unsafe_allow_html=True)
     st.markdown('<div class="sidebar-title">Данные и бэкап</div>', unsafe_allow_html=True)
     if st.button("⬇ Подготовить бэкап", key="backup_prep", use_container_width=True):
         try:
@@ -942,13 +977,13 @@ for i, m in enumerate(visible):
         dislike_label = "👎" if cur != "dislike" else "👎✓"
 
         if is_last and not _worker["running"]:
-            a1, a2, a3, a4, a5, a6, a7 = st.columns(
-                [0.05, 0.05, 0.13, 0.13, 0.12, 0.08, 0.07],
+            a1, a2, a3, a4, a5, a6, a7, a8 = st.columns(
+                [0.05, 0.05, 0.12, 0.12, 0.11, 0.08, 0.07, 0.07],
                 vertical_alignment="center", gap="small",
             )
         else:
             a1, a2 = st.columns([0.05, 0.05], vertical_alignment="center", gap="small")
-            a3 = a4 = a5 = a6 = a7 = None
+            a3 = a4 = a5 = a6 = a7 = a8 = None
 
         with a1:
             if st.button(like_label, key=f"rlike_{chat_id}_{i}", help="Полезно"):
@@ -980,6 +1015,18 @@ for i, m in enumerate(visible):
                 if st.button("🔊", key=f"tts_{chat_id}_{i}", help="Озвучить ответ"):
                     st.session_state.tts_idx = i
                     st.session_state.tts_playing = True
+                    st.rerun()
+            with a8:
+                if st.button("💾", key=f"save_kb_{chat_id}_{i}",
+                             help="Сохранить ответ в базу знаний"):
+                    doc_text = m.get("content", "")
+                    if doc_text.strip():
+                        res = add_user_document(
+                            st.session_state.username,
+                            f"report_{datetime.now().strftime('%Y%m%d_%H%M%S')}",
+                            doc_text,
+                        )
+                        st.toast(res)
                     st.rerun()
 
         if st.session_state.get("tts_idx") == i:
