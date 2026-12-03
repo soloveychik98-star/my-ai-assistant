@@ -1108,7 +1108,7 @@ if send_clicked:
             full = f"{display}\n\n[Содержимое файла {fname}]\n{file_text}" if file_text else display
         queue_user_message(display, full=full, attachment=fname)
         st.session_state.pending_file = None
-            if st.session_state.get("tts_playing"):
+        if st.session_state.get("tts_playing"):
         _render_speech_stop()
         st.session_state.tts_playing = False
         st.session_state.pending_audio = None
