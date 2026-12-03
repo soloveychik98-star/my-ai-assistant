@@ -17,6 +17,8 @@ from market_tools import market_chart
 from rag import get_knowledge_context
 
 logger = logging.getLogger("assistant")
+
+
 def _as_text(value) -> str:
     """API иногда возвращает содержимое не строкой, а словарём/списком — приводим к строке."""
     if value is None:
@@ -29,6 +31,7 @@ def _as_text(value) -> str:
     if isinstance(value, list):
         return "".join(_as_text(p) for p in value)
     return str(value)
+
 
 # ============================== КЭШ КОТИРОВОК ==============================
 _market_cache = {}
@@ -240,6 +243,7 @@ def call_api(token, messages, functions=None, temperature=0.7):
         payload["function_call"] = "auto"
 
     last_error = ""
+    resp = None
     for model in models_to_try:
         payload["model"] = model
         for attempt in range(3):
@@ -265,11 +269,11 @@ def call_api(token, messages, functions=None, temperature=0.7):
                 continue
             break
 
-        if resp.status_code in (401, 403):
+        if resp is not None and resp.status_code in (401, 403):
             # Проблема в токене — сбрасываем его, перебор моделей не поможет
             _token_store().clear()
             break
-        if resp.status_code == 404:
+        if resp is not None and resp.status_code == 404:
             # Модель недоступна — сбрасываем кэш и пробуем следующую
             st.session_state.pop("gc_models", None)
             continue
@@ -283,7 +287,7 @@ def trim_file_payloads(messages: list) -> list:
     cleaned = []
     for m in messages:
         content = m.get("content", "")
-        if m["role"] == "user" and content.startswith("[Содержимое файла") or "\n\n[Содержимое файла" in content:
+        if m["role"] == "user" and (content.startswith("[Содержимое файла") or "\n\n[Содержимое файла" in content):
             head = content.split("\n", 1)[0]
             m = {**m, "content": head + "\n[файл был приложен]"}
         cleaned.append(m)
@@ -426,7 +430,7 @@ GIGACHAT_SCOPES = ("GIGACHAT_API_PERS", "GIGACHAT_API_CORP")
 
 
 def _build_system(mode: str, username: str = None) -> str:
-    """Собирает системный промпт: база + режим + память пользователя + база знаний."""
+    """Собирает системный промпт: база + режим + память пользователя."""
     system = SYSTEM_PROMPT + MODE_EXTRA.get(mode, "")
     system += (
         "\n\nПРАВИЛА ОФОРМЛЕНИЯ ИСТОЧНИКОВ: Никогда не вставляй маркеры вроде "
@@ -447,13 +451,6 @@ def _build_system(mode: str, username: str = None) -> str:
     except Exception:
         pass
 
-    # База знаний: общая + личные документы пользователя
-    try:
-        last_user_msg = ""
-        if messages_for_rag:
-            pass
-    except Exception:
-        pass
     return system
 
 
@@ -545,6 +542,9 @@ def _stream_chat(token, api_messages, functions, temperature, on_delta=None):
 
     Возвращает (текст, function_call или None, был_ли_стоп).
     Если пользователь нажал «Стоп» — прекращает чтение потока, сохраняя накопленный текст.
+
+    Кодировка: SSE читается построчно в байтах и декодируется целиком по строке —
+    так многобайтовые символы кириллицы не разрезаются посередине.
     """
     payload = {
         "model": get_best_model(token),
@@ -574,7 +574,6 @@ def _stream_chat(token, api_messages, functions, temperature, on_delta=None):
     ) as resp:
         if resp.status_code != 200:
             raise Exception(f"REST API error: {resp.status_code} — {resp.text[:300]}")
-        resp.encoding = "utf-8"
         for line_b in resp.iter_lines():
             if st.session_state.get("_stop_requested"):
                 stopped = True
@@ -621,6 +620,7 @@ def _stream_chat(token, api_messages, functions, temperature, on_delta=None):
 
     return text_acc, ((fc_name, fc_args) if fc_name else None), stopped
 
+
 def call_gigachat_with_tools_stream(messages, mode="Авто", max_rounds=5, on_delta=None):
     """Стриминговая версия call_gigachat_with_tools.
 
@@ -662,7 +662,7 @@ def call_gigachat_with_tools_stream(messages, mode="Авто", max_rounds=5, on_
                 tools_used.append(fc_name)
                 api_messages.append({
                     "role": "assistant",
-                    "content": text,
+                    "content": text or "",
                     "function_call": {"name": fc_name, "arguments": args},
                 })
                 api_messages.append({
