@@ -306,7 +306,7 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
 .st-key-mode_menu [class*="st-key-mode_on_"] button { color: #4f46e5 !important; font-weight: 700 !important; background: #ece9ff !important; }
 .st-key-mode_menu [class*="st-key-mode_on_"] button::after { content: "✓"; margin-left: 10px; font-weight: 700; }
 
-/* Зона голосовой записи (запасной путь) */
+/* Зона голосовой записи */
 .st-key-voice_box { background: #faf9ff; border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; margin-bottom: 8px; }
 .st-key-voice_box [data-testid="stAudioInput"] { background: #fff; border: 1.5px dashed #cfc9e8; border-radius: 12px; padding: 6px 10px; }
 .voice-ok { color: var(--success); font-size: 12.5px; font-weight: 600; margin-top: 6px; }
@@ -334,6 +334,23 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
     mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%202a3%203%200%200%201%203%203v6a3%203%200%200%201-6%200V5a3%203%200%200%201%203-3z'/%3E%3Cpath%20d='M19%2010v1a7%207%200%200%201-14%200v-1'/%3E%3Cpath%20d='M12%2018v4'/%3E%3C/svg%3E");
 }
 [class*="st-key-chip_"] button:hover { background: #fde8e8 !important; border-color: rgba(220,38,38,.35) !important; color: var(--danger) !important; }
+
+/* Реакции (эмодзи-кнопки), озвучка и стоп-озвучка */
+[class*="st-key-rlike_"] button, [class*="st-key-rdis_"] button,
+[class*="st-key-tts_"] button {
+    background: transparent !important; border: none !important;
+    padding: 2px 4px !important; min-height: 0 !important; min-width: 0 !important;
+    width: auto !important; height: auto !important;
+    font-size: 17px !important; line-height: 1.2 !important;
+    border-radius: 8px !important; opacity: .55;
+    transition: opacity .15s ease, transform .12s ease, background .15s ease;
+}
+[class*="st-key-rlike_"] button:hover, [class*="st-key-rdis_"] button:hover,
+[class*="st-key-tts_"] button:hover {
+    opacity: 1; transform: scale(1.12); background: #f2f0f7 !important;
+}
+[class*="st-key-rlike_"] button p, [class*="st-key-rdis_"] button p,
+[class*="st-key-tts_"] button p { font-size: 17px !important; }
 
 @media (max-width: 640px) {
     section[data-testid="stSidebar"] { min-width: min(320px, 86vw) !important; max-width: min(320px, 86vw) !important; }
@@ -398,8 +415,7 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
 .bubble ul, .bubble ol { padding-left: 1.5em; }
 .bubble li { margin: .25em 0; }
 
-/* Быстрые действия: реакции + «Короче/Списком/Проще/EN» в одном ряду */
-.st-actions-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0 2px 40px; }
+/* Быстрые действия: «Короче/Списком/Проще/EN» в ряду с реакциями */
 [class*="st-key-qa_"] button {
     background: var(--surface) !important; border: 1px solid var(--line) !important;
     color: var(--muted) !important; border-radius: 999px !important;
@@ -413,62 +429,6 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
     color: #4f46e5 !important; border-color: rgba(109,94,252,.45) !important; background: #f1eefc !important;
 }
 [class*="st-key-qa_"] button p { font-size: 12.5px !important; white-space: nowrap !important; }
-
-/* Реакции и озвучка — иконки */
-[class*="st-key-react_"] button,
-[class*="st-key-tts_wrap"] button,
-[class*="st-key-stopspeech_wrap"] button {
-    background: transparent !important; border: none !important;
-    padding: 0 !important; min-height: 0 !important; border-radius: 10px !important;
-    position: relative !important; overflow: visible !important;
-    display: flex !important; align-items: center !important; justify-content: center !important;
-    color: var(--muted) !important; opacity: 1 !important;
-    transition: background .15s ease, color .15s ease;
-}
-[class*="st-key-react_"] button p,
-[class*="st-key-tts_wrap"] button p,
-[class*="st-key-stopspeech_wrap"] button p { display: none !important; }
-[class*="st-key-react_"] button::before,
-[class*="st-key-tts_wrap"] button::before,
-[class*="st-key-stopspeech_wrap"] button::before {
-    content: ""; background: currentColor; position: absolute; left: 50%; top: 50%;
-    transform: translate(-50%, -50%);
-    -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
-    -webkit-mask-position: center; mask-position: center;
-    -webkit-mask-size: contain; mask-size: contain;
-}
-.st-key-react_like button, .st-key-react_dislike button,
-.st-key-tts_wrap button { width: 32px !important; height: 32px !important; }
-.st-key-react_like button::before, .st-key-react_dislike button::before,
-.st-key-tts_wrap button::before { width: 17px; height: 17px; }
-.st-key-react_like button::before {
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M14%209V5a3%203%200%200%200-3-3l-4%209v11h11.28a2%202%200%200%200%202-1.7l1.38-9a2%202%200%200%200-2-2.3zM7%2022H4a2%202%200%200%201-2-2v-7a2%202%200%200%201%202-2h3'/%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M14%209V5a3%203%200%200%200-3-3l-4%209v11h11.28a2%202%200%200%200%202-1.7l1.38-9a2%202%200%200%200-2-2.3zM7%2022H4a2%202%200%200%201-2-2v-7a2%202%200%200%201%202-2h3'/%3E%3C/svg%3E");
-}
-.st-key-react_dislike button::before {
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M10%2015v4a3%203%200%200%200%203%203l4-9V2H5.72a2%202%200%200%200-2%201.7l-1.38%209a2%202%200%200%200%202%202.3zm7-13h2.67A2.31%202.31%200%200%201%2022%204v7a2.31%202.31%200%200%201-2.33%202H17'/%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M10%2015v4a3%203%200%200%200%203%203l4-9V2H5.72a2%202%200%200%200-2%201.7l-1.38%209a2%202%200%200%200%202%202.3zm7-13h2.67A2.31%202.31%200%200%201%2022%204v7a2.31%202.31%200%200%201-2.33%202H17'/%3E%3C/svg%3E");
-}
-.st-key-tts_wrap button::before {
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpolygon%20points='11%205%206%209%202%209%202%2015%206%2015%2011%2019%2011%205'/%3E%3Cpath%20d='M19.07%204.93a10%2010%200%200%201%200%2014.14M15.54%208.46a5%205%200%200%201%200%207.07'/%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpolygon%20points='11%205%206%209%202%209%202%2015%206%2015%2011%2019%2011%205'/%3E%3Cpath%20d='M19.07%204.93a10%2010%200%200%201%200%2014.14M15.54%208.46a5%205%200%200%201%200%207.07'/%3E%3C/svg%3E");
-}
-[class*="st-key-react_like_"] button:hover,
-[class*="st-key-react_dislike_"] button:hover,
-[class*="st-key-tts_wrap"] button:hover { background: #f2f0f7 !important; }
-[class*="st-key-react_like_on"] button { color: #4f46e5 !important; background: #ece9ff !important; }
-[class*="st-key-react_dislike_on"] button { color: var(--danger) !important; background: #fde8e8 !important; }
-
-.st-key-stopspeech_wrap button {
-    width: auto !important; height: 30px !important; padding: 0 14px 0 30px !important;
-    border-radius: 999px !important; background: #f2f0f7 !important; border: 1px solid var(--line) !important;
-    color: var(--ink) !important;
-}
-.st-key-stopspeech_wrap button::before {
-    width: 13px; height: 13px; left: 12px;
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2'%3E%3Crect%20x='7'%20y='7'%20width='10'%20height='10'%20rx='2'/%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2'%3E%3Crect%20x='7'%20y='7'%20width='10'%20height='10'%20rx='2'/%3E%3C/svg%3E");
-}
 
 /* Панель памяти */
 .st-key-memory_panel { background: #ffffffb0; border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; margin: 6px 2px; }
@@ -596,9 +556,10 @@ section[data-testid="stSidebar"] {
 .st-key-voice_box [data-testid="stAudioInput"] { background: #26232f; }
 [class*="st-key-chip_"] button { background: #2c2547 !important; color: #a5a0ff !important; }
 [class*="st-key-chip_"] button:hover { background: #3a2028 !important; color: var(--danger) !important; }
-.st-actions-row { margin-left: 40px; }
 [class*="st-key-qa_"] button { background: var(--surface) !important; }
 [class*="st-key-qa_"] button:hover { background: #2c2547 !important; color: #a5a0ff !important; }
+[class*="st-key-rlike_"] button:hover, [class*="st-key-rdis_"] button:hover,
+[class*="st-key-tts_"] button:hover { background: #2a2738 !important; }
 .st-key-memory_panel { background: #26232f; }
 .memory-fact { background: #232130; }
 .st-key-theme_toggle button { color: #b6b2c6 !important; }
@@ -608,12 +569,6 @@ section[data-testid="stSidebar"] {
 div[data-baseweb="popover"] > div { background: var(--surface) !important; }
 [data-testid="stDialog"] > div { background: var(--surface) !important; }
 [data-testid="stToast"] { background: #26232f !important; }
-[class*="st-key-react_like_"] button:hover,
-[class*="st-key-react_dislike_"] button:hover,
-[class*="st-key-tts_wrap"] button:hover,
-.st-key-stopspeech_wrap button { background: #2a2738 !important; }
-[class*="st-key-react_like_on"] button { background: #2c2547 !important; color: #a5a0ff !important; }
-[class*="st-key-react_dislike_on"] button { background: #3a2028 !important; color: var(--danger) !important; }
 .st-key-stop_wrap button { background: #3a2028 !important; color: var(--danger) !important; }
 .st-key-stop_wrap button:hover { background: #4a2733 !important; }
 .st-key-plus_up [data-testid="stFileUploaderDropzone"] { background: #2a2738 !important; }
