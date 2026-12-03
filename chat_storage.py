@@ -5,7 +5,8 @@
 
 Дополнительно:
 - реакции на сообщения (у каждого пользователя свои),
-- бэкап/восстановление (ZIP) с защитой от zip-slip,
+- напоминания (таблица reminders + блок контекста для промпта),
+- бэкап/восстановление (ZIP) с защитой от zip-slip — теперь и напоминания,
 - таблица событий (аудит действий),
 - хранение пароля пользователя в виде PBKDF2-хеша (для включаемой авторизации).
 """
@@ -16,7 +17,7 @@ import zipfile
 import hashlib
 import hmac
 import secrets as pysecrets
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from config import AUDIT_ENABLED
@@ -25,6 +26,8 @@ DB_PATH = Path(__file__).parent / "chats.db"
 OLD_JSON = Path(__file__).parent / "user_chats.json"
 
 PBKDF2_ITERATIONS = 200_000
+
+MAX_ACTIVE_REMINDERS = 50   # максимум активных напоминаний на пользователя
 
 _VALID_REACTIONS = ("like", "dislike")
 
@@ -63,6 +66,16 @@ _USERS_SQL = """
         password_hash TEXT,
         created_at TEXT,
         updated_at TEXT
+    )
+"""
+_REMINDERS_SQL = """
+    CREATE TABLE IF NOT EXISTS reminders (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT NOT NULL,
+        text TEXT NOT NULL,
+        due_at TEXT NOT NULL,
+        created_at TEXT,
+        done INTEGER NOT NULL DEFAULT 0
     )
 """
 
@@ -131,6 +144,8 @@ def init_storage():
         conn.execute(_EVENTS_SQL)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_events_user ON events(username)")
         conn.execute(_USERS_SQL)
+        conn.execute(_REMINDERS_SQL)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_reminders_user ON reminders(username)")
         conn.commit()
 
         empty = conn.execute("SELECT COUNT(*) FROM chats").fetchone()[0] == 0
@@ -224,6 +239,152 @@ def get_reactions(chat_id, user=None) -> dict:
         return {r["msg_index"]: r["reaction"] for r in rows}
     finally:
         conn.close()
+
+
+# ============================== НАПОМИНАНИЯ ==============================
+def add_reminder(user, text, due_at) -> int:
+    """Добавляет напоминание. due_at — datetime или ISO-строка. Возвращает id или None."""
+    user = str(user or "").strip() or "guest"
+    text = " ".join(str(text or "").split())[:300]
+    if not text:
+        return None
+    try:
+        if isinstance(due_at, datetime):
+            due = due_at.isoformat()
+        else:
+            due = str(due_at or "").strip()
+            datetime.fromisoformat(due)  # проверка корректности
+    except Exception:
+        return None
+    conn = _conn()
+    try:
+        cur = conn.execute(
+            "INSERT INTO reminders (username, text, due_at, created_at, done) "
+            "VALUES (?,?,?,?,0)",
+            (user, text, due, _now_iso()),
+        )
+        conn.commit()
+        return cur.lastrowid
+    except Exception:
+        return None
+    finally:
+        conn.close()
+
+
+def list_reminders(user, include_done=False) -> list:
+    """Активные (или все) напоминания пользователя, отсортированные по времени."""
+    user = str(user or "").strip() or "guest"
+    conn = _conn()
+    try:
+        if include_done:
+            rows = conn.execute(
+                "SELECT * FROM reminders WHERE username=? ORDER BY due_at",
+                (user,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM reminders WHERE username=? AND done=0 ORDER BY due_at",
+                (user,),
+            ).fetchall()
+        return [
+            {
+                "id": r["id"],
+                "text": r["text"],
+                "due_at": r["due_at"],
+                "created_at": r["created_at"],
+                "done": bool(r["done"]),
+            }
+            for r in rows
+        ]
+    finally:
+        conn.close()
+
+
+def delete_reminder(user, reminder_id) -> bool:
+    """Удаляет напоминание пользователя. True — если удалено."""
+    try:
+        reminder_id = int(reminder_id)
+    except Exception:
+        return False
+    conn = _conn()
+    try:
+        cur = conn.execute(
+            "DELETE FROM reminders WHERE id=? AND username=?",
+            (reminder_id, str(user or "").strip() or "guest"),
+        )
+        conn.commit()
+        return cur.rowcount > 0
+    except Exception:
+        return False
+    finally:
+        conn.close()
+
+
+def mark_reminder_done(user, reminder_id) -> bool:
+    """Помечает напоминание выполненным (не удаляет — история сохраняется)."""
+    try:
+        reminder_id = int(reminder_id)
+    except Exception:
+        return False
+    conn = _conn()
+    try:
+        cur = conn.execute(
+            "UPDATE reminders SET done=1 WHERE id=? AND username=?",
+            (reminder_id, str(user or "").strip() or "guest"),
+        )
+        conn.commit()
+        return cur.rowcount > 0
+    except Exception:
+        return False
+    finally:
+        conn.close()
+
+
+def _fmt_due(d: datetime, now: datetime) -> str:
+    """Человекочитаемое время напоминания: «сегодня в 15:00», «завтра в 09:00», «25.12.2026 18:00»."""
+    if d.date() == now.date():
+        return f"сегодня в {d.strftime('%H:%M')}"
+    if d.date() == (now + timedelta(days=1)).date():
+        return f"завтра в {d.strftime('%H:%M')}"
+    return d.strftime("%d.%m.%Y %H:%M")
+
+
+def get_reminders_context(user, due_limit=5, upcoming_limit=5, upcoming_days=7) -> str:
+    """Блок для промпта: просроченные напоминания + на ближайшие N дней.
+    Пустая строка — напоминаний нет, ничего в промпт не добавляем."""
+    if not user:
+        return ""
+    now = datetime.now()
+    horizon = now + timedelta(days=upcoming_days)
+    reminders = list_reminders(user, include_done=False)
+    if not reminders:
+        return ""
+
+    due_items = []
+    upcoming = []
+    for r in reminders:
+        try:
+            d = datetime.fromisoformat(r["due_at"])
+        except Exception:
+            continue
+        if d <= now:
+            due_items.append((r, d))
+        elif d <= horizon:
+            upcoming.append((r, d))
+
+    lines = []
+    for r, d in due_items[:due_limit]:
+        lines.append(f"⚠️ ПРОСРОЧЕНО (было: {_fmt_due(d, now)}): {r['text']}")
+    for r, d in upcoming[:upcoming_limit]:
+        lines.append(f"📅 {_fmt_due(d, now)}: {r['text']}")
+
+    if not lines:
+        return ""
+    return (
+        "\n\nНАПОМИНАНИЯ ПОЛЬЗОВАТЕЛЯ: если в вопросе это уместно (или напоминание "
+        "просрочено) — мягко напомни пользователю о них в начале ответа, без занудства:\n"
+        + "\n".join(lines)
+    )
 
 
 # ============================== СОБЫТИЯ (АУДИТ) ==============================
@@ -351,7 +512,7 @@ def _safe_member_name(name: str) -> bool:
 
 
 def create_backup() -> bytes:
-    """Собирает ZIP: вся база чатов, реакции и файлы памяти всех пользователей."""
+    """Собирает ZIP: вся база чатов, реакции, напоминания и файлы памяти всех пользователей."""
     conn = _conn()
     try:
         chats = [
@@ -365,6 +526,11 @@ def create_backup() -> bytes:
         reactions = [
             dict(r) for r in conn.execute("SELECT * FROM reactions").fetchall()
         ]
+        reminders = [
+            dict(r) for r in conn.execute(
+                "SELECT id, username, text, due_at, created_at, done FROM reminders"
+            ).fetchall()
+        ]
     finally:
         conn.close()
 
@@ -373,6 +539,7 @@ def create_backup() -> bytes:
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr(f"chats_{stamp}.json", json.dumps(chats, ensure_ascii=False, indent=2))
         zf.writestr(f"reactions_{stamp}.json", json.dumps(reactions, ensure_ascii=False))
+        zf.writestr(f"reminders_{stamp}.json", json.dumps(reminders, ensure_ascii=False))
         for mf in _memory_files():
             try:
                 zf.write(mf, mf.name)
@@ -380,7 +547,8 @@ def create_backup() -> bytes:
                 continue
         zf.writestr("backup_info.txt",
                     f"Создан: {datetime.now().isoformat()}\n"
-                    f"Чатов: {len(chats)}\nРеакций: {len(reactions)}\n")
+                    f"Чатов: {len(chats)}\nРеакций: {len(reactions)}\n"
+                    f"Напоминаний: {len(reminders)}\n")
     return buf.getvalue()
 
 
@@ -393,6 +561,7 @@ def restore_backup(zip_bytes: bytes) -> str:
 
     chats = []
     reactions = []
+    reminders = []
     for name in zf.namelist():
         if not _safe_member_name(name):
             continue
@@ -406,6 +575,11 @@ def restore_backup(zip_bytes: bytes) -> str:
                 reactions = json.loads(zf.read(name).decode("utf-8"))
             except Exception:
                 reactions = []
+        elif name.startswith("reminders_") and name.endswith(".json"):
+            try:
+                reminders = json.loads(zf.read(name).decode("utf-8"))
+            except Exception:
+                reminders = []
 
     if not isinstance(chats, list) or not chats:
         return "❌ В бэкапе не найден файл chats_*.json — восстанавливать нечего."
@@ -420,6 +594,7 @@ def restore_backup(zip_bytes: bytes) -> str:
 
     conn = _conn()
     n_chats = 0
+    n_reminders = 0
     try:
         for c in chats:
             try:
@@ -441,14 +616,35 @@ def restore_backup(zip_bytes: bytes) -> str:
                 )
             except Exception:
                 continue
+        for r in reminders:
+            try:
+                if not isinstance(r, dict):
+                    continue
+                text = str(r.get("text", "")).strip()
+                due = str(r.get("due_at", "")).strip()
+                if not text or not due:
+                    continue
+                datetime.fromisoformat(due)  # некорректная запись — пропускаем
+                done = 1 if r.get("done") else 0
+                conn.execute(
+                    "INSERT INTO reminders (username, text, due_at, created_at, done) "
+                    "VALUES (?,?,?,?,?)",
+                    (str(r.get("username", "guest")), text[:300], due,
+                     str(r.get("created_at", "")), done),
+                )
+                n_reminders += 1
+            except Exception:
+                continue
         conn.commit()
         try:
-            log_event("system", "restore_backup", f"чатов: {n_chats}")
+            log_event("system", "restore_backup",
+                      f"чатов: {n_chats}, напоминаний: {n_reminders}")
         except Exception:
             pass
     finally:
         conn.close()
-    return f"✅ Восстановлено чатов: {n_chats}. Перезапустите страницу, чтобы увидеть историю."
+    return (f"✅ Восстановлено чатов: {n_chats}, напоминаний: {n_reminders}. "
+            "Перезапустите страницу, чтобы увидеть историю.")
 
 
 # ============================== БАЗОВЫЕ ОПЕРАЦИИ ==============================
