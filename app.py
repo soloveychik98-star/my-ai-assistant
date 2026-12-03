@@ -16,6 +16,7 @@ import time
 import uuid
 import html
 import re
+import markdown as md_lib
 import tempfile
 import warnings
 import base64
@@ -735,7 +736,7 @@ def render_message(role, content, attachment=None, tools=None, welcome=False, ch
             f'<div class="msg-row user"><div class="bubble">{body}{chip}</div></div>',
             unsafe_allow_html=True,
         )
-    else:
+        else:
         chip = f'<div class="file-chip">Файл · {html.escape(attachment)}</div>' if attachment else ""
         chips = []
         for t in (tools or []):
@@ -747,12 +748,19 @@ def render_message(role, content, attachment=None, tools=None, welcome=False, ch
             'style="width:100%;border-radius:12px;margin-top:10px;border:1px solid #e9e6f2;" />'
             for c in (charts or [])
         )
+        # Конвертируем Markdown в HTML, чтобы заголовки, таблицы и жирный шрифт
+        # отображались красиво, а не сырыми символами
+        md_text = md_lib.markdown(
+            polish_answer(content),
+            extensions=["tables", "fenced_code", "nl2br"],
+        )
         st.markdown(
             '<div class="msg-row assistant">'
             f'<div class="ai-avatar">{SPARKLE_SVG}</div>'
             '<div class="bubble">'
             '<div class="sender">Ассистент</div>'
-            f'\n\n{polish_answer(content)}\n\n{chip}{tool_html}{imgs}'
+            f'{md_text}'
+            f'{chip}{tool_html}{imgs}'
             '</div></div>',
             unsafe_allow_html=True,
         )
