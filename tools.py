@@ -6,7 +6,9 @@
 - песочница для python_exec (SANDBOX_*),
 - LFI-проверка путей (LFI_*),
 - plot_chart: построение графиков matplotlib и показ в чате (PLOT_*),
-- analyze_data: pandas-анализ загруженной таблицы из чата (ANALYZE_*).
+- analyze_data: pandas-анализ загруженной таблицы из чата (ANALYZE_*),
+- dunder-защита в analyze_data: блокировка __-атрибутов закрывает обход
+  песочницы через __class__/__globals__/__subclasses__.
 
 Имена функций сохранены для совместимости с gigachat_api.py (FUNCTION_MAP)
 и app.py (импорт _memory_path).
@@ -368,14 +370,19 @@ def _sandbox_import(name, globals=None, locals=None, fromlist=(), level=0):
     return __import__(name, globals, locals, fromlist, level)
 
 
-def _sandbox_preflight(code: str) -> str:
-    """Быстрая текстовая проверка кода до компиляции. "" — код разрешён."""
+def _sandbox_preflight(code: str, block_dunder: bool = False) -> str:
+    """Быстрая текстовая проверка кода до компиляции. "" — код разрешён.
+    block_dunder=True запрещает dunder-атрибуты (закрывает обход песочницы через
+    __class__/__globals__/__subclasses__ — там, где нет RestrictedPython)."""
     if not SANDBOX_ENABLED:
         return ""
     if not code or not code.strip():
         return "❌ Пустой код для выполнения."
     if len(code) > 20000:
         return "❌ Код слишком длинный (лимит 20000 символов)."
+    if block_dunder and "__" in code:
+        return ("❌ Код содержит двойные подчёркивания (dunder-атрибуты) — "
+                "это запрещено при анализе таблиц. Используй обычные методы pandas.")
     m = _BANNED_CALL_RE.search(code)
     if m:
         return (f"❌ Код содержит запрещённую конструкцию '{m.group(0).rstrip('(')}'. "
@@ -406,7 +413,10 @@ def _run_with_timeout(runner, timeout_sec: int):
 
 
 def python_exec(code: str) -> str:
-    """Безопасно выполняет Python-код: RestrictedPython + префлайт + таймаут."""
+    """Безопасно выполняет Python-код: RestrictedPython + префлайт + таймаут.
+    Здесь dunder-атрибуты не запрещаем текстом: RestrictedPython блокирует
+    их на уровне компиляции, а текстовый запрет мог бы сломать редкий
+    легитимный код (например, __name__)."""
     if not _tool_rate_ok("python_exec"):
         return ("⚠️ Лимит выполнения кода исчерпан. Скажи пользователю подождать "
                 "около минуты и повторить.")
@@ -486,14 +496,13 @@ def plot_chart(title: str, labels, series, kind: str = "line",
 
     clean_series = []
     for s in series:
+        name = str((s or {}).get("name", "ряд"))[:80]
         try:
-            name = str((s or {}).get("name", "ряд"))[:80]
             vals = list((s or {}).get("values", []))[:PLOT_MAX_POINTS]
             nums = [float(v) for v in vals]
         except (TypeError, ValueError):
-            return (f"❌ Серия «{name if 'name' in dir() else 'без имени'}»: значения "
-                    "должны быть числами. Сначала посчитай данные (python_exec), "
-                    "потом вызывай plot_chart.")
+            return (f"❌ Серия «{name}»: значения должны быть числами. "
+                    "Сначала посчитай данные (python_exec), потом вызывай plot_chart.")
         if not nums:
             return f"❌ Серия «{name}» пустая — передай числовые значения."
         clean_series.append((name, nums))
@@ -524,11 +533,13 @@ def plot_chart(title: str, labels, series, kind: str = "line",
             ax.set_ylabel(ylabel)
         if n <= 30:
             ax.set_xticks(list(x))
-            ax.set_xticklabels(labels, rotation=45 if max(len(str(l)) for l in labels) > 4 else 0,
+            ax.set_xticklabels(labels,
+                               rotation=45 if max(len(str(l)) for l in labels) > 4 else 0,
                                fontsize=8)
         else:
-            ax.set_xticks(list(x)[::max(1, n // 10)])
-            ax.set_xticklabels([labels[i] for i in range(0, n, max(1, n // 10))],
+            step = max(1, n // 10)
+            ax.set_xticks(list(x)[::step])
+            ax.set_xticklabels([labels[i] for i in range(0, n, step)],
                                rotation=45, fontsize=8)
         ax.grid(True, alpha=0.3)
         if len(clean_series) > 1:
@@ -576,7 +587,8 @@ def _load_table(raw: bytes, filename: str):
 
 def analyze_data(code: str) -> str:
     """Pandas-анализ таблицы, загруженной в текущий чат (df уже подготовлен).
-    Код исполняется в ограниченном пространстве: префлайт + таймаут + белые builtins."""
+    Код исполняется в ограниченном пространстве: префлайт (с dunder-блокировкой —
+    без RestrictedPython это основная защита от обхода) + таймаут + белые builtins."""
     if not _tool_rate_ok("analyze_data"):
         return ("⚠️ Лимит анализа таблиц исчерпан. Скажи пользователю подождать "
                 "около минуты и повторить.")
@@ -593,7 +605,7 @@ def analyze_data(code: str) -> str:
         return ("⚠️ В текущем чате нет загруженной таблицы. Попроси пользователя "
                 "прикрепить CSV или Excel-файл скрепкой, а затем повтори анализ.")
 
-    blocked = _sandbox_preflight(code)
+    blocked = _sandbox_preflight(code, block_dunder=True)
     if blocked:
         _audit("tool_call", f"analyze_data: блок префлайта ({blocked[:60]})")
         return blocked
@@ -603,8 +615,9 @@ def analyze_data(code: str) -> str:
         import pandas as pd
         import numpy as np
         df = _load_table(raw, table_name)
+        total_rows = len(df)
         truncated = False
-        if len(df) > ANALYZE_MAX_ROWS:
+        if total_rows > ANALYZE_MAX_ROWS:
             df = df.head(ANALYZE_MAX_ROWS)
             truncated = True
     except Exception as e:
@@ -640,5 +653,6 @@ def analyze_data(code: str) -> str:
         parts.append(str(result))
     out = "\n".join(parts)[:ANALYZE_MAX_OUTPUT]
     if truncated:
-        out += f"\n\n… [таблица обрезана до {ANALYZE_MAX_ROWS} строк из {len(df)}+]"
+        out += (f"\n\n… [таблица обрезана до {ANALYZE_MAX_ROWS} строк "
+                f"из {total_rows}]")
     return (f"Данные: «{table_name}», колонки: {list(df.columns)}\n\nРезультат анализа:\n{out}")
