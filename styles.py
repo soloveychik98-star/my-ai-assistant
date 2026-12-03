@@ -84,4 +84,11 @@ CSS_EXTRAS = """
 }
 .st-key-voice_box [data-testid="stAudioInput"] small { display: none !important; }
 </style>
+.st-key-nav_theme_wrap button { background: #1e1c26 !important; color: var(--ink) !important; }
+.st-key-nav_theme_wrap button:hover { background: #2c2547 !important; }
+.st-key-stopspeech_wrap button { background: #2a2738 !important; color: #b6b2c6 !important; }
+.st-key-react_like button:hover, .st-key-react_dislike button:hover,
+.st-key-tts_wrap button:hover { background: #2a2738 !important; }
+.st-key-react_like_on button { background: #2c2547 !important; color: #a5a0ff !important; }
+.st-key-react_dislike_on button { background: #3a2028 !important; color: var(--danger) !important; }
 """
