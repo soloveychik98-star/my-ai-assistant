@@ -26,6 +26,97 @@ from pathlib import Path
 from styles import CSS_STYLE, CSS_EXTRAS, CSS_THEME_DARK
 
 import streamlit.components.v1 as components
+import base64
+
+# ---------- Кастомный рекордер голоса (один клик = запись, второй = стоп и готово) ----------
+_MIC_HTML = """<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  body { margin: 0; display: flex; align-items: center; justify-content: center; }
+  #btn {
+    width: 42px; height: 42px; border-radius: 50%; border: none; cursor: pointer;
+    background: #f2f0f7; color: #3c3a46; display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 700; position: relative;
+  }
+  #btn:hover { background: #e9e6f2; }
+  #btn.rec { background: #dc2626; color: #fff; animation: pulse 1.2s infinite; }
+  #btn svg { width: 18px; height: 18px; display: block; }
+  #btn.rec svg { display: none; }
+  @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(220,38,38,.4); } 50% { box-shadow: 0 0 0 7px rgba(220,38,38,0); } }
+</style></head>
+<body>
+<button id="btn" title="Записать голосовое"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V5a3 3 0 0 1 3-3z"/><path d="M19 10v1a7 7 0 0 1-14 0v-1"/><path d="M12 18v4"/></svg><span id="lbl"></span></button>
+<script>
+var btn = document.getElementById("btn"), lbl = document.getElementById("lbl");
+var ctx = null, stream = null, proc = null, chunks = [], t0 = 0, timer = null, st_ = "idle", sr = 16000;
+function post(m) { try { window.parent.postMessage(m, "*"); } catch (e) {} }
+function setVal(v) {
+  post({ isStreamlitMessage: true, type: "streamlit:setComponentValue", args: { value: v, dataType: "json" }, json: v });
+}
+function setH(h) { post({ isStreamlitMessage: true, type: "streamlit:setFrameHeight", args: { frameHeight: h } }); }
+setH(42);
+window.addEventListener("message", function (e) { if (e.data && e.data.type === "streamlit:render") setH(42); });
+function encWav(s, r) {
+  var b = new ArrayBuffer(44 + s.length * 2), v = new DataView(b);
+  function w(o, t) { for (var i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); }
+  w(0, "RIFF"); v.setUint32(4, 36 + s.length * 2, true); w(8, "WAVE");
+  w(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, r, true); v.setUint32(28, r * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  w(36, "data"); v.setUint32(40, s.length * 2, true);
+  var o = 44;
+  for (var i = 0; i < s.length; i++, o += 2) {
+    var x = Math.max(-1, Math.min(1, s[i]));
+    v.setInt16(o, x < 0 ? x * 32768 : x * 32767, true);
+  }
+  return b;
+}
+function begin() {
+  navigator.mediaDevices.getUserMedia({ audio: true }).then(function (s) {
+    stream = s;
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    sr = ctx.sampleRate;
+    var src = ctx.createMediaStreamSource(s);
+    proc = ctx.createScriptProcessor(4096, 1, 1);
+    chunks = [];
+    proc.onaudioprocess = function (ev) { chunks.push(new Float32Array(ev.inputBuffer.getChannelData(0))); };
+    src.connect(proc); proc.connect(ctx.destination);
+    t0 = Date.now(); st_ = "rec"; btn.classList.add("rec"); btn.title = "Остановить запись";
+    timer = setInterval(function () {
+      var s = Math.floor((Date.now() - t0) / 1000);
+      lbl.textContent = Math.floor(s / 60) + ":" + (s % 60 < 10 ? "0" : "") + (s % 60);
+    }, 250);
+  }).catch(function () {
+    lbl.textContent = "✕"; setTimeout(function () { lbl.textContent = ""; }, 1800);
+  });
+}
+function end() {
+  clearInterval(timer);
+  try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+  try { proc.disconnect(); } catch (e) {}
+  try { ctx.close(); } catch (e) {}
+  var total = 0; for (var i = 0; i < chunks.length; i++) total += chunks[i].length;
+  if (total < sr * 0.3) { st_ = "idle"; btn.classList.remove("rec"); lbl.textContent = ""; return; }
+  var m = new Float32Array(total), off = 0;
+  for (var j = 0; j < chunks.length; j++) { m.set(chunks[j], off); off += chunks[j].length; }
+  chunks = [];
+  var wav = encWav(m, sr);
+  var rd = new FileReader();
+  rd.onload = function () { setVal({ name: "voice.wav", data: rd.result.split(",")[1] }); };
+  rd.readAsDataURL(new Blob([wav], { type: "audio/wav" }));
+  st_ = "idle"; btn.classList.remove("rec"); lbl.textContent = "";
+}
+btn.addEventListener("click", function () { if (st_ === "idle") begin(); else end(); });
+</script></body></html>
+"""
+
+_MIC_DIR = Path(tempfile.gettempdir()) / "assistant_mic_component"
+voice_recorder = None
+try:
+    _MIC_DIR.mkdir(parents=True, exist_ok=True)
+    (_MIC_DIR / "index.html").write_text(_MIC_HTML, encoding="utf-8")
+    voice_recorder = components.declare_component("voice_recorder", path=str(_MIC_DIR))
+except Exception:
+    voice_recorder = None
 
 # ---------- Тема (до CSS, чтобы стиль применился сразу) ----------
 if "theme" not in st.session_state:
@@ -834,7 +925,7 @@ for i, m in enumerate(visible):
 
         if is_last and not _worker["running"]:
             a1, a2, a3, a4, a5, a6, a7, a8 = st.columns(
-                [0.045, 0.045, 0.115, 0.115, 0.10, 0.065, 0.045, 0.47],
+                [0.05, 0.05, 0.13, 0.13, 0.12, 0.08, 0.05, 0.39],
                 vertical_alignment="center", gap="small",
             )
         else:
@@ -842,13 +933,13 @@ for i, m in enumerate(visible):
             a3 = a4 = a5 = a6 = a7 = None
 
         with a1:
-            with st.container(key="react_like_on" if cur == "like" else "react_like"):
+            with st.container(key=(f"react_like_on_{i}" if cur == "like" else f"react_like_{i}")):
                 if st.button(" ", key=f"rlike_{chat_id}_{i}", help="Полезно"):
                     set_reaction(st.session_state.username, chat_id, i,
                                  None if cur == "like" else "like")
                     st.rerun()
         with a2:
-            with st.container(key="react_dislike_on" if cur == "dislike" else "react_dislike"):
+            with st.container(key=(f"react_dislike_on_{i}" if cur == "dislike" else f"react_dislike_{i}")):
                 if st.button(" ", key=f"rdis_{chat_id}_{i}", help="Не полезно"):
                     set_reaction(st.session_state.username, chat_id, i,
                                  None if cur == "dislike" else "dislike")
@@ -857,7 +948,7 @@ for i, m in enumerate(visible):
         if is_last and not _worker["running"]:
             for qcol, action_name in zip((a3, a4, a5, a6), QA_LABELS.keys()):
                 with qcol:
-                    with st.container(key=QA_KEYS[action_name]):
+                    with st.container(key=f"{QA_KEYS[action_name]}_{i}"):
                         if st.button(QA_LABELS[action_name], key=f"qa_{chat_id}_{action_name}"):
                             with st.spinner("Обрабатываю…"):
                                 res = call_gigachat_quick_action(
@@ -870,7 +961,7 @@ for i, m in enumerate(visible):
                                         st.session_state.messages)
                             st.rerun()
             with a7:
-                with st.container(key="tts_wrap"):
+                with st.container(key=f"tts_wrap_{i}"):
                     if st.button(" ", key=f"tts_{chat_id}_{i}", help="Озвучить ответ"):
                         st.session_state.tts_idx = i
                         st.session_state.tts_playing = True
@@ -940,6 +1031,7 @@ if st.session_state.pending_answer:
         st.rerun()
 
 # ============================== КОМПОЗЕР ==============================
+# ============================== КОМПОЗЕР ==============================
 with st.container(key="composer"):
 
     if st.session_state.get("show_voice"):
@@ -953,6 +1045,7 @@ with st.container(key="composer"):
                                          label_visibility="collapsed")
             if audio is not None:
                 st.session_state.pending_audio = audio
+                st.session_state.pending_audio_bytes = None
                 st.markdown('<div class="voice-ok">● Запись готова — нажмите стрелку</div>', unsafe_allow_html=True)
             else:
                 st.session_state.pending_audio = None
@@ -960,7 +1053,7 @@ with st.container(key="composer"):
     chips = []
     if st.session_state.pending_file is not None:
         chips.append(("chip_file", f"{st.session_state.pending_file.name}  ✕", "file"))
-    if st.session_state.pending_audio is not None:
+    if st.session_state.get("pending_audio_bytes") or st.session_state.pending_audio is not None:
         chips.append(("chip_audio", "Голосовое готово  ✕", "audio"))
     detach = None
     if chips:
@@ -971,7 +1064,7 @@ with st.container(key="composer"):
                     detach = kind
 
     c_plus, c_text, c_mode, c_send, c_mic = st.columns(
-        [0.08, 0.60, 0.14, 0.08, 0.08], vertical_alignment="center", gap="small"
+        [0.08, 0.58, 0.14, 0.08, 0.12], vertical_alignment="center", gap="small"
     )
 
     with c_plus:
@@ -1012,13 +1105,29 @@ with st.container(key="composer"):
                                 st.session_state.thinking_mode = mname
                                 st.rerun()
 
+    send_clicked = False
     with c_send:
-        with st.container(key="send_wrap"):
-            send_clicked = st.button("↑", key="btn_send", help="Отправить")
+        if _worker["running"]:
+            with st.container(key="stop_wrap"):
+                if st.button(" ", key="btn_gen_stop", help="Остановить генерацию"):
+                    st.session_state["_stop_requested"] = True
+        else:
+            with st.container(key="send_wrap"):
+                send_clicked = st.button("↑", key="btn_send", help="Отправить")
 
     with c_mic:
-        with st.container(key="mic_wrap_on" if st.session_state.get("show_voice") else "mic_wrap"):
-            mic_clicked = st.button("🎙", key="btn_mic", help="Записать голосовое")
+        if voice_recorder is not None:
+            rec = voice_recorder(key=f"mic_rec_{st.session_state.up_nonce}")
+            if rec and rec.get("data"):
+                try:
+                    st.session_state.pending_audio_bytes = base64.b64decode(rec["data"])
+                    st.session_state.pending_audio = None
+                    st.toast("Голосовая запись готова — нажмите стрелку")
+                except Exception:
+                    st.session_state.pending_audio_bytes = None
+        else:
+            with st.container(key="mic_wrap"):
+                mic_clicked = st.button("🎙", key="btn_mic", help="Записать голосовое")
 
 # ============================== ОБРАБОТКА ==============================
 if logo_nav_clicked or logo_side_clicked:
