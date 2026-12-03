@@ -324,3 +324,4 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
 .st-key-voice_box { background: #faf9ff; border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; margin-bottom: 8px; }
 .st-key-voice_box [data-testid="stAudioInput"] { background: #fff; border: 1.5px dashed #cfc9e8; border-radius: 12px; padding: 6px 10px; }
 .voice-ok
+"""
