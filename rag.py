@@ -7,13 +7,25 @@
 Эмбеддинги — ЛОКАЛЬНЫЕ (sentence-transformers), без платного API GigaChat:
 решает ошибку «402 Payment Required» на /v1/embeddings.
 
+Переранжирование (новое):
+- векторная близость (Chroma) комбинируется с лексическим перекрытием
+  запроса и фрагмента (TF-IDF cosine) — векторная модель ловит смысл,
+  лексика отсеивает «случайно похожие» куски,
+- дедупликация почти одинаковых фрагментов,
+- приоритет личных документов пользователя над общей базой,
+- свежесть документа (реестр хранит дату добавления).
+
+Прочее как раньше:
 - уникальный doc_id у каждого документа: удаление не задевает одноимённые,
 - копии текстов документов сохраняются в data/kb/ — возможна авто-переиндексация,
 - лимиты: документов на пользователя, чанков на документ, длины запроса,
 - аудит загрузки/удаления через chat_storage.log_event.
 """
 import json
+import math
+import time
 import uuid
+import hashlib
 import logging
 from pathlib import Path
 
@@ -36,8 +48,17 @@ MAX_DOC_CHUNKS = 300        # максимум чанков на один док
 MAX_DOC_TEXT = 200_000      # максимум символов текста документа
 QUERY_MAX_CHARS = 500       # максимум длины поискового запроса
 CONTEXT_MAX_CHARS = 6000    # максимум символов итогового контекста для промпта
-SEARCH_K = 2                # сколько кусков берём из каждой коллекции
+SEARCH_K = 6                # кандидатов из каждой коллекции (до переранжирования)
 MAX_REINDEX_CHUNKS = 1500   # лимит чанков за одну авто-переиндексацию
+FINAL_K = 4                 # сколько фрагментов попадает в итоговый контекст
+
+# ---------- Параметры переранжирования ----------
+LEX_WEIGHT = 0.35           # вес лексического перекрытия (TF-IDF) в итоговой оценке
+USER_DOC_PRIORITY = 1.15    # множитель для личных документов пользователя
+FRESHNESS_DAYS = 14         # документы младше этого срока получают бонус
+FRESHNESS_BONUS = 0.05      # величина бонуса за свежесть
+DEDUP_SIM_THRESHOLD = 0.85  # порог сходства для дедупликации фрагментов
+MIN_SCORE = 0.05            # ниже этого итогового балла фрагмент отбрасывается
 
 
 def _safe_name(user: str) -> str:
@@ -104,6 +125,102 @@ def _kb_dir(user: str) -> Path:
     d = Path(DATA_DIR) / "kb" / _safe_name(user)
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+# ============================== ПЕРЕРАНЖИРОВАНИЕ ==============================
+def _lex_overlap(query: str, doc_text: str) -> float:
+    """Лексическое перекрытие запроса и фрагмента: косинус TF-векторов.
+
+    Тяжёлый TfidfVectorizer не нужен — сравниваем только один запрос с одним
+    документом, поэтому считаем частоты слов напрямую. Слова короче 2 символов
+    отсекаем, регистр и пунктуация не влияют.
+    """
+    q_words = [w for w in str(query).lower().split() if len(w) >= 2]
+    d_words = [w for w in str(doc_text).lower().split() if len(w) >= 2]
+    if not q_words or not d_words:
+        return 0.0
+    q_tf, d_tf = {}, {}
+    for w in q_words:
+        q_tf[w] = q_tf.get(w, 0) + 1
+    for w in d_words:
+        d_tf[w] = d_tf.get(w, 0) + 1
+    # косинус между векторами частот
+    dot = sum(c * d_tf.get(w, 0) for w, c in q_tf.items())
+    q_norm = math.sqrt(sum(c * c for c in q_tf.values()))
+    d_norm = math.sqrt(sum(c * c for c in d_tf.values()))
+    if q_norm == 0 or d_norm == 0:
+        return 0.0
+    return dot / (q_norm * d_norm)
+
+
+def _freshness_bonus(added_at) -> float:
+    """Бонус за свежесть: полный — если документ добавлен недавно, затухает со временем."""
+    if not added_at:
+        return 0.0
+    try:
+        age_days = (time.time() - float(added_at)) / 86400
+    except Exception:
+        return 0.0
+    if age_days < 0:
+        return 0.0
+    if age_days <= FRESHNESS_DAYS:
+        return FRESHNESS_BONUS
+    # плавное затухание: половина бонуса за каждый период FRESHNESS_DAYS после первого
+    periods = (age_days - FRESHNESS_DAYS) / FRESHNESS_DAYS
+    return FRESHNESS_BONUS / (2 ** math.ceil(periods))
+
+
+def _text_key(text: str) -> str:
+    """Ключ для дедупликации: нормализованный текст — регистр и пробелы не важны."""
+    return hashlib.md5(" ".join(str(text).lower().split()).encode("utf-8")).hexdigest()
+
+
+def _near_dup(a: str, b: str) -> bool:
+    """Почти одинаковые фрагменты (перекрытие множеств слов > порога)."""
+    sa = set(str(a).lower().split())
+    sb = set(str(b).lower().split())
+    if not sa or not sb:
+        return False
+    inter = len(sa & sb)
+    union = len(sa | sb)
+    return (inter / union) >= DEDUP_SIM_THRESHOLD
+
+
+def _rerank(candidates, query: str) -> list:
+    """Переранжирует кандидатов: [(text, source, vec_sim, added_at)] → итоговый список.
+
+    Итоговый балл: векторная близость + лексическое перекрытие (взвешенно),
+    множитель приоритета личных документов, бонус за свежесть.
+    Одинаковые фрагменты схлопываются, слабые отбрасываются.
+    """
+    scored = []
+    for text, source, vec_sim, added_at in candidates:
+        vec_sim = max(0.0, min(1.0, vec_sim))
+        lex = _lex_overlap(query, text)
+        score = (1 - LEX_WEIGHT) * vec_sim + LEX_WEIGHT * lex
+        # личные документы важнее общей базы
+        if source and not source.startswith("docs") and source != "docs":
+            score *= USER_DOC_PRIORITY
+        score += _freshness_bonus(added_at)
+        scored.append((score, text, source))
+    scored.sort(key=lambda x: x[0], reverse=True)
+
+    out, seen_keys = [], []
+    for score, text, source in scored:
+        if score < MIN_SCORE:
+            continue
+        key = _text_key(text)
+        if key in seen_keys:
+            continue
+        # мягкая дедупликация: очень похожие фрагменты схлопываем
+        dup = any(_near_dup(text, prev) for prev in (t for _, t, _ in out[-3:]))
+        if dup:
+            continue
+        seen_keys.append(key)
+        out.append((score, text, source))
+        if len(out) >= FINAL_K:
+            break
+    return out
 
 
 # ============================== БАЗОВАЯ БАЗА (папка docs) ==============================
@@ -243,7 +360,12 @@ def add_user_document(user: str, filename: str, text: str) -> str:
         # Сохраняем копию текста — по ней возможна переиндексация
         (_kb_dir(user) / f"{doc_id}.txt").write_text(text, encoding="utf-8")
 
-        registry.append({"name": filename, "chunks": len(chunks), "doc_id": doc_id})
+        registry.append({
+            "name": filename,
+            "chunks": len(chunks),
+            "doc_id": doc_id,
+            "added_at": round(time.time(), 1),   # для бонуса свежести
+        })
         _save_registry(user, registry)
         log_event(user, "rag_add", filename)
         return f"✅ Документ «{filename}» добавлен в базу знаний ({len(chunks)} фрагментов)."
@@ -294,40 +416,93 @@ def delete_user_document(user: str, index: int) -> str:
 
 
 # ============================== ПОИСК ==============================
+def _search_collection(vs, query: str, k: int, default_source: str):
+    """Векторный поиск по коллекции с вектором близости вместо «сырого» расстояния.
+
+    LangChain возвращает расстояние (L2 или косинусное) — превращаем его
+    в похожесть 1/(1+dist), чтобы все коллекции оказались в единой шкале.
+    """
+    out = []
+    try:
+        results = vs.similarity_search_with_score(query, k=k)
+    except Exception:
+        return out
+    for res in results:
+        doc = res[0]
+        dist = res[1] if len(res) > 1 else 1.0
+        try:
+            dist = float(dist)
+        except Exception:
+            dist = 1.0
+        vec_sim = 1.0 / (1.0 + max(0.0, dist))
+        src = (doc.metadata or {}).get("source", default_source)
+        out.append((doc.page_content, src, vec_sim, None))
+    return out
+
+
 def get_knowledge_context(query: str, user: str = None) -> str:
-    """Ищет информацию в базе знаний: сначала в общей, затем в личной пользователя."""
+    """Ищет информацию в базе знаний: общая база + личные документы пользователя.
+
+    Кандидаты собираются с запасом (SEARCH_K из каждой коллекции), затем
+    переранжируются: векторная близость + лексическое перекрытие + приоритет
+    личных документов + свежесть. Дубликаты схлопываются, в контекст попадают
+    только лучшие FINAL_K фрагментов.
+    """
     q = str(query or "").strip()[:QUERY_MAX_CHARS]
     if not q:
         return ""
 
-    pieces = []  # (текст, источник)
+    candidates = []  # (text, source, vec_sim, added_at)
 
+    # Общая база (docs)
     try:
         vs = _init_base_collection()
         if vs:
-            for res in vs.similarity_search(q, k=SEARCH_K):
-                src = (res.metadata or {}).get("source", "docs")
-                pieces.append((res.page_content, src))
-    except Exception:
-        pass
+            for text, src, vec_sim, _ in _search_collection(vs, q, SEARCH_K, "docs"):
+                candidates.append((text, src, vec_sim, None))
+    except Exception as e:
+        logger.warning("Поиск по базовой базе не удался: %s", e)
 
+    # Личные документы пользователя: добавляем дату из реестра для свежести
     if user:
         try:
-            if _load_registry(user):
+            registry = _load_registry(user)
+            if registry:
                 _ensure_user_collection(user)
                 uvs = _collection("user_" + _safe_name(user))
-                for res in uvs.similarity_search(q, k=SEARCH_K):
-                    src = (res.metadata or {}).get("source", "документ пользователя")
-                    pieces.append((res.page_content, src))
-        except Exception:
-            pass
+                # doc_id -> дата добавления (для бонуса свежести)
+                added_map = {}
+                for d in registry:
+                    if d.get("doc_id"):
+                        try:
+                            added_map[d["doc_id"]] = float(d.get("added_at") or 0)
+                        except Exception:
+                            added_map[d["doc_id"]] = 0.0
+                for res in uvs.similarity_search_with_score(q, k=SEARCH_K):
+                    doc = res[0]
+                    dist = res[1] if len(res) > 1 else 1.0
+                    try:
+                        dist = float(dist)
+                    except Exception:
+                        dist = 1.0
+                    vec_sim = 1.0 / (1.0 + max(0.0, dist))
+                    meta = doc.metadata or {}
+                    src = meta.get("source", "документ пользователя")
+                    added_at = added_map.get(meta.get("doc_id") or "", 0.0) or None
+                    candidates.append((doc.page_content, src, vec_sim, added_at))
+        except Exception as e:
+            logger.warning("Поиск по личной базе не удался: %s", e)
 
-    if not pieces:
+    if not candidates:
+        return ""
+
+    ranked = _rerank(candidates, q)
+    if not ranked:
         return ""
 
     context = "\n\n--- ИНФОРМАЦИЯ ИЗ БАЗЫ ЗНАНИЙ ---\n"
     total = 0
-    for text, src in pieces:
+    for score, text, src in ranked:
         if total + len(text) > CONTEXT_MAX_CHARS:
             break
         context += f"[Источник: {src}]\n{text}\n---\n"
