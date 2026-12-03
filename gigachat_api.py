@@ -23,7 +23,7 @@ FUNCTION_MAP = {
     "get_current_time": get_current_time,
     "web_search": web_search,
     "save_memory": save_memory,
-    "market_chart": market_chart,
+    "market_chart": _market_chart_cached,
     "get_weather": get_weather,
     "python_exec": python_exec,
 }
@@ -33,6 +33,34 @@ OAUTH_ENDPOINTS = (
     ("giga.chat", "https://api.giga.chat/v2/oauth"),
 )
 GIGACHAT_SCOPES = ("GIGACHAT_API_PERS", "GIGACHAT_API_CORP")
+
+
+# ============================== КЭШ КОТИРОВОК ==============================
+_market_cache = {}
+MARKET_TTL = 600  # секунд, 10 минут
+
+
+def _market_chart_cached(asset, period="1mo"):
+    """Отдаёт график из кэша, если он свежее 10 минут, иначе запрашивает заново."""
+    key = (str(asset).strip().lower(), str(period).strip().lower())
+    hit = _market_cache.get(key)
+    if hit and time.time() - hit[0] < MARKET_TTL:
+        logger.info("Котировки из кэша: %s", key)
+        return hit[1]
+
+    result = market_chart(asset, period)
+
+    # Ошибки не кэшируем — чтобы через минуту могла сработать повторная попытка
+    if isinstance(result, str) and (result.startswith("❌") or result.startswith("⚠️")):
+        return result
+
+    _market_cache[key] = (time.time(), result)
+    # Не даём кэшу разрастись бесконечно
+    if len(_market_cache) > 100:
+        oldest = sorted(_market_cache.items(), key=lambda kv: kv[1][0])[:20]
+        for k, _ in oldest:
+            _market_cache.pop(k, None)
+    return result
 
 
 # ============================== ТОКЕН ==============================
