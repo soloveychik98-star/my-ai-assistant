@@ -16,7 +16,7 @@ CSS_STYLE = """
 header[data-testid="stHeader"] { background: transparent !important; height: auto !important; }
 [data-testid="stToolbar"], [data-testid="stDecoration"] { display: none !important; }
 footer { display: none !important; }
-.block-container { max-width: 880px; padding-top: .4rem; padding-bottom: 190px !important; }
+.block-container { max-width: 920px; padding-top: .4rem; padding-bottom: 190px !important; }
 
 [data-testid="stSidebarCollapsedControl"] { display: flex !important; visibility: visible !important; opacity: 1 !important; z-index: 1001; }
 [data-testid="stSidebarCollapsedControl"] button {
@@ -227,7 +227,6 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .st-key-composer [data-testid="stElementContainer"] { margin: 0 !important; }
 .st-key-composer [data-testid="stHorizontalBlock"] { align-items: center !important; gap: 8px !important; }
 .st-key-composer [data-testid="stColumn"] > div { width: 100%; }
-.st-key-composer [data-testid="stForm"] { border: none !important; padding: 0 !important; margin: 0 !important; }
 .st-key-composer [data-testid="stTextInputRootElement"] {
     border: none !important; background: transparent !important; box-shadow: none !important;
     height: 42px !important; display: flex !important; align-items: center !important;
@@ -235,21 +234,19 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .st-key-composer [data-testid="stTextInput"] input { font-size: 15px !important; color: var(--ink); height: 40px !important; }
 .st-key-composer [data-testid="stTextInput"] input::placeholder { color: #9a97a8; }
 
-/* Круглые кнопки композера */
-.st-key-plus_wrap button, .st-key-plus_wrap_on button,
-.st-key-mic_wrap button, .st-key-mic_wrap_on button,
+/* Круглые кнопки композера (микрофон, отправка, стоп; «＋» стилизуется в CSS_EXTRAS) */
+.st-key-mic_wrap button,
 .st-key-send_wrap button, .st-key-stop_wrap button {
     width: 42px !important; height: 42px !important;
     min-height: 42px !important; max-height: 42px !important;
     padding: 0 !important; border-radius: 50% !important; border: none !important;
     display: flex !important; align-items: center !important; justify-content: center !important;
     margin: 0 auto !important; position: relative !important;
+    cursor: pointer !important;
 }
-.st-key-plus_wrap button p, .st-key-plus_wrap_on button p,
-.st-key-mic_wrap button p, .st-key-mic_wrap_on button p,
+.st-key-mic_wrap button p,
 .st-key-send_wrap button p, .st-key-stop_wrap button p { display: none !important; }
-.st-key-plus_wrap button::before, .st-key-plus_wrap_on button::before,
-.st-key-mic_wrap button::before, .st-key-mic_wrap_on button::before,
+.st-key-mic_wrap button::before,
 .st-key-send_wrap button::before, .st-key-stop_wrap button::before {
     content: ""; width: 18px; height: 18px; background: currentColor; display: block;
     position: absolute !important; top: 50% !important; left: 50% !important;
@@ -258,11 +255,7 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
     -webkit-mask-position: center; mask-position: center;
     -webkit-mask-size: contain; mask-size: contain;
 }
-.st-key-plus_wrap button::before, .st-key-plus_wrap_on button::before {
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.6'%20stroke-linecap='round'%3E%3Cpath%20d='M12%205v14M5%2012h14'/%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.6'%20stroke-linecap='round'%3E%3Cpath%20d='M12%205v14M5%2012h14'/%3E%3C/svg%3E");
-}
-.st-key-mic_wrap button::before, .st-key-mic_wrap_on button::before {
+.st-key-mic_wrap button::before {
     -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%202a3%203%200%200%201%203%203v6a3%203%200%200%201-6%200V5a3%203%200%200%201%203-3z'/%3E%3Cpath%20d='M19%2010v1a7%207%200%200%201-14%200v-1'/%3E%3Cpath%20d='M12%2018v4'/%3E%3C/svg%3E");
     mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%202a3%203%200%200%201%203%203v6a3%203%200%200%201-6%200V5a3%203%200%200%201%203-3z'/%3E%3Cpath%20d='M19%2010v1a7%207%200%200%201-14%200v-1'/%3E%3Cpath%20d='M12%2018v4'/%3E%3C/svg%3E");
 }
@@ -270,17 +263,17 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
     -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.7'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%2019V5'/%3E%3Cpath%20d='M5%2012l7-7%207%207'/%3E%3C/svg%3E");
     mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.7'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%2019V5'/%3E%3Cpath%20d='M5%2012l7-7%207%207'/%3E%3C/svg%3E");
 }
+/* Стоп: сплошной красный круг с белым скруглённым квадратом — читается мгновенно */
 .st-key-stop_wrap button::before {
     width: 13px; height: 13px; border-radius: 3px;
 }
-.st-key-plus_wrap button, .st-key-plus_wrap_on button,
-.st-key-mic_wrap button, .st-key-mic_wrap_on button { background: #f2f0f7 !important; color: #3c3a46 !important; }
-.st-key-plus_wrap button:hover, .st-key-mic_wrap button:hover { background: #e9e6f2 !important; }
-.st-key-plus_wrap_on button, .st-key-mic_wrap_on button { background: #ece9ff !important; color: #4f46e5 !important; }
+.st-key-mic_wrap button { background: #f2f0f7 !important; color: #3c3a46 !important; }
+.st-key-mic_wrap button:hover { background: #e9e6f2 !important; }
 .st-key-send_wrap button { background: #17161c !important; color: #fff !important; box-shadow: 0 6px 16px rgba(23,22,28,.3); }
 .st-key-send_wrap button:hover { background: #2c2a36 !important; }
-.st-key-stop_wrap button { background: #fde8e8 !important; color: var(--danger) !important; box-shadow: 0 4px 14px rgba(220,38,38,.25); }
-.st-key-stop_wrap button:hover { background: #fbd5d5 !important; }
+.st-key-send_wrap button:disabled { opacity: .4 !important; cursor: not-allowed !important; }
+.st-key-stop_wrap button { background: var(--danger) !important; color: #fff !important; box-shadow: 0 6px 16px rgba(220,38,38,.32); }
+.st-key-stop_wrap button:hover { background: #b91c1c !important; }
 
 /* Кнопка режима */
 .st-key-mode_wrap button {
@@ -335,43 +328,56 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
 }
 [class*="st-key-chip_"] button:hover { background: #fde8e8 !important; border-color: rgba(220,38,38,.35) !important; color: var(--danger) !important; }
 
-/* Реакции (эмодзи-кнопки), озвучка и стоп-озвучка */
+/* Реакции, озвучка и сохранение в базу — единая компактная группа */
 [class*="st-key-rlike_"] button, [class*="st-key-rdis_"] button,
-[class*="st-key-tts_"] button {
+[class*="st-key-tts_"] button, [class*="st-key-save_kb_"] button {
     background: transparent !important; border: none !important;
     padding: 2px 4px !important; min-height: 0 !important; min-width: 0 !important;
     width: auto !important; height: auto !important;
     font-size: 17px !important; line-height: 1.2 !important;
     border-radius: 8px !important; opacity: .55;
     transition: opacity .15s ease, transform .12s ease, background .15s ease;
+    cursor: pointer !important;
 }
 [class*="st-key-rlike_"] button:hover, [class*="st-key-rdis_"] button:hover,
-[class*="st-key-tts_"] button:hover {
+[class*="st-key-tts_"] button:hover, [class*="st-key-save_kb_"] button:hover {
     opacity: 1; transform: scale(1.12); background: #f2f0f7 !important;
 }
 [class*="st-key-rlike_"] button p, [class*="st-key-rdis_"] button p,
-[class*="st-key-tts_"] button p { font-size: 17px !important; }
+[class*="st-key-tts_"] button p, [class*="st-key-save_kb_"] button p { font-size: 17px !important; }
+
+/* Кнопки напоминаний (✓ / ✕) — компактные */
+[class*="st-key-rem_done_"] button, [class*="st-key-rem_del_"] button {
+    background: transparent !important; border: none !important;
+    min-height: 0 !important; min-width: 0 !important;
+    padding: 2px 6px !important; font-size: 13px !important;
+    color: var(--muted) !important; border-radius: 8px !important;
+}
+[class*="st-key-rem_done_"] button:hover { color: var(--success) !important; background: #e7f6ec !important; }
+[class*="st-key-rem_del_"] button:hover { color: var(--danger) !important; background: #fde8e8 !important; }
 
 @media (max-width: 640px) {
     section[data-testid="stSidebar"] { min-width: min(320px, 86vw) !important; max-width: min(320px, 86vw) !important; }
     .st-key-topnav [data-testid="stColumn"] { flex: 1 1 auto !important; width: auto !important; min-width: 0 !important; }
     .st-key-topnav [data-testid="stColumn"]:has(.st-key-nav_meta_wrap) { display: none !important; }
+    /* Ключевой фикс мобильного композера: не даём колонкам переноситься на новые строки */
+    .st-key-composer [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; }
     .st-key-composer { padding: 8px; }
-    .st-key-plus_wrap button, .st-key-plus_wrap_on button,
-    .st-key-mic_wrap button, .st-key-mic_wrap_on button,
+    .st-key-mic_wrap button,
     .st-key-send_wrap button, .st-key-stop_wrap button {
         width: 34px !important; height: 34px !important; min-height: 34px !important;
         display: flex !important; align-items: center !important; justify-content: center !important;
         margin: 0 auto !important;
     }
-    .st-key-plus_wrap button::before, .st-key-plus_wrap_on button::before,
-    .st-key-mic_wrap button::before, .st-key-mic_wrap_on button::before,
+    .st-key-mic_wrap button::before,
     .st-key-send_wrap button::before, .st-key-stop_wrap button::before {
         width: 16px !important; height: 16px !important;
     }
     .st-key-mode_wrap button { height: 34px !important; padding: 0 4px !important; }
     .st-key-mode_wrap button p { font-size: 11.5px !important; }
     .st-key-composer [data-testid="stTextInputRootElement"] { height: 34px !important; }
+    /* Панель действий под ответом: на мобильном разрешаем перенос строк */
+    [data-testid="stHorizontalBlock"]:has([class*="st-key-rlike_"]) { flex-wrap: wrap; row-gap: 4px; }
     .bubble { max-width: 88%; }
 }
 
@@ -543,10 +549,8 @@ section[data-testid="stSidebar"] {
 .st-key-composer { background: var(--surface); }
 .st-key-composer [data-testid="stTextInput"] input { color: var(--ink); }
 .st-key-composer [data-testid="stTextInput"] input::placeholder { color: #6d6883; }
-.st-key-plus_wrap button, .st-key-plus_wrap_on button,
-.st-key-mic_wrap button, .st-key-mic_wrap_on button { background: #2a2738 !important; color: #b6b2c6 !important; }
-.st-key-plus_wrap button:hover, .st-key-mic_wrap button:hover { background: #353146 !important; }
-.st-key-plus_wrap_on button, .st-key-mic_wrap_on button { background: #2c2547 !important; color: #a5a0ff !important; }
+.st-key-mic_wrap button { background: #2a2738 !important; color: #b6b2c6 !important; }
+.st-key-mic_wrap button:hover { background: #353146 !important; }
 .st-key-mode_wrap button:hover, .st-key-style_wrap button:hover { background: #2a2738 !important; }
 .st-key-mode_menu [class*="st-key-mode_"] button:hover,
 .st-key-style_menu [class*="st-key-style_"] button:hover { background: #2a2738 !important; }
@@ -556,10 +560,10 @@ section[data-testid="stSidebar"] {
 .st-key-voice_box [data-testid="stAudioInput"] { background: #26232f; }
 [class*="st-key-chip_"] button { background: #2c2547 !important; color: #a5a0ff !important; }
 [class*="st-key-chip_"] button:hover { background: #3a2028 !important; color: var(--danger) !important; }
-[class*="st-key-qa_"] button { background: var(--surface) !important; }
-[class*="st-key-qa_"] button:hover { background: #2c2547 !important; color: #a5a0ff !important; }
 [class*="st-key-rlike_"] button:hover, [class*="st-key-rdis_"] button:hover,
-[class*="st-key-tts_"] button:hover { background: #2a2738 !important; }
+[class*="st-key-tts_"] button:hover, [class*="st-key-save_kb_"] button:hover { background: #2a2738 !important; }
+[class*="st-key-rem_done_"] button:hover { color: var(--success) !important; background: #14301f !important; }
+[class*="st-key-rem_del_"] button:hover { color: var(--danger) !important; background: #3a2028 !important; }
 .st-key-memory_panel { background: #26232f; }
 .memory-fact { background: #232130; }
 .st-key-theme_toggle button { color: #b6b2c6 !important; }
@@ -569,8 +573,6 @@ section[data-testid="stSidebar"] {
 div[data-baseweb="popover"] > div { background: var(--surface) !important; }
 [data-testid="stDialog"] > div { background: var(--surface) !important; }
 [data-testid="stToast"] { background: #26232f !important; }
-.st-key-stop_wrap button { background: #3a2028 !important; color: var(--danger) !important; }
-.st-key-stop_wrap button:hover { background: #4a2733 !important; }
 .st-key-plus_up [data-testid="stFileUploaderDropzone"] { background: #2a2738 !important; }
 .st-key-plus_up [data-testid="stFileUploaderDropzone"]::before { background: #b6b2c6; }
 .st-key-plus_up [data-testid="stFileUploaderDropzone"]:hover { background: #353146 !important; }
