@@ -13,6 +13,26 @@ def _read_secret(name: str, default: str = "") -> str:
         return default
 
 
+def _read_secret_int(name: str, default: int) -> int:
+    """Читает целочисленный секрет с запасным значением."""
+    try:
+        raw = st.secrets.get(name, "")
+        return int(raw) if raw != "" else default
+    except Exception:
+        return default
+
+
+def _read_secret_bool(name: str, default: bool) -> bool:
+    """Читает булев секрет с запасным значением."""
+    try:
+        raw = st.secrets.get(name, "")
+        if raw == "":
+            return default
+        return str(raw).strip().lower() in ("1", "true", "yes", "on")
+    except Exception:
+        return default
+
+
 # ---------- Сертификаты ----------
 _ca_env = os.environ.get("GIGACHAT_CA_BUNDLE")
 _ca_local = Path(__file__).parent / "russian_trusted_bundle.pem"
@@ -151,4 +171,102 @@ TOOL_LABELS = {
     "market_chart": ("📈", "График котировок"),
     "get_weather": ("🌤️", "Погода"),
     "python_exec": ("🐍", "Python-код"),
+}
+
+
+# ============================================================
+# ============  БЕЗОПАСНОСТЬ И ЛИМИТЫ (новое)  ================
+# ============================================================
+
+# ---------- Авторизация ----------
+# Пока выключена (False) — вход как раньше, только имя.
+# Чтобы включить: в Streamlit Secrets добавь APP_ACCESS_PASSWORD и поставь AUTH_ENABLED = true.
+AUTH_ENABLED = _read_secret_bool("AUTH_ENABLED", False)
+APP_ACCESS_PASSWORD = _read_secret("APP_ACCESS_PASSWORD", "")
+MAX_NAME_LEN = 30          # максимальная длина имени пользователя
+MAX_LOGIN_ATTEMPTS = 5     # попыток входа за окно
+LOGIN_WINDOW_SEC = 300     # окно защиты от брутфорса (5 минут)
+
+# ---------- Rate limiting ----------
+RATE_LIMIT_ENABLED = True
+RATE_LIMIT_MAX = int(os.environ.get("RATE_LIMIT_MAX", "20"))        # сообщений
+RATE_LIMIT_WINDOW = int(os.environ.get("RATE_LIMIT_WINDOW", "60"))  # за N секунд
+RATE_LIMIT_TOOLS_MAX = 30   # вызовов инструментов за окно на пользователя
+RATE_LIMIT_TOOLS_WINDOW = 60
+
+# ---------- Защита от SSRF (для web_search и внешних запросов) ----------
+SSRF_PROTECT = True
+SSRF_ALLOWED_SCHEMES = ("http", "https")
+# Домены, с которых разрешены запросы web_search (пусто = ограничений по домену нет,
+# но приватные адреса из SSRF_BLOCKED_HOSTS блокируются всегда)
+SSRF_ALLOWED_HOSTS = tuple(
+    h.strip().lower() for h in _read_secret("SSRF_ALLOWED_HOSTS", "").split(",") if h.strip()
+)
+SSRF_BLOCKED_HOSTS = {
+    "localhost", "127.0.0.1", "0.0.0.0", "::1", "metadata.google.internal",
+    "169.254.169.254", "100.100.100.200",  # облачные метаданные
+}
+SSRF_BLOCKED_SUFFIXES = (".local", ".internal", ".lan", ".corp", ".home", ".localhost")
+SSRF_REQUEST_TIMEOUT = 10   # секунд на внешний запрос
+
+# ---------- Защита от LFI (чтение файлов) ----------
+LFI_PROTECT = True
+UPLOADS_DIR = BASE_DIR / "uploads"
+UPLOADS_DIR.mkdir(exist_ok=True)
+DATA_DIR = BASE_DIR / "data"
+DATA_DIR.mkdir(exist_ok=True)
+LFI_ALLOWED_DIRS = (str(UPLOADS_DIR), str(DATA_DIR))
+
+# ---------- Песочница для python_exec ----------
+SANDBOX_ENABLED = True
+SANDBOX_TIMEOUT_SEC = 10    # максимальное время исполнения, секунд
+SANDBOX_MAX_OUTPUT = 4000   # максимальная длина вывода, символы
+SANDBOX_BANNED_MODULES = (
+    "os", "sys", "subprocess", "socket", "shutil", "ctypes",
+    "multiprocessing", "importlib", "webbrowser", "http", "urllib",
+    "requests", "pickle", "shelve",
+)
+SANDBOX_BANNED_CALLS = (
+    "eval(", "exec(", "__import__", "compile(", "input(", "open(",
+    "globals(", "locals(",
+)
+
+# ---------- Проверка загружаемых файлов ----------
+MAX_FILE_SIZE_MB = 10
+ALLOWED_EXTENSIONS = (
+    "txt", "md", "py", "js", "html", "css", "json", "csv", "xml",
+    "yaml", "yml", "log", "pdf", "docx", "xlsx", "xls",
+    "jpg", "jpeg", "png", "webp", "bmp", "wav",
+)
+MAX_FILE_LINES = 20000      # максимум строк в текстовом файле
+MAX_AUDIO_SECONDS = 120     # максимальная длительность голосового
+
+# ---------- Аудит ----------
+AUDIT_ENABLED = True
+AUDIT_LOG_PATH = DATA_DIR / "audit.log"
+AUDIT_EVENTS = ("login", "message", "tool_call", "file_upload", "admin_action")
+
+# ---------- Контекст и история ----------
+MAX_HISTORY_MESSAGES = 60           # максимум сообщений в истории чата
+MAX_CONTEXT_CHARS = 15000           # бюджет символов истории для API
+TRIM_KEEP_LAST_N = 20               # сколько последних сообщений хранить при обрезке
+
+# ---------- CSP и заголовки безопасности ----------
+# Streamlit сам раздаёт заголовки; CSP можно задать через прокси/реверс-прокси.
+# Здесь — эталонная политика: connect-src уже включает GigaChat.
+CSP_POLICY = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline'; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+    "font-src 'self' https://fonts.gstatic.com data:; "
+    "img-src 'self' data: blob: https:; "
+    "media-src 'self' data: blob:; "
+    "connect-src 'self' https://api.giga.chat https://gigachat.devices.sberbank.ru; "
+    "frame-ancestors 'none'"
+)
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "camera=(), geolocation=(), microphone=(self)",
 }
