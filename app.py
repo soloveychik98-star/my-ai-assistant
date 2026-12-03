@@ -1,4 +1,12 @@
 import streamlit as st
+
+st.set_page_config(
+    page_title="ИИ Ассистент",
+    page_icon="✦",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+
 import requests
 import json
 import math
@@ -47,13 +55,6 @@ for _kwargs in (
         break
     except Exception:
         continue
-
-st.set_page_config(
-    page_title="ИИ Ассистент",
-    page_icon="✦",
-    layout="wide",
-    initial_sidebar_state="expanded",
-)
 
 # ============================== КЛЮЧИ / ПРОМПТ ==============================
 SYSTEM_PROMPT = """
