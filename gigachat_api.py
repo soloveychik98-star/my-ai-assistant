@@ -10,7 +10,8 @@
 - проверка размера изображения в analyze_image,
 - ReAct-цикл до REACT_MAX_STEPS шагов (многошаговые задачи),
 - экспертная комиссия: в режиме «Мышление» черновик проверяет «критик» (EXPERT_REVIEW_*),
-- кросс-чатовая память: сводка прошлых диалогов в промпте (CHAT_MEMORY_*).
+- кросс-чатовая память: сводка прошлых диалогов в промпте (CHAT_MEMORY_*),
+  текущий чат исключается по chat_id.
 """
 import base64
 import json
@@ -53,6 +54,9 @@ FILES_BASE = "https://gigachat.devices.sberbank.ru/api/v1/files"
 RETRY_DELAYS = (2, 4, 8)      # паузы между попытками, сек
 TOOL_RESULT_MAX = 6000        # максимум символов в результате инструмента для контекста
 
+# Возможные ключи session_state, под которыми может лежать id текущего чата
+_CHAT_ID_KEYS = ("chat_id", "current_chat_id", "active_chat_id", "_current_chat_id")
+
 
 class GigaChatError(Exception):
     """Ошибка GigaChat с машиночитаемым кодом (token/network/http_429 и т. п.)."""
@@ -92,6 +96,20 @@ def _as_text(value) -> str:
     if isinstance(value, list):
         return "".join(_as_text(p) for p in value)
     return str(value)
+
+
+def _resolve_chat_id(chat_id=None):
+    """Возвращает id текущего чата: из аргумента или из session_state (перебор ключей)."""
+    if chat_id:
+        return chat_id
+    try:
+        for key in _CHAT_ID_KEYS:
+            val = st.session_state.get(key)
+            if val:
+                return val
+    except Exception:
+        pass
+    return None
 
 
 # ============================== КЭШ КОТИРОВОК ==============================
@@ -425,10 +443,10 @@ def trim_history(messages: list, budget: int = None) -> list:
 
 
 # ============================== КРОСС-ЧАТОВАЯ ПАМЯТЬ ==============================
-def _cross_chat_memory(username) -> str:
+def _cross_chat_memory(username, exclude_chat_id=None) -> str:
     """Сводка последних чатов пользователя: о чём он говорил ранее.
-    Собирается из chat_storage.get_user_chats — новые функции хранилищу не нужны.
-    Дубли текущего чата не критичны: краткие темы не раздувают промпт."""
+    exclude_chat_id — id текущего чата: он в сводку не попадает.
+    Собирается из chat_storage.get_user_chats — новые функции хранилищу не нужны."""
     if not CHAT_MEMORY_ENABLED or not username:
         return ""
     try:
@@ -438,6 +456,8 @@ def _cross_chat_memory(username) -> str:
         return ""
     topics = []
     for c in chats:
+        if exclude_chat_id and c.get("id") == exclude_chat_id:
+            continue  # текущий чат — в истории и так есть, не дублируем
         if len(topics) >= CHAT_MEMORY_MAX_CHATS:
             break
         msgs = c.get("messages") or []
@@ -508,7 +528,7 @@ def _maybe_review(token, mode, api_messages, draft, temperature, tools_used):
 QUICK_ACTIONS = {
     "Короче": "Сократи этот ответ до 2–4 предложений, сохранив все ключевые факты и цифры. Не добавляй нового.",
     "Списком": "Перепиши этот ответ компактным маркированным списком. Сохрани факты и цифры, убери воду.",
-    "Проще": "Объясни этот ответ простыми словами, как человеку без специальной подготовки. Используй понятные примеры.",
+    "Проще": "Объясни этот ответ простыми словами, как человеку без специальной подготовки. Используйте понятные примеры.",
     "На английский": "Translate this answer into English. Keep the Markdown formatting. Output only the translation.",
 }
 
@@ -623,7 +643,7 @@ FUNCTION_MAP = {
 }
 
 
-def _build_system(mode: str, username: str = None) -> str:
+def _build_system(mode: str, username: str = None, current_chat_id=None) -> str:
     """Собирает системный промпт: база + режим + память пользователя + память о прошлых чатах."""
     system = SYSTEM_PROMPT + MODE_EXTRA.get(mode, "")
     system += (
@@ -645,9 +665,9 @@ def _build_system(mode: str, username: str = None) -> str:
     except Exception:
         pass
 
-    # Память о прошлых диалогах (кросс-чатовая)
+    # Память о прошлых диалогах (кросс-чатовая, без текущего чата)
     try:
-        system += _cross_chat_memory(username)
+        system += _cross_chat_memory(username, exclude_chat_id=current_chat_id)
     except Exception:
         pass
 
@@ -666,10 +686,12 @@ def _append_knowledge(system: str, query: str, username: str = None) -> str:
     return system
 
 
-def _prepare_api_messages(messages, mode, username=None):
+def _prepare_api_messages(messages, mode, username=None, chat_id=None):
     """Общая подготовка: системный промпт + память + RAG + обрезанная история
-    по бюджету символов (MAX_CONTEXT_CHARS) и числу сообщений (TRIM_KEEP_LAST_N)."""
-    system = _build_system(mode, username)
+    по бюджету символов (MAX_CONTEXT_CHARS) и числу сообщений (TRIM_KEEP_LAST_N).
+    chat_id передаётся в кросс-чатовую память, чтобы исключить текущий чат."""
+    current_chat_id = _resolve_chat_id(chat_id)
+    system = _build_system(mode, username, current_chat_id)
     last_user_msg = next(
         (m["content"] for m in reversed(messages) if m["role"] == "user"), ""
     )
@@ -696,14 +718,14 @@ def _run_tool(name: str, args: dict):
     return text
 
 
-def call_gigachat_with_tools(messages, mode="Авто", max_rounds=None):
+def call_gigachat_with_tools(messages, mode="Авто", max_rounds=None, chat_id=None):
     """Классический вызов без стриминга (запасной путь — работает всегда)."""
     tools_used = []
     try:
         token = get_gigachat_token()
         temperature = 0.3 if mode == "Быстрый" else (0.6 if mode == "Мышление" else 0.7)
         api_messages = _prepare_api_messages(
-            messages, mode, st.session_state.get("username")
+            messages, mode, st.session_state.get("username"), chat_id
         )
 
         last_text = None
@@ -840,7 +862,7 @@ def _stream_chat(token, api_messages, functions, temperature, on_delta=None):
     return text_acc, ((fc_name, fc_args) if fc_name else None), stopped
 
 
-def call_gigachat_with_tools_stream(messages, mode="Авто", max_rounds=None, on_delta=None):
+def call_gigachat_with_tools_stream(messages, mode="Авто", max_rounds=None, on_delta=None, chat_id=None):
     """Стриминговая версия call_gigachat_with_tools.
 
     on_delta(text_so_far) вызывается по мере поступления токенов.
@@ -854,7 +876,7 @@ def call_gigachat_with_tools_stream(messages, mode="Авто", max_rounds=None, 
         token = get_gigachat_token()
         temperature = 0.3 if mode == "Быстрый" else (0.6 if mode == "Мышление" else 0.7)
         api_messages = _prepare_api_messages(
-            messages, mode, st.session_state.get("username")
+            messages, mode, st.session_state.get("username"), chat_id
         )
 
         final_text = None
