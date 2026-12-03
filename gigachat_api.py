@@ -1,5 +1,6 @@
 import base64
 import json
+import re
 import time
 import uuid
 import logging
@@ -8,7 +9,7 @@ import requests
 import streamlit as st
 
 from config import (
-    SYSTEM_PROMPT, MODE_EXTRA, AVAILABLE_FUNCTIONS,
+    SYSTEM_PROMPT, MODE_EXTRA, AVAILABLE_FUNCTIONS, TOOL_LABELS,
     CA_BUNDLE, GIGACHAT_AUTH_KEY,
 )
 from tools import calculate, get_current_time, web_search, get_weather, save_memory, python_exec
@@ -55,22 +56,6 @@ def _market_chart_cached(asset, period="1mo"):
             _market_cache.pop(k, None)
     return result
 
-# ============================== ИНСТРУМЕНТЫ ==============================
-FUNCTION_MAP = {
-    "calculate": calculate,
-    "get_current_time": get_current_time,
-    "web_search": web_search,
-    "save_memory": save_memory,
-    "market_chart": _market_chart_cached,
-    "get_weather": get_weather,
-    "python_exec": python_exec,
-}
-
-OAUTH_ENDPOINTS = (
-    ("sber-ngw", "https://ngw.devices.sberbank.ru:9443/api/v2/oauth"),
-    ("giga.chat", "https://api.giga.chat/v2/oauth"),
-)
-GIGACHAT_SCOPES = ("GIGACHAT_API_PERS", "GIGACHAT_API_CORP")
 
 # ============================== ТОКЕН ==============================
 @st.cache_resource(show_spinner=False)
@@ -224,7 +209,10 @@ def get_best_model(token: str) -> str:
 
 
 def call_api(token, messages, functions=None, temperature=0.7):
-    """Отправляет запрос в GigaChat. Модель выбирается автоматически."""
+    """Отправляет запрос в GigaChat. Модель выбирается автоматически.
+
+    При 429 (лимит запросов) и 503 делает до 3 попыток с растущей паузой 2/4/8 сек.
+    """
     best = get_best_model(token)
     # Запасные варианты на случай, если основная модель вдруг отвалится
     models_to_try = [best] + [m for m in ("GigaChat", "GigaChat-2") if m != best]
@@ -242,21 +230,28 @@ def call_api(token, messages, functions=None, temperature=0.7):
     last_error = ""
     for model in models_to_try:
         payload["model"] = model
-        resp = requests.post(
-            "https://api.giga.chat/v1/chat/completions",
-            headers={
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-                "Authorization": "Bearer " + token,
-                "RqUID": str(uuid.uuid4()),
-                "User-Agent": "Mozilla/5.0",
-            },
-            json=payload, verify=CA_BUNDLE, timeout=120,
-        )
-        if resp.status_code == 200:
-            return resp.json()
+        for attempt in range(3):
+            resp = requests.post(
+                "https://api.giga.chat/v1/chat/completions",
+                headers={
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                    "Authorization": "Bearer " + token,
+                    "RqUID": str(uuid.uuid4()),
+                    "User-Agent": "Mozilla/5.0",
+                },
+                json=payload, verify=CA_BUNDLE, timeout=120,
+            )
+            if resp.status_code == 200:
+                return resp.json()
 
-        last_error = f"{resp.status_code} — {resp.text[:300]}"
+            last_error = f"{resp.status_code} — {resp.text[:300]}"
+
+            # Перегрузка или лимит — ждём и пробуем снова
+            if resp.status_code in (429, 503) and attempt < 2:
+                time.sleep(2 ** (attempt + 1))
+                continue
+            break
 
         if resp.status_code in (401, 403):
             # Проблема в токене — сбрасываем его, перебор моделей не поможет
@@ -283,53 +278,207 @@ def trim_file_payloads(messages: list) -> list:
     return cleaned
 
 
+def trim_history(messages: list, budget: int = 15000) -> list:
+    """Оставляет последние сообщения так, чтобы суммарная длина не превышала бюджет (символы)."""
+    msgs = [m for m in messages if m.get("role") != "system"]
+    result = []
+    total = 0
+    for m in reversed(msgs):
+        size = len(m.get("content", ""))
+        if result and total + size > budget:
+            break
+        result.insert(0, m)
+        total += size
+    return result
+
+
+# ============================== БЫСТРЫЕ ДЕЙСТВИЯ ==============================
+QUICK_ACTIONS = {
+    "Короче": "Сократи этот ответ до 2–4 предложений, сохранив все ключевые факты и цифры. Не добавляй нового.",
+    "Списком": "Перепиши этот ответ компактным маркированным списком. Сохрани факты и цифры, убери воду.",
+    "Проще": "Объясни этот ответ простыми словами, как человеку без специальной подготовки. Используй понятные примеры.",
+    "На английский": "Translate this answer into English. Keep the Markdown formatting. Output only the translation.",
+}
+
+
+def call_gigachat_quick_action(messages, action: str) -> str:
+    """Обрабатывает последний ответ ассистента: «Короче», «Списком», «Проще», «На английский»."""
+    instruction = QUICK_ACTIONS.get(action)
+    if not instruction:
+        return f"❌ Неизвестное действие: {action}"
+    last_assistant = next(
+        (m["content"] for m in reversed(messages) if m["role"] == "assistant"), ""
+    )
+    if not last_assistant.strip():
+        return "Пока нечего обрабатывать — сначала задайте вопрос."
+    try:
+        token = get_gigachat_token()
+        api_messages = [
+            {"role": "system", "content": "Ты — редактор ответов ассистента. " + instruction},
+            {"role": "user", "content": last_assistant},
+        ]
+        data = call_api(token, api_messages, None, 0.4)
+        return data["choices"][0]["message"].get("content", "") or "❌ Пустой ответ."
+    except Exception as e:
+        return "❌ Ошибка: " + str(e)
+
+
+# ============================== ГЕНЕРАЦИЯ ИЗОБРАЖЕНИЙ ==============================
+IMAGE_FUNCTION = {
+    "name": "generate_image",
+    "description": "Генерирует изображение по текстовому описанию и показывает его пользователю. Используй, когда пользователь просит нарисовать или сгенерировать картинку.",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "prompt": {"type": "string", "description": "Подробное описание изображения на русском языке"}
+        },
+        "required": ["prompt"],
+    },
+}
+
+
+def _register_image_function():
+    """Регистрирует generate_image в списке функций для API (config уже закоммичен)."""
+    if not any(f.get("name") == "generate_image" for f in AVAILABLE_FUNCTIONS):
+        AVAILABLE_FUNCTIONS.append(IMAGE_FUNCTION)
+
+
+def generate_image(prompt: str) -> str:
+    """Генерирует картинку по описанию: модель возвращает ID файла в теге <img>,
+    мы скачиваем содержимое и показываем пользователю под ответом."""
+    try:
+        token = get_gigachat_token()
+        payload = {
+            "model": get_best_model(token),
+            "messages": [{"role": "user", "content": f"Нарисуй: {prompt}"}],
+            "temperature": 0.7,
+            "max_tokens": 512,
+        }
+        r = requests.post(
+            "https://api.giga.chat/v1/chat/completions",
+            headers={
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "Authorization": "Bearer " + token,
+                "RqUID": str(uuid.uuid4()),
+                "User-Agent": "Mozilla/5.0",
+            },
+            json=payload, verify=CA_BUNDLE, timeout=120,
+        )
+        if r.status_code != 200:
+            return f"❌ Генерация изображения недоступна: {r.status_code} — {r.text[:200]}"
+
+        content = r.json()["choices"][0]["message"].get("content", "") or ""
+        m = re.search(r'<img[^>]*src=["\']([^"\']+)["\']', content)
+        if not m:
+            return ("❌ Модель не вернула изображение для этого запроса. "
+                    "Честно сообщи пользователю, что картинку сейчас нарисовать не удалось.")
+
+        file_id = m.group(1).strip()
+        img = requests.get(
+            f"https://gigachat.devices.sberbank.ru/api/v1/files/{file_id}/content",
+            headers={"Authorization": "Bearer " + token, "RqUID": str(uuid.uuid4())},
+            verify=CA_BUNDLE, timeout=60,
+        )
+        if img.status_code != 200:
+            return "❌ Изображение создано, но не удалось его скачать. Сообщи пользователю об этом."
+
+        b64 = base64.b64encode(img.content).decode("ascii")
+        st.session_state.setdefault("_pending_charts", []).append(b64)
+        return ("Изображение готово и показано пользователю. "
+                f"Кратко прокомментируй его: {prompt}")
+    except Exception as e:
+        return f"❌ Ошибка генерации изображения: {e}"
+
+
+_register_image_function()
+TOOL_LABELS["generate_image"] = ("🎨", "Генерация картинки")
+
+# ============================== ИНСТРУМЕНТЫ ==============================
+FUNCTION_MAP = {
+    "calculate": calculate,
+    "get_current_time": get_current_time,
+    "web_search": web_search,
+    "save_memory": save_memory,
+    "market_chart": _market_chart_cached,
+    "get_weather": get_weather,
+    "python_exec": python_exec,
+    "generate_image": generate_image,
+}
+
+OAUTH_ENDPOINTS = (
+    ("sber-ngw", "https://ngw.devices.sberbank.ru:9443/api/v2/oauth"),
+    ("giga.chat", "https://api.giga.chat/v2/oauth"),
+)
+GIGACHAT_SCOPES = ("GIGACHAT_API_PERS", "GIGACHAT_API_CORP")
+
+
+def _build_system(mode: str, username: str = None) -> str:
+    """Собирает системный промпт: база + режим + память пользователя + база знаний."""
+    system = SYSTEM_PROMPT + MODE_EXTRA.get(mode, "")
+    system += (
+        "\n\nПРАВИЛА ОФОРМЛЕНИЯ ИСТОЧНИКОВ: Никогда не вставляй маркеры вроде "
+        "[sources=], [ref=] или пустые скобки в конце ответа. Если источники есть — "
+        "перечисли их списком реальных ссылок под заголовком «Источники:». "
+        "Если источников нет — просто не упоминай их."
+    )
+
+    # Память пользователя
+    try:
+        from tools import _memory_path
+        memory_file = _memory_path()
+        if memory_file.exists():
+            with open(memory_file, "r", encoding="utf-8") as f:
+                memory_content = f.read().strip()
+            if memory_content:
+                system += f"\n\nВАЖНЫЕ ФАКТЫ О ПОЛЬЗОВАТЕЛЕ (используй их в ответе):\n{memory_content}"
+    except Exception:
+        pass
+
+    # База знаний: общая + личные документы пользователя
+    try:
+        last_user_msg = ""
+        if messages_for_rag:
+            pass
+    except Exception:
+        pass
+    return system
+
+
+def _append_knowledge(system: str, query: str, username: str = None) -> str:
+    """Добавляет в системный промпт найденную информацию из базы знаний."""
+    try:
+        if query.strip():
+            knowledge = get_knowledge_context(query, user=username)
+            if knowledge and len(knowledge.strip()) > 20:
+                system += "\n\n" + knowledge
+    except Exception as e:
+        logger.warning("RAG недоступен: %s", e)
+    return system
+
+
+def _prepare_api_messages(messages, mode, username=None):
+    """Общая подготовка: системный промпт + память + RAG + обрезанная история."""
+    system = _build_system(mode, username)
+    last_user_msg = next(
+        (m["content"] for m in reversed(messages) if m["role"] == "user"), ""
+    )
+    system = _append_knowledge(system, last_user_msg, username)
+    recent = trim_history(trim_file_payloads([m for m in messages if m["role"] != "system"]))
+    api_messages = [{"role": "system", "content": system}]
+    api_messages += [{"role": m["role"], "content": m.get("content", "")} for m in recent]
+    return api_messages
+
+
 def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
+    """Классический вызов без стриминга (запасной путь — работает всегда)."""
     tools_used = []
     try:
         token = get_gigachat_token()
         temperature = 0.3 if mode == "Быстрый" else (0.6 if mode == "Мышление" else 0.7)
-
-        # 1. Базовый промпт
-        system = SYSTEM_PROMPT + MODE_EXTRA.get(mode, "")
-        system += (
-            "\n\nПРАВИЛА ОФОРМЛЕНИЯ ИСТОЧНИКОВ: Никогда не вставляй маркеры вроде "
-            "[sources=], [ref=] или пустые скобки в конце ответа. Если источники есть — "
-            "перечисли их списком реальных ссылок под заголовком «Источники:». "
-            "Если источников нет — просто не упоминай их."
+        api_messages = _prepare_api_messages(
+            messages, mode, st.session_state.get("username")
         )
-
-        # 2. Читаем сохраненную память и добавляем её в контекст
-        try:
-            from tools import _memory_path
-            memory_file = _memory_path()
-            if memory_file.exists():
-                with open(memory_file, "r", encoding="utf-8") as f:
-                    memory_content = f.read().strip()
-                if memory_content:
-                    system += f"\n\nВАЖНЫЕ ФАКТЫ О ПОЛЬЗОВАТЕЛЕ (используй их в ответе):\n{memory_content}"
-        except Exception:
-            pass
-
-        # 3. Ищем информацию в базе знаний (RAG)
-        try:
-            last_user_msg = next(
-                (m["content"] for m in reversed(messages) if m["role"] == "user"),
-                "",
-            )
-            if last_user_msg.strip():
-                knowledge = get_knowledge_context(last_user_msg)
-                if knowledge and len(knowledge.strip()) > 20:
-                    system += "\n\n" + knowledge
-        except Exception as e:
-            logger.warning("RAG недоступен: %s", e)
-
-        recent = trim_file_payloads([m for m in messages if m["role"] != "system"])[-20:]
-
-        api_messages = [{"role": "system", "content": system}]
-        api_messages += [
-            {"role": m["role"], "content": m.get("content", "")}
-            for m in recent
-        ]
 
         last_text = None
         for _ in range(max_rounds):
@@ -374,6 +523,148 @@ def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
             return last_text, tools_used
         data = call_api(token, api_messages, None, temperature)
         return data["choices"][0]["message"].get("content", "") or "❌ Пустой ответ.", tools_used
+    except Exception as e:
+        return "❌ Ошибка GigaChat: " + str(e), tools_used
+
+
+# ============================== СТРИМИНГ (SSE) ==============================
+def _stream_chat(token, api_messages, functions, temperature, on_delta=None):
+    """Потоковый вызов GigaChat. Отдаёт накопленный текст через on_delta по мере прихода.
+
+    Возвращает (текст, function_call или None, был_ли_стоп).
+    Если пользователь нажал «Стоп» (st.session_state._stop_requested) —
+    прекращает чтение потока и возвращает уже накопленный текст.
+    """
+    payload = {
+        "model": get_best_model(token),
+        "messages": api_messages,
+        "temperature": temperature,
+        "max_tokens": 4096,
+        "stream": True,
+    }
+    if functions:
+        payload["functions"] = functions
+        payload["function_call"] = "auto"
+
+    text_acc = ""
+    fc_name, fc_args = None, ""
+    stopped = False
+
+    with requests.post(
+        "https://api.giga.chat/v1/chat/completions",
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "Authorization": "Bearer " + token,
+            "RqUID": str(uuid.uuid4()),
+            "User-Agent": "Mozilla/5.0",
+        },
+        json=payload, verify=CA_BUNDLE, timeout=180, stream=True,
+    ) as resp:
+        if resp.status_code != 200:
+            raise Exception(f"REST API error: {resp.status_code} — {resp.text[:300]}")
+
+        for raw in resp.iter_lines(decode_unicode=True):
+            if st.session_state.get("_stop_requested"):
+                stopped = True
+                break
+            if not raw or not raw.startswith("data:"):
+                continue
+            data_str = raw[5:].strip()
+            if data_str == "[DONE]":
+                break
+            try:
+                chunk = json.loads(data_str)
+            except Exception:
+                continue
+            choices = chunk.get("choices") or []
+            if not choices:
+                continue
+            delta = choices[0].get("delta") or {}
+
+            piece = delta.get("content")
+            if piece:
+                text_acc += piece
+                if on_delta:
+                    try:
+                        on_delta(text_acc)
+                    except Exception:
+                        pass
+
+            fcall = delta.get("function_call")
+            if fcall:
+                if fcall.get("name"):
+                    fc_name = fcall["name"]
+                if fcall.get("arguments"):
+                    fc_args += fcall["arguments"]
+
+            if choices[0].get("finish_reason") == "stop":
+                break
+
+    return text_acc, ((fc_name, fc_args) if fc_name else None), stopped
+
+
+def call_gigachat_with_tools_stream(messages, mode="Авто", max_rounds=5, on_delta=None):
+    """Стриминговая версия call_gigachat_with_tools.
+
+    on_delta(text_so_far) вызывается по мере поступления токенов.
+    Если модель хочет вызвать функцию — поток для этого раунда читается молча,
+    функция исполняется, и следующий раунд снова стримится.
+    Пользователь может прервать: st.session_state._stop_requested = True.
+    """
+    tools_used = []
+    try:
+        st.session_state["_stop_requested"] = False
+        token = get_gigachat_token()
+        temperature = 0.3 if mode == "Быстрый" else (0.6 if mode == "Мышление" else 0.7)
+        api_messages = _prepare_api_messages(
+            messages, mode, st.session_state.get("username")
+        )
+
+        final_text = None
+        for _ in range(max_rounds):
+            text, fcall, stopped = _stream_chat(
+                token, api_messages, AVAILABLE_FUNCTIONS, temperature, on_delta
+            )
+            if stopped and text:
+                # Пользователь нажал «Стоп» — отдаём то, что успело накопиться
+                return text, tools_used
+            if fcall:
+                fc_name, fc_args_raw = fcall
+                try:
+                    args = json.loads(fc_args_raw) if isinstance(fc_args_raw, str) else (fc_args_raw or {})
+                except Exception:
+                    args = {}
+                if fc_name in FUNCTION_MAP:
+                    try:
+                        result = FUNCTION_MAP[fc_name](**args)
+                    except TypeError:
+                        result = FUNCTION_MAP[fc_name]()
+                else:
+                    result = f"Функция '{fc_name}' не найдена"
+                tools_used.append(fc_name)
+                api_messages.append({
+                    "role": "assistant",
+                    "content": text,
+                    "function_call": {"name": fc_name, "arguments": args},
+                })
+                api_messages.append({
+                    "role": "function",
+                    "name": fc_name,
+                    "content": json.dumps({"result": str(result)}, ensure_ascii=False),
+                })
+                # Новый раунд — текст печатаем заново, начиная с чистого листа
+                if on_delta:
+                    on_delta("")
+                continue
+            final_text = text
+            break
+
+        if not final_text:
+            # Стриминг не дал текста — надёжный запасной путь без функций
+            final_text, tools_used2 = call_gigachat_with_tools(messages, mode=mode)
+            return final_text, tools_used
+        return final_text, tools_used
     except Exception as e:
         return "❌ Ошибка GigaChat: " + str(e), tools_used
 
