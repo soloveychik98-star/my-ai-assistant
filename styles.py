@@ -411,4 +411,21 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
 }
 [data-testid="stToast"] { border-radius: 14px !important; border: 1px solid var(--line) !important; }
 </style>
+/* Markdown-контент внутри пузырей */
+.bubble h1, .bubble h2, .bubble h3, .bubble h4 {
+    margin: .7em 0 .35em; line-height: 1.3; font-weight: 700; color: var(--ink);
+}
+.bubble h1 { font-size: 1.35em; }
+.bubble h2 { font-size: 1.2em; }
+.bubble h3 { font-size: 1.1em; }
+.bubble a { color: #4f46e5; }
+.bubble strong { font-weight: 700; }
+.bubble blockquote {
+    margin: .5em 0; padding: 6px 12px;
+    border-left: 3px solid var(--violet);
+    color: var(--muted); background: #f8f7fc; border-radius: 0 8px 8px 0;
+}
+.bubble hr { border: none; border-top: 1px solid var(--line); margin: 12px 0; }
+.bubble ul, .bubble ol { padding-left: 1.5em; }
+.bubble li { margin: .25em 0; }
 """
