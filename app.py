@@ -624,6 +624,16 @@ def call_api(token, messages, functions=None, temperature=0.7):
         break  # прочие ошибки — перебор бессмысленен
 
     raise Exception(f"REST API error: {last_error}")
+def trim_file_payloads(messages: list) -> list:
+    """Заменяет длинные вставки файлов на короткую пометку."""
+    cleaned = []
+    for m in messages:
+        content = m.get("content", "")
+        if m["role"] == "user" and content.startswith("[Содержимое файла") or "\n\n[Содержимое файла" in content:
+            head = content.split("\n", 1)[0]
+            m = {**m, "content": head + "\n[файл был приложен]"}
+        cleaned.append(m)
+    return cleaned
 
 def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
     tools_used = []
@@ -654,11 +664,14 @@ def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
         except Exception:
             pass
         
+        recent = trim_file_payloads([m for m in messages if m["role"] != "system"])[-20:]
+
         api_messages = [{"role": "system", "content": system}]
         api_messages += [
             {"role": m["role"], "content": m.get("content", "")}
-            for m in messages if m["role"] != "system"
+            for m in recent
         ]
+
         
         last_text = None
         for _ in range(max_rounds):
