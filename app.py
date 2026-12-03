@@ -1037,8 +1037,8 @@ if st.session_state.pending_answer:
     st.session_state.messages.append(msg)
     update_chat(st.session_state.username, st.session_state.current_chat_id, st.session_state.messages)
     st.rerun()
-    
     else:
+        
         # ПОТОКОВЫЙ ВЫВОД
         try:
             token = get_gigachat_token()
