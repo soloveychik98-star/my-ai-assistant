@@ -16,7 +16,7 @@ from pathlib import Path
 from simpleeval import simple_eval
 from styles import CSS_STYLE
 st.markdown(CSS_STYLE, unsafe_allow_html=True)
-from tools import calculate, get_current_time, web_search, get_weather, save_memory
+from tools import calculate, get_current_time, web_search, get_weather, save_memory, python_exec
 
 from prompt_shield import PromptShieldEngine
 from market_tools import market_chart
@@ -137,6 +137,17 @@ AVAILABLE_FUNCTIONS = [
             "required": ["city"],
         },
     },
+    {
+        "name": "python_exec",
+        "description": "Выполняет Python-код для сложных вычислений, обработки текста или работы с датами. ОБЯЗАТЕЛЬНО сохраняй финальный ответ в переменную 'result'. Пример: 'a = 10 * 5\\nresult = f\"Ответ: {a}\"'",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "code": {"type": "string", "description": "Python-код для выполнения"}
+            },
+            "required": ["code"],
+        },
+    },
 ]
 
 # ВОТ СЮДА ВСТАВЛЯЕМ ФУНКЦИЮ ПАМЯТИ
@@ -202,6 +213,7 @@ FUNCTION_MAP = {
     "save_memory": save_memory,
     "market_chart": market_chart,
     "get_weather": get_weather,
+    "python_exec": python_exec,
 }
 
 TOOL_LABELS = {
@@ -211,6 +223,7 @@ TOOL_LABELS = {
     "analyze_image": ("🖼️", "Анализ фото"),
     "market_chart": ("📈", "График котировок"),
     "get_weather": ("🌤️", "Погода"),
+    "python_exec": ("🐍", "Python-код"),
 }
 
 
