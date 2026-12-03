@@ -30,7 +30,6 @@ import streamlit.components.v1 as components
 # ---------- Тема (до CSS, чтобы стиль применился сразу) ----------
 if "theme" not in st.session_state:
     st.session_state.theme = "Светлая"
-from styles import CSS_STYLE, CSS_THEME_DARK
 st.markdown(CSS_STYLE, unsafe_allow_html=True)
 st.markdown(CSS_EXTRAS, unsafe_allow_html=True)
 if st.session_state.theme == "Тёмная":
@@ -205,10 +204,6 @@ QA_KEYS = {
 }
 
 # ============================== ФОНОВЫЙ ПОТОК ГЕНЕРАЦИИ ==============================
-# Работает так: запрос уходит в отдельный поток, а фрагмент ниже каждые 0.4 с
-# подтягивает накопленный текст и показывает его. Кнопка «Стоп» внутри фрагмента
-# ставит флаг _stop_requested — поток его проверяет на каждом куске и останавливается,
-# сохраняя уже накопленный текст. Это настоящий стоп: время и токены не тратятся дальше.
 _worker = {
     "partial": "", "done": False, "running": False,
     "result": None, "tools": [], "chat_id": None,
@@ -485,7 +480,7 @@ if "quiz_mode" not in st.session_state:
 if "tts_idx" not in st.session_state:
     st.session_state.tts_idx = None
 if "tts_playing" not in st.session_state:
-    st.session_state.tts_playing = False    
+    st.session_state.tts_playing = False
 
 # Если генерация идёт в фоне — держим окно генерации открытым
 if _worker["running"] and not st.session_state.pending_answer:
@@ -640,11 +635,6 @@ with st.sidebar:
         key="style_pick", label_visibility="collapsed",
     )
     st.session_state.quiz_mode = st.toggle("Режим викторины", key="quiz_toggle")
-    with st.container(key="theme_toggle"):
-        theme_label = "Тема: тёмная" if st.session_state.theme == "Светлая" else "Тема: светлая"
-        if st.button(theme_label, key="theme_btn", use_container_width=True):
-            st.session_state.theme = "Тёмная" if st.session_state.theme == "Светлая" else "Светлая"
-            st.rerun()
 
     st.markdown("<hr>", unsafe_allow_html=True)
     st.markdown('<div class="sidebar-title">База знаний</div>', unsafe_allow_html=True)
@@ -666,8 +656,6 @@ with st.sidebar:
                     st.toast(res)
                 st.session_state.rag_nonce += 1
                 st.rerun()
-        else:
-            st.caption("Загрузите PDF, Word, Excel или TXT — ассистент будет отвечать с опорой на них.")
         user_docs = list_user_documents(st.session_state.username)
         if user_docs:
             for di, d in enumerate(user_docs):
@@ -760,7 +748,7 @@ with st.container(key="topnav"):
             logo_nav_clicked = st.button("ИИ Ассистент", key="logo_nav_click", help="Начать новый чат")
     with n2:
         with st.container(key="nav_meta_wrap"):
-            mode_pill = "🎯 Викторина" if st.session_state.quiz_mode else (
+            mode_pill = "Викторина" if st.session_state.quiz_mode else (
                 f"Стиль: {st.session_state.style_mode}"
                 if st.session_state.style_mode != "Обычный" else "Режим ИИ"
             )
@@ -770,8 +758,20 @@ with st.container(key="topnav"):
                 unsafe_allow_html=True,
             )
     with n3:
-        with st.container(key="nav_chats_wrap"):
-            chats_btn_clicked = st.button("Чаты", key="open_chats_btn", help="История чатов")
+        t1, t2 = st.columns([0.42, 0.58], vertical_alignment="center", gap="small")
+        with t1:
+            theme_short = "Тема" if st.session_state.theme == "Светлая" else "Тема"
+            theme_btn_clicked = st.button(
+                theme_short, key="nav_theme_btn",
+                help="Тёмная тема" if st.session_state.theme == "Светлая" else "Светлая тема",
+            )
+        with t2:
+            with st.container(key="nav_chats_wrap"):
+                chats_btn_clicked = st.button("Чаты", key="open_chats_btn", help="История чатов")
+
+if theme_btn_clicked:
+    st.session_state.theme = "Тёмная" if st.session_state.theme == "Светлая" else "Светлая"
+    st.rerun()
 
 if chats_btn_clicked:
     st.session_state.show_chats_dialog = True
@@ -795,7 +795,7 @@ if not visible and not st.session_state.pending_answer:
         "Объясни, как работает нейросеть, простыми словами",
         "Посчитай: (254 × 89 + 17) ÷ 3",
         "Напиши короткое стихотворение о программисте",
-        "🎯 Начать викторину",
+        "Начать викторину",
     ]
     r1 = st.columns(2)
     r2 = st.columns(2)
@@ -808,7 +808,7 @@ if not visible and not st.session_state.pending_answer:
         if _worker["running"]:
             st.toast("Подождите — ассистент ещё отвечает")
         else:
-            if clicked == "🎯 Начать викторину":
+            if clicked == "Начать викторину":
                 st.session_state.quiz_mode = True
                 clicked = "Начни викторину. Тему выбери сам, уровень — средний."
             queue_user_message(clicked)
@@ -868,6 +868,7 @@ for i, m in enumerate(visible):
         if st.session_state.get("tts_idx") == i:
             _render_speech(m.get("content", ""))
             st.session_state.tts_idx = None
+
 # Остановка озвучки
 if st.session_state.get("tts_playing"):
     sp1, sp2 = st.columns([0.22, 0.78])
@@ -876,7 +877,7 @@ if st.session_state.get("tts_playing"):
             if st.button(" ", key="tts_stop_btn", help="Остановить озвучку"):
                 _render_speech_stop()
                 st.session_state.tts_playing = False
-                st.rerun()            
+                st.rerun()
 
 # ===== ГЕНЕРАЦИЯ ОТВЕТА =====
 if st.session_state.pending_answer:
@@ -957,7 +958,6 @@ with st.container(key="composer"):
                     st.session_state.pending_file = up
             else:
                 st.session_state.pending_file = None
-                st.caption("PDF · Word · Excel · TXT · код · фото (JPG/PNG) — до 10 МБ")
 
     if st.session_state.show_voice:
         with st.container(key="voice_box"):
@@ -979,7 +979,6 @@ with st.container(key="composer"):
                 st.markdown('<div class="voice-ok">● Запись готова — нажмите стрелку</div>', unsafe_allow_html=True)
             else:
                 st.session_state.pending_audio = None
-                st.markdown('<div class="voice-hint">Нажмите запись и говорите. Распознавание — русский язык.</div>', unsafe_allow_html=True)
 
     chips = []
     if st.session_state.pending_file is not None:
@@ -994,25 +993,13 @@ with st.container(key="composer"):
                 if st.button(label, key=key, help="Открепить"):
                     detach = kind
 
-    c_plus, c_mode, c_text, c_mic = st.columns(
-        [0.09, 0.15, 0.67, 0.09], vertical_alignment="center", gap="small"
+    c_plus, c_text, c_mode, c_mic = st.columns(
+        [0.09, 0.64, 0.18, 0.09], vertical_alignment="center", gap="small"
     )
 
     with c_plus:
         with st.container(key="plus_wrap_on" if st.session_state.show_attach else "plus_wrap"):
             plus_clicked = st.button("＋", key="btn_plus", help="Прикрепить файл")
-
-    with c_mode:
-        with st.container(key="mode_wrap"):
-            with st.popover(st.session_state.thinking_mode, use_container_width=True):
-                with st.container(key="mode_menu"):
-                    for i, mname in enumerate(MODES):
-                        active = mname == st.session_state.thinking_mode
-                        item_key = f"mode_on_{i}" if active else f"mode_{i}"
-                        with st.container(key=item_key):
-                            if st.button(mname, key=f"pick_mode_{i}", use_container_width=True):
-                                st.session_state.thinking_mode = mname
-                                st.rerun()
 
     with c_text:
         with st.form(key="chat_form", clear_on_submit=True, border=False):
@@ -1026,6 +1013,18 @@ with st.container(key="composer"):
             with f2:
                 with st.container(key="send_wrap"):
                     send_clicked = st.form_submit_button("↑")
+
+    with c_mode:
+        with st.container(key="mode_wrap"):
+            with st.popover(st.session_state.thinking_mode, use_container_width=True):
+                with st.container(key="mode_menu"):
+                    for i, mname in enumerate(MODES):
+                        active = mname == st.session_state.thinking_mode
+                        item_key = f"mode_on_{i}" if active else f"mode_{i}"
+                        with st.container(key=item_key):
+                            if st.button(mname, key=f"pick_mode_{i}", use_container_width=True):
+                                st.session_state.thinking_mode = mname
+                                st.rerun()
 
     with c_mic:
         with st.container(key="mic_wrap_on" if st.session_state.show_voice else "mic_wrap"):
@@ -1073,6 +1072,7 @@ if send_clicked:
                 st.stop()
         except Exception:
             pass
+
     if st.session_state.pending_audio is not None:
         audio_bytes = st.session_state.pending_audio.getvalue()
         if len(audio_bytes) > 1000:
@@ -1106,11 +1106,11 @@ if send_clicked:
         else:
             display = text if text else "Проанализируй прикреплённый файл"
             full = f"{display}\n\n[Содержимое файла {fname}]\n{file_text}" if file_text else display
+        if st.session_state.get("tts_playing"):
+            _render_speech_stop()
+            st.session_state.tts_playing = False
         queue_user_message(display, full=full, attachment=fname)
-    if st.session_state.get("tts_playing"):
-        _render_speech_stop()
-        st.session_state.tts_playing = False
-        st.session_state.tts_playing = False
+        st.session_state.pending_file = None
         st.session_state.pending_audio = None
         st.session_state.show_attach = False
         st.session_state.show_voice = False
