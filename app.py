@@ -48,14 +48,16 @@ _MIC_HTML = """<!doctype html>
 <button id="btn" title="Записать голосовое"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V5a3 3 0 0 1 3-3z"/><path d="M19 10v1a7 7 0 0 1-14 0v-1"/><path d="M12 18v4"/></svg><span id="lbl"></span></button>
 <script>
 var btn = document.getElementById("btn"), lbl = document.getElementById("lbl");
-var ctx = null, stream = null, proc = null, chunks = [], t0 = 0, timer = null, st_ = "idle", sr = 16000;
+var ctx = null, stream = null, proc = null, chunks = [], t0 = 0, timer = null, rec_state = "idle", sr = 16000;
 function post(m) { try { window.parent.postMessage(m, "*"); } catch (e) {} }
+function ready() { post({ isStreamlitMessage: true, type: "streamlit:COMPONENT_READY", args: {} }); }
 function setVal(v) {
-  post({ isStreamlitMessage: true, type: "streamlit:setComponentValue", args: { value: v, dataType: "json" }, json: v });
+  post({ isStreamlitMessage: true, type: "streamlit:SET_COMPONENT_VALUE", args: { value: v, dataType: "json" }, json: null });
 }
-function setH(h) { post({ isStreamlitMessage: true, type: "streamlit:setFrameHeight", args: { frameHeight: h } }); }
+function setH(h) { post({ isStreamlitMessage: true, type: "streamlit:SET_FRAME_HEIGHT", args: { frameHeight: h }, json: null }); }
+ready();
 setH(42);
-window.addEventListener("message", function (e) { if (e.data && e.data.type === "streamlit:render") setH(42); });
+window.addEventListener("message", function (e) { if (e.data && e.data.type === "streamlit:RENDER") setH(42); });
 function encWav(s, r) {
   var b = new ArrayBuffer(44 + s.length * 2), v = new DataView(b);
   function w(o, t) { for (var i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); }
@@ -77,10 +79,11 @@ function begin() {
     sr = ctx.sampleRate;
     var src = ctx.createMediaStreamSource(s);
     proc = ctx.createScriptProcessor(4096, 1, 1);
+    var mute = ctx.createGain(); mute.gain.value = 0;
     chunks = [];
     proc.onaudioprocess = function (ev) { chunks.push(new Float32Array(ev.inputBuffer.getChannelData(0))); };
-    src.connect(proc); proc.connect(ctx.destination);
-    t0 = Date.now(); st_ = "rec"; btn.classList.add("rec"); btn.title = "Остановить запись";
+    src.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
+    t0 = Date.now(); rec_state = "rec"; btn.classList.add("rec"); btn.title = "Остановить запись";
     timer = setInterval(function () {
       var s = Math.floor((Date.now() - t0) / 1000);
       lbl.textContent = Math.floor(s / 60) + ":" + (s % 60 < 10 ? "0" : "") + (s % 60);
@@ -95,7 +98,7 @@ function end() {
   try { proc.disconnect(); } catch (e) {}
   try { ctx.close(); } catch (e) {}
   var total = 0; for (var i = 0; i < chunks.length; i++) total += chunks[i].length;
-  if (total < sr * 0.3) { st_ = "idle"; btn.classList.remove("rec"); lbl.textContent = ""; return; }
+  if (total < sr * 0.3) { rec_state = "idle"; btn.classList.remove("rec"); lbl.textContent = ""; return; }
   var m = new Float32Array(total), off = 0;
   for (var j = 0; j < chunks.length; j++) { m.set(chunks[j], off); off += chunks[j].length; }
   chunks = [];
@@ -103,9 +106,9 @@ function end() {
   var rd = new FileReader();
   rd.onload = function () { setVal({ name: "voice.wav", data: rd.result.split(",")[1] }); };
   rd.readAsDataURL(new Blob([wav], { type: "audio/wav" }));
-  st_ = "idle"; btn.classList.remove("rec"); lbl.textContent = "";
+  rec_state = "idle"; btn.classList.remove("rec"); lbl.textContent = "";
 }
-btn.addEventListener("click", function () { if (st_ === "idle") begin(); else end(); });
+btn.addEventListener("click", function () { if (rec_state === "idle") begin(); else end(); });
 </script></body></html>
 """
 
@@ -389,8 +392,6 @@ if HAS_STREAMING:
                 box.markdown(_assistant_bubble_html(partial), unsafe_allow_html=True)
             else:
                 box.markdown(_typing_bubble_html(), unsafe_allow_html=True)
-            if st.button("⏹ Остановить", key="btn_stop_gen", use_container_width=False):
-                st.session_state["_stop_requested"] = True
         else:
             box.markdown(_typing_bubble_html(), unsafe_allow_html=True)
         if _worker["done"]:
@@ -526,6 +527,8 @@ def start_fresh_chat():
     st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
     st.session_state.pending_file = None
     st.session_state.pending_audio = None
+    st.session_state.pending_audio_bytes = None
+    st.session_state._audio_src_key = None
     st.session_state.pending_answer = False
     st.session_state.show_voice = False
     st.session_state.up_nonce += 1
@@ -539,6 +542,8 @@ def open_chat_by_id(chat_id):
         st.session_state.messages = chat["messages"]
         st.session_state.pending_file = None
         st.session_state.pending_audio = None
+        st.session_state.pending_audio_bytes = None
+        st.session_state._audio_src_key = None
         st.session_state.pending_answer = False
         st.session_state.show_voice = False
         st.session_state.tts_idx = None
@@ -556,6 +561,10 @@ if "pending_file" not in st.session_state:
     st.session_state.pending_file = None
 if "pending_audio" not in st.session_state:
     st.session_state.pending_audio = None
+if "pending_audio_bytes" not in st.session_state:
+    st.session_state.pending_audio_bytes = None
+if "_audio_src_key" not in st.session_state:
+    st.session_state._audio_src_key = None
 if "show_voice" not in st.session_state:
     st.session_state.show_voice = False
 if "thinking_mode" not in st.session_state:
@@ -831,13 +840,15 @@ with st.sidebar:
             st.session_state.messages = []
             st.session_state.pending_file = None
             st.session_state.pending_audio = None
+            st.session_state.pending_audio_bytes = None
+            st.session_state._audio_src_key = None
             st.session_state.pending_answer = False
             st.session_state.last_deleted = None
             st.session_state.tts_idx = None
             st.rerun()
         st.markdown('</div>', unsafe_allow_html=True)
 
-# ============================== ВЕРХНЯЯ ПАНЕЛЬ ==============================
+# ============================== ВЕРХНЯ ПАНЕЛЬ ==============================
 with st.container(key="topnav"):
     n1, n2, n3 = st.columns([0.46, 0.32, 0.22], vertical_alignment="center")
     with n1:
@@ -1031,7 +1042,7 @@ if st.session_state.pending_answer:
         st.rerun()
 
 # ============================== КОМПОЗЕР ==============================
-# ============================== КОМПОЗЕР ==============================
+mic_clicked = False
 with st.container(key="composer"):
 
     if st.session_state.get("show_voice"):
@@ -1117,11 +1128,13 @@ with st.container(key="composer"):
 
     with c_mic:
         if voice_recorder is not None:
-            rec = voice_recorder(key=f"mic_rec_{st.session_state.up_nonce}")
-            if rec and rec.get("data"):
+            rec_key = f"mic_rec_{st.session_state.up_nonce}"
+            rec = voice_recorder(key=rec_key)
+            if rec and rec.get("data") and st.session_state.get("_audio_src_key") != rec_key:
                 try:
                     st.session_state.pending_audio_bytes = base64.b64decode(rec["data"])
                     st.session_state.pending_audio = None
+                    st.session_state._audio_src_key = rec_key
                     st.toast("Голосовая запись готова — нажмите стрелку")
                 except Exception:
                     st.session_state.pending_audio_bytes = None
@@ -1141,6 +1154,8 @@ if detach == "file":
     st.rerun()
 if detach == "audio":
     st.session_state.pending_audio = None
+    st.session_state.pending_audio_bytes = None
+    st.session_state._audio_src_key = None
     st.session_state.up_nonce += 1
     st.rerun()
 
@@ -1166,15 +1181,18 @@ if send_clicked:
         except Exception:
             pass
 
-    if st.session_state.pending_audio is not None:
+    audio_bytes = None
+    if st.session_state.get("pending_audio_bytes"):
+        audio_bytes = st.session_state["pending_audio_bytes"]
+    elif st.session_state.pending_audio is not None:
         audio_bytes = st.session_state.pending_audio.getvalue()
-        if len(audio_bytes) > 1000:
-            with st.spinner("Распознаю речь…"):
-                t = transcribe_audio(audio_bytes)
-            if t and not t.startswith("⚠️"):
-                text = (text + " " + t).strip() if text else t
-            else:
-                st.toast(t or "Не удалось распознать голос")
+    if audio_bytes is not None and len(audio_bytes) > 1000:
+        with st.spinner("Распознаю речь…"):
+            t = transcribe_audio(audio_bytes)
+        if t and not t.startswith("⚠️"):
+            text = (text + " " + t).strip() if text else t
+        else:
+            st.toast(t or "Не удалось распознать голос")
 
     if st.session_state.pending_file is not None:
         fname = st.session_state.pending_file.name
@@ -1205,6 +1223,8 @@ if send_clicked:
         queue_user_message(display, full=full, attachment=fname)
         st.session_state.pending_file = None
         st.session_state.pending_audio = None
+        st.session_state.pending_audio_bytes = None
+        st.session_state._audio_src_key = None
         st.session_state.show_voice = False
         st.session_state.up_nonce += 1
         st.rerun()
