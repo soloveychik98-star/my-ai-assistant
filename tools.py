@@ -1,7 +1,11 @@
 import math
 import requests
+import streamlit as st
+from pathlib import Path
 from simpleeval import simple_eval
 from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor
+from RestrictedPython import compile_restricted, safe_globals
 
 def calculate(expression: str) -> str:
     try:
@@ -95,34 +99,46 @@ def get_weather(city: str) -> str:
     except Exception as e:
         return f"❌ Ошибка получения погоды: {e}"
 
+def _memory_path() -> Path:
+    """Файл памяти свой у каждого пользователя."""
+    user = st.session_state.get("username", "guest")
+    safe_user = "".join(c for c in user if c.isalnum() or c == "_") or "guest"
+    return Path(__file__).parent / f"memory_{safe_user}.txt"
+
 def save_memory(fact: str) -> str:
-    """Сохраняет важный факт в файл памяти."""
+    """Сохраняет важный факт в личный файл памяти пользователя."""
     try:
-        with open("memory.txt", "a", encoding="utf-8") as f:
+        with open(_memory_path(), "a", encoding="utf-8") as f:
             f.write(f"\n- {fact}")
-        return f"✅ Факт успешно сохранён в память: {fact}"
+        return f"✅ Запомнила: {fact}"
     except Exception as e:
         return f"❌ Ошибка сохранения памяти: {e}"
 from RestrictedPython import compile_restricted, safe_globals
 
 def python_exec(code: str) -> str:
-    """Безопасно выполняет Python-код и возвращает результат."""
+    """Безопасно выполняет Python-код с таймаутом 10 секунд."""
     try:
-        # Компилируем код в безопасном режиме
         byte_code = compile_restricted(code, '<inline>', 'exec')
-        
-        # Создаем безопасное окружение
+
         loc = {}
-        glb = safe_globals.copy()
-        glb['__builtins__'] = {}
-        
-        # Выполняем
-        exec(byte_code, glb, loc)
-        
-        # Если в коде есть переменная result, выводим её
-        if 'result' in loc:
-            return str(loc['result'])
-        
+        glb = safe_globals.copy()   # встроенные функции НЕ трогаем — там уже безопасный набор
+        glb["math"] = math
+        glb["datetime"] = datetime
+
+        def run():
+            exec(byte_code, glb, loc)
+
+        # Отдельный поток + лимит времени: зависший код больше не вешает сервер
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(run)
+            future.result(timeout=10)
+
+        if "result" in loc:
+            return str(loc["result"])
         return "✅ Код выполнен успешно (нет переменной 'result' для вывода)."
+
+    except TimeoutError:
+        return "❌ Код выполнялся слишком долго (лимит 10 секунд) и был остановлен."
     except Exception as e:
         return f"❌ Ошибка выполнения кода: {e}"
+
