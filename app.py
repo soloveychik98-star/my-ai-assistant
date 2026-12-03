@@ -559,61 +559,47 @@ def get_best_model(token: str) -> str:
     return available[0] if available else "GigaChat"
 
 
-def call_api_stream(token, messages, functions=None, temperature=0.7):
-    """Потоковая версия call_api. Возвращает генератор чанков."""
+def call_api(token, messages, functions=None, temperature=0.7):
+    """Отправляет запрос в GigaChat. Модель выбирается автоматически."""
     best = get_best_model(token)
+    models_to_try = [best] + [m for m in ("GigaChat", "GigaChat-2") if m != best]
+
     payload = {
         "model": best,
         "messages": messages,
         "temperature": temperature,
         "max_tokens": 4096,
-        "stream": True  # <--- Включаем поток
     }
     if functions:
         payload["functions"] = functions
         payload["function_call"] = "auto"
 
-    resp = requests.post(
-        "https://api.giga.chat/v1/chat/completions",
-        headers={
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-            "Authorization": "Bearer " + token,
-            "RqUID": str(uuid.uuid4()),
-            "User-Agent": "Mozilla/5.0",
-        },
-        json=payload, verify=CA_BUNDLE, timeout=120, stream=True
-    )
-    if resp.status_code != 200:
-        raise Exception(f"REST API error: {resp.status_code} — {resp.text[:300]}")
-
-    for line in resp.iter_lines():
-        if line:
-            line = line.decode("utf-8")
-            if line.startswith("data: "):
-                data_str = line[6:]
-                if data_str.strip() == "[DONE]":
-                    break
-                try:
-                    chunk = json.loads(data_str)
-                    delta = chunk["choices"][0].get("delta", {})
-                    content = delta.get("content")
-                    if content:
-                        yield content
-                except Exception:
-                    continue
+    last_error = ""
+    for model in models_to_try:
+        payload["model"] = model
+        resp = requests.post(
+            "https://api.giga.chat/v1/chat/completions",
+            headers={
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "Authorization": "Bearer " + token,
+                "RqUID": str(uuid.uuid4()),
+                "User-Agent": "Mozilla/5.0",
+            },
+            json=payload, verify=CA_BUNDLE, timeout=120,
+        )
+        if resp.status_code == 200:
+            return resp.json()
 
         last_error = f"{resp.status_code} — {resp.text[:300]}"
 
         if resp.status_code in (401, 403):
-            # Проблема в токене — сбрасываем его, перебор моделей не поможет
             _token_store().clear()
             break
         if resp.status_code == 404:
-            # Модель недоступна — сбрасываем кэш и пробуем следующую
             st.session_state.pop("gc_models", None)
             continue
-        break  # прочие ошибки — перебор бессмысленен
+        break
 
     raise Exception(f"REST API error: {last_error}")
 
