@@ -1027,7 +1027,7 @@ if st.session_state.pending_answer:
         with st.spinner("Ассистент думает..."):
             answer, tools_used = call_gigachat_with_tools(
                 st.session_state.messages, mode=st.session_state.thinking_mode
-        )
+            )
 
     charts = st.session_state.pop("_pending_charts", [])
     msg = {"role": "assistant", "content": answer, "tools": tools_used}
