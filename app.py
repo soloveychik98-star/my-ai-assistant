@@ -23,6 +23,7 @@ logging.basicConfig(
 logger = logging.getLogger("assistant")
 from datetime import datetime, date, timedelta
 from pathlib import Path
+from styles import CSS_STYLE, CSS_EXTRAS, CSS_THEME_DARK
 
 import streamlit.components.v1 as components
 
@@ -31,6 +32,7 @@ if "theme" not in st.session_state:
     st.session_state.theme = "Светлая"
 from styles import CSS_STYLE, CSS_THEME_DARK
 st.markdown(CSS_STYLE, unsafe_allow_html=True)
+st.markdown(CSS_EXTRAS, unsafe_allow_html=True)
 if st.session_state.theme == "Тёмная":
     st.markdown(CSS_THEME_DARK, unsafe_allow_html=True)
 
@@ -190,12 +192,17 @@ HAS_FRAGMENT = hasattr(st, "fragment")
 HAS_STREAMING = HAS_FRAGMENT and (get_script_run_ctx is not None)
 
 QA_LABELS = {
-    "Короче": "✂️ Короче",
-    "Списком": "📋 Списком",
-    "Проще": "🎓 Проще",
-    "На английский": "🌐 EN",
+    "Короче": "Короче",
+    "Списком": "Списком",
+    "Проще": "Проще",
+    "На английский": "EN",
 }
-
+QA_KEYS = {
+    "Короче": "qa_cor",
+    "Списком": "qa_spis",
+    "Проще": "qa_pro",
+    "На английский": "qa_en",
+}
 
 # ============================== ФОНОВЫЙ ПОТОК ГЕНЕРАЦИИ ==============================
 # Работает так: запрос уходит в отдельный поток, а фрагмент ниже каждые 0.4 с
@@ -477,6 +484,8 @@ if "quiz_mode" not in st.session_state:
     st.session_state.quiz_mode = False
 if "tts_idx" not in st.session_state:
     st.session_state.tts_idx = None
+if "tts_playing" not in st.session_state:
+    st.session_state.tts_playing = False    
 
 # Если генерация идёт в фоне — держим окно генерации открытым
 if _worker["running"] and not st.session_state.pending_answer:
@@ -816,45 +825,58 @@ for i, m in enumerate(visible):
         is_last = (i == len(visible) - 1)
         chat_id = st.session_state.current_chat_id
         cur = reactions_map.get(i)
-        if is_last and not _worker["running"]:
-            act_cols = st.columns([0.05, 0.05, 0.13, 0.13, 0.13, 0.13, 0.06, 0.3])
-        else:
-            act_cols = st.columns([0.05, 0.05, 0.8])
-        with act_cols[0]:
-            if st.button("👍", key=f"rlike_{chat_id}_{i}", help="Полезно"):
-                set_reaction(st.session_state.username, chat_id, i,
-                             None if cur == "like" else "like")
-                st.rerun()
-        with act_cols[1]:
-            if st.button("👎", key=f"rdis_{chat_id}_{i}", help="Не полезно"):
-                set_reaction(st.session_state.username, chat_id, i,
-                             None if cur == "dislike" else "dislike")
-                st.rerun()
-        if is_last and not _worker["running"]:
-            for col, action_name in zip(act_cols[2:6], QUICK_ACTIONS.keys()):
-                with col:
-                    if st.button(QA_LABELS.get(action_name, action_name),
-                                 key=f"qa_{chat_id}_{action_name}", use_container_width=True):
-                        with st.spinner("Обрабатываю…"):
-                            res = call_gigachat_quick_action(st.session_state.messages, action_name)
-                        st.session_state.messages.append(
-                            {"role": "assistant", "content": res, "tools": ["quick"]}
-                        )
-                        update_chat(st.session_state.username, chat_id, st.session_state.messages)
-                        st.rerun()
-            with act_cols[6]:
-                if st.button("🔊" if st.session_state.get("tts_idx") != i else "🔊",
-                             key=f"tts_{chat_id}_{i}", help="Озвучить ответ"):
-                    if st.session_state.get("tts_idx") == i:
-                        st.session_state.tts_idx = None
-                        _render_speech_stop()
-                    else:
-                        st.session_state.tts_idx = i
+
+        rc1, rc2 = st.columns([0.04, 0.04], vertical_alignment="center", gap="small")
+        with rc1:
+            with st.container(key="react_like_on" if cur == "like" else "react_like"):
+                if st.button(" ", key=f"rlike_{chat_id}_{i}", help="Полезно"):
+                    set_reaction(st.session_state.username, chat_id, i,
+                                 None if cur == "like" else "like")
                     st.rerun()
-        # Если озвучка назначена на это сообщение — проигрываем и снимаем флаг
+        with rc2:
+            with st.container(key="react_dislike_on" if cur == "dislike" else "react_dislike"):
+                if st.button(" ", key=f"rdis_{chat_id}_{i}", help="Не полезно"):
+                    set_reaction(st.session_state.username, chat_id, i,
+                                 None if cur == "dislike" else "dislike")
+                    st.rerun()
+
+        if is_last and not _worker["running"]:
+            q1, q2, q3, q4, q5, q6 = st.columns(
+                [0.12, 0.12, 0.11, 0.08, 0.05, 0.52], vertical_alignment="center", gap="small"
+            )
+            for qcol, action_name in zip((q1, q2, q3, q4), QA_LABELS.keys()):
+                with qcol:
+                    with st.container(key=QA_KEYS[action_name]):
+                        if st.button(QA_LABELS[action_name], key=f"qa_{chat_id}_{action_name}"):
+                            with st.spinner("Обрабатываю…"):
+                                res = call_gigachat_quick_action(
+                                    st.session_state.messages, action_name
+                                )
+                            st.session_state.messages.append(
+                                {"role": "assistant", "content": res, "tools": ["quick"]}
+                            )
+                            update_chat(st.session_state.username, chat_id,
+                                        st.session_state.messages)
+                            st.rerun()
+            with q5:
+                with st.container(key="tts_wrap"):
+                    if st.button(" ", key=f"tts_{chat_id}_{i}", help="Озвучить ответ"):
+                        st.session_state.tts_idx = i
+                        st.session_state.tts_playing = True
+                        st.rerun()
+
         if st.session_state.get("tts_idx") == i:
             _render_speech(m.get("content", ""))
             st.session_state.tts_idx = None
+# Остановка озвучки
+if st.session_state.get("tts_playing"):
+    sp1, sp2 = st.columns([0.22, 0.78])
+    with sp1:
+        with st.container(key="stopspeech_wrap"):
+            if st.button(" ", key="tts_stop_btn", help="Остановить озвучку"):
+                _render_speech_stop()
+                st.session_state.tts_playing = False
+                st.rerun()            
 
 # ===== ГЕНЕРАЦИЯ ОТВЕТА =====
 if st.session_state.pending_answer:
@@ -972,22 +994,13 @@ with st.container(key="composer"):
                 if st.button(label, key=key, help="Открепить"):
                     detach = kind
 
-    c_plus, c_text, c_mode, c_send, c_mic = st.columns(
-        [0.09, 0.55, 0.18, 0.09, 0.09], vertical_alignment="center", gap="small"
+    c_plus, c_mode, c_text, c_mic = st.columns(
+        [0.09, 0.15, 0.67, 0.09], vertical_alignment="center", gap="small"
     )
 
     with c_plus:
         with st.container(key="plus_wrap_on" if st.session_state.show_attach else "plus_wrap"):
             plus_clicked = st.button("＋", key="btn_plus", help="Прикрепить файл")
-
-    with c_text:
-        with st.form(key="chat_form", clear_on_submit=True, border=False):
-            user_input = st.text_input(
-                "Сообщение", placeholder="Задайте вопрос…",
-                key=f"user_text_{st.session_state.up_nonce}",
-                label_visibility="collapsed",
-            )
-            enter_submitted = st.form_submit_button("enter")
 
     with c_mode:
         with st.container(key="mode_wrap"):
@@ -1001,9 +1014,18 @@ with st.container(key="composer"):
                                 st.session_state.thinking_mode = mname
                                 st.rerun()
 
-    with c_send:
-        with st.container(key="send_wrap"):
-            send_clicked = st.button("↑", key="btn_send", help="Отправить")
+    with c_text:
+        with st.form(key="chat_form", clear_on_submit=True, border=False):
+            f1, f2 = st.columns([0.86, 0.14], vertical_alignment="center", gap="small")
+            with f1:
+                user_input = st.text_input(
+                    "Сообщение", placeholder="Задайте вопрос…",
+                    key=f"user_text_{st.session_state.up_nonce}",
+                    label_visibility="collapsed",
+                )
+            with f2:
+                with st.container(key="send_wrap"):
+                    send_clicked = st.form_submit_button("↑")
 
     with c_mic:
         with st.container(key="mic_wrap_on" if st.session_state.show_voice else "mic_wrap"):
@@ -1034,7 +1056,7 @@ if mic_clicked:
     st.session_state.show_attach = False
     st.rerun()
 
-if enter_submitted or send_clicked:
+if send_clicked:
     text = (user_input or "").strip()
     fname, file_text, image_bytes = None, None, None
 
@@ -1086,6 +1108,9 @@ if enter_submitted or send_clicked:
             full = f"{display}\n\n[Содержимое файла {fname}]\n{file_text}" if file_text else display
         queue_user_message(display, full=full, attachment=fname)
         st.session_state.pending_file = None
+            if st.session_state.get("tts_playing"):
+        _render_speech_stop()
+        st.session_state.tts_playing = False
         st.session_state.pending_audio = None
         st.session_state.show_attach = False
         st.session_state.show_voice = False
