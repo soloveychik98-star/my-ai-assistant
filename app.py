@@ -20,6 +20,7 @@ import markdown as md_lib
 import tempfile
 import warnings
 import base64
+import logging
 from datetime import datetime, date, timedelta
 from pathlib import Path
 from simpleeval import simple_eval
@@ -234,9 +235,11 @@ TOOL_LABELS = {
 
 
 def polish_answer(text: str) -> str:
+        # Вычищаем технические маркеры источников любых видов:
+    # [sources=], [sources=1,2], [source=3], [ref=], [источники=]
     text = re.sub(
-        r"\[\s*(?:sources?|источники?)\s*[=:]\s*[\d,\s;]+\]",
-        "", text, flags=re.I
+        r"\[\s*(?:sources?|ref(?:erences?)?|источники?|цитаты?)\s*=\s*[^\]]*\]",
+        "", text, flags=re.IGNORECASE,
     )
     text = re.sub(r"\[\s*\d+(?:\s*,\s*\d+)*\s*\]", "", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
@@ -663,14 +666,18 @@ def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
         except Exception:
             pass
 
-        # 3. Ищем информацию в базе знаний (RAG)
+                # 3. Ищем информацию в базе знаний (RAG)
         try:
-            last_user_msg = messages[-1]["content"] if messages else ""
-            knowledge = get_knowledge_context(last_user_msg)
-            if knowledge:
-                system += knowledge
-        except Exception:
-            pass
+            last_user_msg = next(
+                (m["content"] for m in reversed(messages) if m["role"] == "user"),
+                "",
+            )
+            if last_user_msg.strip():
+                knowledge = get_knowledge_context(last_user_msg)
+                if knowledge and len(knowledge.strip()) > 20:
+                    system += "\n\n" + knowledge
+        except Exception as e:
+            logger.warning("RAG недоступен: %s", e)
         
         recent = trim_file_payloads([m for m in messages if m["role"] != "system"])[-20:]
 
