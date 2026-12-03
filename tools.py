@@ -113,7 +113,6 @@ def save_memory(fact: str) -> str:
         return f"✅ Запомнила: {fact}"
     except Exception as e:
         return f"❌ Ошибка сохранения памяти: {e}"
-from RestrictedPython import compile_restricted, safe_globals
 
 def python_exec(code: str) -> str:
     """Безопасно выполняет Python-код с таймаутом 10 секунд."""
@@ -137,8 +136,9 @@ def python_exec(code: str) -> str:
             return str(loc["result"])
         return "✅ Код выполнен успешно (нет переменной 'result' для вывода)."
 
-    except TimeoutError:
-        return "❌ Код выполнялся слишком долго (лимит 10 секунд) и был остановлен."
     except Exception as e:
+        if type(e).__name__ == "TimeoutError":
+            return "❌ Код выполнялся слишком долго (лимит 10 секунд) и был остановлен."
         return f"❌ Ошибка выполнения кода: {e}"
+
 
