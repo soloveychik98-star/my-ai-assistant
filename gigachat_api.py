@@ -17,6 +17,18 @@ from market_tools import market_chart
 from rag import get_knowledge_context
 
 logger = logging.getLogger("assistant")
+def _as_text(value) -> str:
+    """API иногда возвращает содержимое не строкой, а словарём/списком — приводим к строке."""
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        inner = value.get("text") or value.get("content") or ""
+        return inner if isinstance(inner, str) else json.dumps(inner, ensure_ascii=False)
+    if isinstance(value, list):
+        return "".join(_as_text(p) for p in value)
+    return str(value)
 
 # ============================== КЭШ КОТИРОВОК ==============================
 _market_cache = {}
@@ -517,12 +529,12 @@ def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
                 api_messages.append(assistant_msg)
                 api_messages.append(function_msg)
                 continue
-            last_text = message.get("content", "")
+            last_text = _as_text(message.get("content"))
             break
         if last_text:
             return last_text, tools_used
         data = call_api(token, api_messages, None, temperature)
-        return data["choices"][0]["message"].get("content", "") or "❌ Пустой ответ.", tools_used
+        return _as_text(data["choices"][0]["message"].get("content")) or "❌ Пустой ответ.", tools_used
     except Exception as e:
         return "❌ Ошибка GigaChat: " + str(e), tools_used
 
@@ -532,8 +544,7 @@ def _stream_chat(token, api_messages, functions, temperature, on_delta=None):
     """Потоковый вызов GigaChat. Отдаёт накопленный текст через on_delta по мере прихода.
 
     Возвращает (текст, function_call или None, был_ли_стоп).
-    Если пользователь нажал «Стоп» (st.session_state._stop_requested) —
-    прекращает чтение потока и возвращает уже накопленный текст.
+    Если пользователь нажал «Стоп» — прекращает чтение потока, сохраняя накопленный текст.
     """
     payload = {
         "model": get_best_model(token),
@@ -582,7 +593,7 @@ def _stream_chat(token, api_messages, functions, temperature, on_delta=None):
                 continue
             delta = choices[0].get("delta") or {}
 
-            piece = delta.get("content")
+            piece = _as_text(delta.get("content"))
             if piece:
                 text_acc += piece
                 if on_delta:
@@ -596,13 +607,16 @@ def _stream_chat(token, api_messages, functions, temperature, on_delta=None):
                 if fcall.get("name"):
                     fc_name = fcall["name"]
                 if fcall.get("arguments"):
-                    fc_args += fcall["arguments"]
+                    arg = fcall["arguments"]
+                    if isinstance(arg, dict):
+                        fc_args = json.dumps(arg, ensure_ascii=False)
+                    else:
+                        fc_args += str(arg)
 
             if choices[0].get("finish_reason") == "stop":
                 break
 
     return text_acc, ((fc_name, fc_args) if fc_name else None), stopped
-
 
 def call_gigachat_with_tools_stream(messages, mode="Авто", max_rounds=5, on_delta=None):
     """Стриминговая версия call_gigachat_with_tools.
