@@ -21,6 +21,11 @@ import tempfile
 import warnings
 import base64
 import logging
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(message)s",
+)
+logger = logging.getLogger("assistant")
 from datetime import datetime, date, timedelta
 from pathlib import Path
 from simpleeval import simple_eval
@@ -31,13 +36,8 @@ from tools import calculate, get_current_time, web_search, get_weather, save_mem
 from config import (
     SYSTEM_PROMPT, MODE_EXTRA, MODES,
     AVAILABLE_FUNCTIONS, TOOL_LABELS,
-    CA_BUNDLE, GIGACHAT_AUTH_KEY, OAUTH_URL, API_URL, FILES_URL,
+    CA_BUNDLE,
 )
-from gigachat_api import (
-    get_gigachat_token, call_gigachat_with_tools, analyze_image,
-)
-from rag import load_vector_store, get_knowledge_context
-from file_handlers import extract_text_from_file, transcribe_audio
 from prompt_shield import PromptShieldEngine
 from market_tools import market_chart
 
@@ -131,7 +131,7 @@ FUNCTION_MAP = {
 }
 
 def polish_answer(text: str) -> str:
-        # Вычищаем технические маркеры источников любых видов:
+    # Вычищаем технические маркеры источников любых видов:
     # [sources=], [sources=1,2], [source=3], [ref=], [источники=]
     text = re.sub(
         r"\[\s*(?:sources?|ref(?:erences?)?|источники?|цитаты?)\s*=\s*[^\]]*\]",
