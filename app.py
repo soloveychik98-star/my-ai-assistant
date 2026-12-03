@@ -9,6 +9,7 @@ st.set_page_config(
 
 import json
 import time
+import hmac
 import html
 import re
 import threading
@@ -38,6 +39,10 @@ if st.session_state.theme == "Тёмная":
 from config import (
     SYSTEM_PROMPT, MODES, TOOL_LABELS,
     STYLE_MODES, STYLE_EXTRA, QUIZ_EXTRA,
+    RATE_LIMIT_ENABLED, RATE_LIMIT_MAX, RATE_LIMIT_WINDOW,
+    AUTH_ENABLED, APP_ACCESS_PASSWORD, MAX_NAME_LEN,
+    MAX_LOGIN_ATTEMPTS, LOGIN_WINDOW_SEC,
+    TRIM_KEEP_LAST_N,
 )
 from gigachat_api import (
     call_gigachat_with_tools, call_gigachat_with_tools_stream,
@@ -112,6 +117,7 @@ from chat_storage import (
     restore_backup,
     set_reaction,
     get_reactions,
+    log_event,
 )
 from chat_storage import create_new_chat as _create_new_chat_sqlite
 
@@ -183,6 +189,21 @@ def chat_group(updated_iso):
     if d >= today - timedelta(days=7):
         return "На этой неделе"
     return "Ранее"
+
+
+# ============================== ЛИМИТ СООБЩЕНИЙ ==============================
+def _msg_rate_ok() -> bool:
+    """True, если пользователь укладывается в лимит сообщений за окно."""
+    if not RATE_LIMIT_ENABLED:
+        return True
+    now = time.time()
+    hits = [t for t in st.session_state.get("_msg_hits", []) if now - t < RATE_LIMIT_WINDOW]
+    if len(hits) >= RATE_LIMIT_MAX:
+        st.session_state["_msg_hits"] = hits
+        return False
+    hits.append(now)
+    st.session_state["_msg_hits"] = hits
+    return True
 
 
 # ============================== ВОЗМОЖНОСТИ ОКРУЖЕНИЯ ==============================
@@ -490,6 +511,51 @@ if "tts_playing" not in st.session_state:
 if _worker["running"] and not st.session_state.pending_answer:
     st.session_state.pending_answer = True
 
+# ============================== ВХОД ПО ПАРОЛЮ (если включён) ==============================
+if AUTH_ENABLED:
+    if not APP_ACCESS_PASSWORD:
+        st.warning(
+            "🔐 В конфиге включена авторизация (AUTH_ENABLED), но APP_ACCESS_PASSWORD "
+            "не задан в Secrets — вход открыт для всех. Задайте пароль: "
+            "Settings → Secrets → APP_ACCESS_PASSWORD = \"ваш пароль\"."
+        )
+    else:
+        if "auth_ok" not in st.session_state:
+            st.session_state.auth_ok = False
+        if not st.session_state.auth_ok:
+            now_ts = time.time()
+            fails = [t for t in st.session_state.get("_login_fails", [])
+                     if now_ts - t < LOGIN_WINDOW_SEC]
+            st.session_state._login_fails = fails
+
+            st.markdown(
+                f'<div style="display:flex;justify-content:center;margin-top:10vh;margin-bottom:10px;">{LOGO_SVG}</div>'
+                '<div style="text-align:center;font-size:24px;font-weight:800;color:#1c1b22;">ИИ Ассистент</div>'
+                '<p style="text-align:center;color:#6f6c7a;margin:6px 0 16px 0;">Введите пароль для доступа</p>',
+                unsafe_allow_html=True,
+            )
+            with st.container(key="auth_card"):
+                with st.form(key="auth_form", clear_on_submit=True, border=False):
+                    pw_input = st.text_input("Пароль", type="password",
+                                             label_visibility="collapsed")
+                    auth_submitted = st.form_submit_button("Войти", use_container_width=True)
+                if auth_submitted:
+                    if len(fails) >= MAX_LOGIN_ATTEMPTS:
+                        st.error(f"Слишком много попыток входа. Подождите "
+                                 f"{LOGIN_WINDOW_SEC // 60} минут и попробуйте снова.")
+                    elif hmac.compare_digest(str(pw_input or ""), APP_ACCESS_PASSWORD):
+                        st.session_state.auth_ok = True
+                        st.session_state._login_fails = []
+                        log_event("guest", "login", "OK")
+                        st.rerun()
+                    else:
+                        fails.append(now_ts)
+                        st.session_state._login_fails = fails
+                        log_event("guest", "login", "FAIL")
+                        left = MAX_LOGIN_ATTEMPTS - len(fails)
+                        st.error(f"Неверный пароль. Осталось попыток: {max(left, 0)}.")
+            st.stop()
+
 # ============================== ДИАЛОГ ИСТОРИИ ==============================
 def render_chat_list(chats, key_prefix="side"):
     if not chats:
@@ -563,7 +629,7 @@ if not st.session_state.username:
             name_input = st.text_input("Имя", placeholder="Например: Александр", label_visibility="collapsed")
             name_submitted = st.form_submit_button("Начать общение", use_container_width=True)
         if name_submitted and name_input.strip():
-            st.session_state.username = name_input.strip()
+            st.session_state.username = name_input.strip()[:MAX_NAME_LEN]
             st.session_state.current_chat_id = None
             st.rerun()
     st.stop()
@@ -613,6 +679,17 @@ with st.sidebar:
             update_chat(st.session_state.username, st.session_state.current_chat_id, st.session_state.messages)
             st.session_state.pending_answer = False
             st.toast("Сообщения очищены")
+            st.rerun()
+        st.markdown('</div>', unsafe_allow_html=True)
+    with st.container(key="trim_chat"):
+        st.markdown('<div class="side-ghost">', unsafe_allow_html=True)
+        if st.button("✂  Обрезать историю", key="trim_btn", use_container_width=True,
+                     help=f"Оставить только последние {TRIM_KEEP_LAST_N} сообщений — экономит токены"):
+            msgs = [m for m in st.session_state.messages if m["role"] != "system"]
+            kept = msgs[-TRIM_KEEP_LAST_N:] if len(msgs) > TRIM_KEEP_LAST_N else msgs
+            st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}] + kept
+            update_chat(st.session_state.username, st.session_state.current_chat_id, st.session_state.messages)
+            st.toast(f"История обрезана: оставлено {len(kept)} последних сообщений")
             st.rerun()
         st.markdown('</div>', unsafe_allow_html=True)
 
@@ -1047,6 +1124,12 @@ if send_submitted:
     text = (st.session_state.get(f"user_text_{st.session_state.up_nonce}") or "").strip()
     fname, file_text, image_bytes = None, None, None
 
+    # Лимит частоты сообщений на пользователя
+    if not _msg_rate_ok():
+        st.error(f"⚠️ Слишком много сообщений подряд — лимит {RATE_LIMIT_MAX} за "
+                 f"{RATE_LIMIT_WINDOW} сек. Подождите минуту.")
+        st.stop()
+
     # Ограничение длины сообщения для экономии токенов
     if len(text) > 4000:
         st.error("⚠️ Сообщение слишком длинное (максимум 4000 символов). Пожалуйста, сократите текст.")
@@ -1098,6 +1181,7 @@ if send_submitted:
             _render_speech_stop()
             st.session_state.tts_playing = False
         queue_user_message(display, full=full, attachment=fname)
+        log_event(st.session_state.username, "message", (display or "")[:120])
         st.session_state.pending_file = None
         st.session_state.pending_audio = None
         st.session_state.show_voice = False
