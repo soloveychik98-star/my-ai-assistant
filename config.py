@@ -12,6 +12,10 @@ elif _ca_local.exists():
 else:
     CA_BUNDLE = False                        # запасной вариант (как в официальном SDK GigaChat)
 OAUTH_URL = "https://ngw.devices.sberbank.ru:9443/api/v2/oauth"
+GIGACHAT_AUTH_KEY = st.secrets.get("GIGACHAT_KEY", "")
+OAUTH_URL = "https://ngw.devices.sberbank.ru:9443/api/v2/oauth"
+API_URL   = "https://gigachat.devices.sberbank.ru/api/v1/chat/completions"
+FILES_URL = "https://gigachat.devices.sberbank.ru/api/v1/files"
 SYSTEM_PROMPT = """
 Ты — высококвалифицированный ИИ-ассистент широкого профиля.
 ПРИНЦИПЫ:
