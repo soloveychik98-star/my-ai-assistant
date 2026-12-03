@@ -69,6 +69,16 @@ if shield is None:
 
 
 # ============================== ОФОРМЛЕНИЕ ОТВЕТА ==============================
+def polish_answer(text: str) -> str:
+    text = re.sub(
+        r"\[\s*(?:sources?|ref(?:erences?)?|источники?|цитаты?)\s*=\s*[^\]]*\]",
+        "", text, flags=re.IGNORECASE,
+    )
+    text = re.sub(r"\[\s*\d+(?:\s*,\s*\d+)*\s*\]", "", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+
+
 def _autolink_urls(text: str) -> str:
     """Превращает голые URL в кликабельные ссылки для Markdown."""
     return re.sub(
@@ -76,9 +86,6 @@ def _autolink_urls(text: str) -> str:
         lambda m: "<" + m.group(0).rstrip(".,;:") + ">",
         text,
     )
-    text = re.sub(r"\[\s*\d+(?:\s*,\s*\d+)*\s*\]", "", text)
-    text = re.sub(r"\n{3,}", "\n\n", text)
-    return text.strip()
 
 SPARKLE_SVG = (
     "<svg width='15' height='15' viewBox='0 0 24 24' fill='white' xmlns='http://www.w3.org/2000/svg'>"
@@ -228,6 +235,7 @@ def _with_mode_extras(messages, style_mode="Обычный", quiz_mode=False):
 
 
 def _start_worker(api_msgs, mode, chat_id):
+    st.session_state.pop("_stop_requested", None)
     _worker.update(partial="", done=False, running=True,
                    result=None, tools=[], chat_id=chat_id)
     try:
@@ -428,8 +436,6 @@ def start_fresh_chat():
     st.session_state.pending_file = None
     st.session_state.pending_audio = None
     st.session_state.pending_answer = False
-    st.session_state.show_attach = False
-    st.session_state.show_voice = False
     st.session_state.up_nonce += 1
 
 
@@ -442,8 +448,6 @@ def open_chat_by_id(chat_id):
         st.session_state.pending_file = None
         st.session_state.pending_audio = None
         st.session_state.pending_answer = False
-        st.session_state.show_attach = False
-        st.session_state.show_voice = False
         st.session_state.tts_idx = None
         update_chat(st.session_state.username, chat_id, chat["messages"])
 
@@ -459,10 +463,6 @@ if "pending_file" not in st.session_state:
     st.session_state.pending_file = None
 if "pending_audio" not in st.session_state:
     st.session_state.pending_audio = None
-if "show_attach" not in st.session_state:
-    st.session_state.show_attach = False
-if "show_voice" not in st.session_state:
-    st.session_state.show_voice = False
 if "thinking_mode" not in st.session_state:
     st.session_state.thinking_mode = "Авто"
 if "pending_answer" not in st.session_state:
@@ -916,7 +916,6 @@ if st.session_state.pending_answer:
             )
             _start_worker(api_msgs, st.session_state.thinking_mode,
                           st.session_state.current_chat_id)
-            st.session_state.pop("_stop_requested", None)
         poll_generation()
     else:
         render_typing()
@@ -935,86 +934,6 @@ if st.session_state.pending_answer:
         st.session_state.messages.append(msg)
         update_chat(st.session_state.username, st.session_state.current_chat_id, st.session_state.messages)
         st.rerun()
-
-# ============================== КОМПОЗЕР ==============================
-with st.container(key="composer"):
-
-    if st.session_state.show_attach:
-        up = st.file_uploader(
-            "Файл",
-            type=["txt", "md", "py", "js", "html", "css", "json", "csv", "xml",
-                  "yaml", "yml", "log", "pdf", "docx", "xlsx", "xls",
-                  "jpg", "jpeg", "png", "webp", "bmp"],
-            key=f"file_up_{st.session_state.up_nonce}",
-            label_visibility="collapsed",
-        )
-        if up is not None:
-            if len(up.getvalue()) / (1024 * 1024) > 10:
-                st.error("Файл больше 10 МБ")
-                st.session_state.pending_file = None
-            else:
-                st.session_state.pending_file = up
-        else:
-            st.session_state.pending_file = None
-
-    if st.session_state.show_voice:
-        if hasattr(st, "audio_input"):
-            audio = st.audio_input("Запись", key=f"audio_rec_{st.session_state.up_nonce}", label_visibility="collapsed")
-        else:
-            audio = st.file_uploader("Аудио WAV", type=["wav"], key=f"audio_rec_{st.session_state.up_nonce}", label_visibility="collapsed")
-        if audio is not None:
-            st.session_state.pending_audio = audio
-            st.caption("● Запись готова — нажмите стрелку")
-        else:
-            st.session_state.pending_audio = None
-
-    chips = []
-    if st.session_state.pending_file is not None:
-        chips.append(("chip_file", f"{st.session_state.pending_file.name}  ✕", "file"))
-    if st.session_state.pending_audio is not None:
-        chips.append(("chip_audio", "Голосовое готово  ✕", "audio"))
-    detach = None
-    if chips:
-        chip_cols = st.columns(len(chips))
-        for col, (key, label, kind) in zip(chip_cols, chips):
-            with col:
-                if st.button(label, key=key, help="Открепить"):
-                    detach = kind
-
-    c_plus, c_text, c_mode, c_send, c_mic = st.columns(
-        [0.09, 0.58, 0.14, 0.09, 0.10], vertical_alignment="center", gap="small"
-    )
-
-    with c_plus:
-        with st.container(key="plus_wrap_on" if st.session_state.show_attach else "plus_wrap"):
-            plus_clicked = st.button("＋", key="btn_plus", help="Прикрепить файл")
-
-    with c_text:
-        user_input = st.text_input(
-            "Сообщение", placeholder="Задайте вопрос…",
-            key=f"user_text_{st.session_state.up_nonce}",
-            label_visibility="collapsed",
-        )
-
-    with c_mode:
-        with st.container(key="mode_wrap"):
-            with st.popover(st.session_state.thinking_mode, use_container_width=True):
-                with st.container(key="mode_menu"):
-                    for i, mname in enumerate(MODES):
-                        active = mname == st.session_state.thinking_mode
-                        item_key = f"mode_on_{i}" if active else f"mode_{i}"
-                        with st.container(key=item_key):
-                            if st.button(mname, key=f"pick_mode_{i}", use_container_width=True):
-                                st.session_state.thinking_mode = mname
-                                st.rerun()
-
-    with c_send:
-        with st.container(key="send_wrap"):
-            send_clicked = st.button("↑", key="btn_send", help="Отправить")
-
-    with c_mic:
-        with st.container(key="mic_wrap_on" if st.session_state.show_voice else "mic_wrap"):
-            mic_clicked = st.button("🎙", key="btn_mic", help="Записать голосовое")
 
 # ============================== КОМПОЗЕР ==============================
 with st.container(key="composer"):
