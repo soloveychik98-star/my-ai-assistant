@@ -11,3 +11,4 @@ langchain-chroma
 yfinance
 matplotlib
 ddgs
+simpleeval
