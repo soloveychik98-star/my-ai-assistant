@@ -428,4 +428,5 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
 .bubble hr { border: none; border-top: 1px solid var(--line); margin: 12px 0; }
 .bubble ul, .bubble ol { padding-left: 1.5em; }
 .bubble li { margin: .25em 0; }
+</style>
 """
