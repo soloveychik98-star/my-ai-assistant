@@ -131,6 +131,29 @@ def create_new_chat(user, title="Новый чат"):
     )
 
 
+# Файлы-таблицы (для инструмента analyze_data): хранятся в сессии
+# и привязаны к конкретному чату.
+_TABLE_EXTS = (".csv", ".xlsx", ".xls")
+
+
+def _clear_table():
+    """Убирает загруженную таблицу из сессии."""
+    st.session_state.pop("_table_bytes", None)
+    st.session_state.pop("_table_name", None)
+    st.session_state.pop("_table_chat_id", None)
+
+
+def _store_table_if_any(fileobj):
+    """Если загруженный файл — таблица, сохраняет её байты для analyze_data."""
+    name = (fileobj.name or "").lower()
+    if name.endswith(_TABLE_EXTS):
+        st.session_state._table_bytes = fileobj.getvalue()
+        st.session_state._table_name = fileobj.name
+        st.session_state._table_chat_id = st.session_state.current_chat_id
+    else:
+        _clear_table()
+
+
 def export_txt(user, chat_id):
     chat = next((c for c in get_user_chats(user) if c["id"] == chat_id), None)
     if not chat:
@@ -273,6 +296,7 @@ def _start_worker(api_msgs, mode, chat_id):
         try:
             answer, tools = call_gigachat_with_tools_stream(
                 api_msgs, mode=mode,
+                chat_id=chat_id,
                 on_delta=lambda t: _worker.__setitem__("partial", t),
             )
             _worker["result"] = answer
@@ -457,6 +481,8 @@ def start_fresh_chat():
     st.session_state.pending_answer = False
     st.session_state.show_voice = False
     st.session_state.up_nonce += 1
+    # Таблица принадлежала прошлому чату — не переносим её
+    _clear_table()
 
 
 def open_chat_by_id(chat_id):
@@ -471,6 +497,9 @@ def open_chat_by_id(chat_id):
         st.session_state.show_voice = False
         st.session_state.tts_idx = None
         update_chat(st.session_state.username, chat_id, chat["messages"])
+        # Если таблица была загружена в другом чате — она не действует здесь
+        if st.session_state.get("_table_chat_id") != chat_id:
+            _clear_table()
 
 
 # ============================== СЕССИЯ ==============================
@@ -678,6 +707,7 @@ with st.sidebar:
             st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
             update_chat(st.session_state.username, st.session_state.current_chat_id, st.session_state.messages)
             st.session_state.pending_answer = False
+            _clear_table()
             st.toast("Сообщения очищены")
             st.rerun()
         st.markdown('</div>', unsafe_allow_html=True)
@@ -818,6 +848,7 @@ with st.sidebar:
             st.session_state.pending_answer = False
             st.session_state.last_deleted = None
             st.session_state.tts_idx = None
+            _clear_table()
             st.rerun()
         st.markdown('</div>', unsafe_allow_html=True)
 
@@ -970,6 +1001,9 @@ if st.session_state.pending_answer:
     resuming = _worker["running"] or _worker["done"]
     if not resuming:
         st.session_state["_pending_charts"] = []
+        # Таблица из другого чата не действует в текущем
+        if st.session_state.get("_table_chat_id") != st.session_state.current_chat_id:
+            _clear_table()
 
     img = st.session_state.pop("pending_image", None)
     if img and img.get("chat_id") == st.session_state.current_chat_id:
@@ -1003,7 +1037,11 @@ if st.session_state.pending_answer:
             st.session_state.quiz_mode,
         )
         with st.spinner("Ассистент думает..."):
-            answer, tools_used = call_gigachat_with_tools(api_msgs, mode=st.session_state.thinking_mode)
+            answer, tools_used = call_gigachat_with_tools(
+                api_msgs,
+                mode=st.session_state.thinking_mode,
+                chat_id=st.session_state.current_chat_id,
+            )
         type_answer(answer)
         charts = st.session_state.pop("_pending_charts", [])
         msg = {"role": "assistant", "content": answer, "tools": tools_used}
@@ -1066,6 +1104,7 @@ with st.container(key="composer"):
                     st.session_state.pending_file = None
                 else:
                     st.session_state.pending_file = up
+                    _store_table_if_any(up)
             else:
                 st.session_state.pending_file = None
 
@@ -1109,6 +1148,7 @@ if logo_nav_clicked or logo_side_clicked:
 
 if detach == "file":
     st.session_state.pending_file = None
+    _clear_table()
     st.session_state.up_nonce += 1
     st.rerun()
 if detach == "audio":
