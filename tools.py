@@ -93,7 +93,7 @@ def get_weather(city: str) -> str:
         wind = current.get("windspeed")
         return f"🌤️ Погода в {city_name} сейчас: {temp}°C, ветер {wind} км/ч."
     except Exception as e:
-        return f"❌ Ошибка получения погоды: {e}""
+        return f"❌ Ошибка получения погоды: {e}"
 
 def save_memory(fact: str) -> str:
     """Сохраняет важный факт в файл памяти."""
