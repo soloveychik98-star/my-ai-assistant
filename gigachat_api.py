@@ -7,7 +7,10 @@
 - единая retry-политика: сеть (таймаут/обрыв) и 429/503 — до 3 попыток с паузами 2/4/8 сек,
 - контроль контекста по конфигу: MAX_CONTEXT_CHARS, TRIM_KEEP_LAST_N, MAX_HISTORY_MESSAGES,
 - обрезка длинных результатов инструментов (не раздуваем контекст),
-- проверка размера изображения в analyze_image.
+- проверка размера изображения в analyze_image,
+- ReAct-цикл до REACT_MAX_STEPS шагов (многошаговые задачи),
+- экспертная комиссия: в режиме «Мышление» черновик проверяет «критик» (EXPERT_REVIEW_*),
+- кросс-чатовая память: сводка прошлых диалогов в промпте (CHAT_MEMORY_*).
 """
 import base64
 import json
@@ -24,8 +27,14 @@ from config import (
     CA_BUNDLE, GIGACHAT_AUTH_KEY,
     MAX_CONTEXT_CHARS, TRIM_KEEP_LAST_N, MAX_HISTORY_MESSAGES,
     MAX_FILE_SIZE_MB,
+    REACT_MAX_STEPS,
+    EXPERT_REVIEW_ENABLED, EXPERT_REVIEW_MAX_CHARS,
+    CHAT_MEMORY_ENABLED, CHAT_MEMORY_MAX_CHATS, CHAT_MEMORY_SUMMARY_CHARS,
 )
-from tools import calculate, get_current_time, web_search, get_weather, save_memory, python_exec
+from tools import (
+    calculate, get_current_time, web_search, get_weather, save_memory,
+    python_exec, plot_chart, analyze_data,
+)
 from market_tools import market_chart
 from rag import get_knowledge_context
 
@@ -415,6 +424,86 @@ def trim_history(messages: list, budget: int = None) -> list:
     return result
 
 
+# ============================== КРОСС-ЧАТОВАЯ ПАМЯТЬ ==============================
+def _cross_chat_memory(username) -> str:
+    """Сводка последних чатов пользователя: о чём он говорил ранее.
+    Собирается из chat_storage.get_user_chats — новые функции хранилищу не нужны.
+    Дубли текущего чата не критичны: краткие темы не раздувают промпт."""
+    if not CHAT_MEMORY_ENABLED or not username:
+        return ""
+    try:
+        from chat_storage import get_user_chats
+        chats = get_user_chats(username)
+    except Exception:
+        return ""
+    topics = []
+    for c in chats:
+        if len(topics) >= CHAT_MEMORY_MAX_CHATS:
+            break
+        msgs = c.get("messages") or []
+        first_user = next(
+            (m.get("display") or m.get("content", "") for m in msgs if m["role"] == "user"),
+            "",
+        )
+        if not first_user or not first_user.strip():
+            continue
+        topics.append(f"«{c.get('title', 'чат')}»: {first_user.strip()[:150]}")
+    if not topics:
+        return ""
+    summary = "; ".join(topics)[:CHAT_MEMORY_SUMMARY_CHARS]
+    return ("\n\nПАМЯТЬ О ПРЕДЫДУЩИХ ДИАЛОГАХ (используй как контекст, "
+            "не упоминай в ответе явно): " + summary)
+
+
+# ============================== ЭКСПЕРТНАЯ КОМИССИЯ ==============================
+CRITIC_SYSTEM = (
+    "Ты — строгий редактор-эксперт. Тебе дают вопрос пользователя и черновик ответа ассистента. "
+    "Проверь черновик: фактические ошибки, несоответствие вопросу, пропущенные ключевые моменты, "
+    "логические разрывы, формулировки, вводящие в заблуждение. Исправь и дополни ответ. "
+    "Верни ТОЛЬКО финальный текст ответа (с тем же языком и Markdown-оформлением), "
+    "без комментариев о проделанной проверке. Если черновик хорош — верни его, слегка улучшив."
+)
+
+
+def _expert_review(token, question: str, draft: str, temperature: float) -> str:
+    """Второй проход «критика»: проверяет черновик и возвращает улучшенную версию.
+    При любой ошибке возвращает черновик без изменений — комиссия не должна ломать ответ."""
+    if not EXPERT_REVIEW_ENABLED or not draft or draft.startswith("❌"):
+        return draft
+    if len(draft) > EXPERT_REVIEW_MAX_CHARS:
+        return draft
+    try:
+        api_messages = [
+            {"role": "system", "content": CRITIC_SYSTEM},
+            {"role": "user", "content": (
+                f"Вопрос пользователя:\n{str(question)[:4000]}\n\n"
+                f"Черновик ответа:\n{draft}"
+            )},
+        ]
+        data = call_api(token, api_messages, None, min(temperature, 0.5))
+        reviewed = _as_text(data["choices"][0]["message"].get("content"))
+        # Принимаем правку только если это вменяемый ответ достаточной длины
+        if reviewed and len(reviewed) >= max(50, len(draft) // 3):
+            logger.info("Экспертная комиссия: ответ улучшен (%s -> %s симв.)",
+                        len(draft), len(reviewed))
+            return reviewed
+    except Exception as e:
+        logger.warning("Экспертная проверка не удалась: %s", e)
+    return draft
+
+
+def _maybe_review(token, mode, api_messages, draft, temperature, tools_used):
+    """Запускает комиссию в режиме «Мышление». Отмечает проверку чипом expert_review."""
+    if mode != "Мышление":
+        return draft
+    question = next((m["content"] for m in reversed(api_messages)
+                     if m["role"] == "user"), "")
+    reviewed = _expert_review(token, question, draft, temperature)
+    if reviewed != draft:
+        tools_used.append("expert_review")
+    return reviewed
+
+
 # ============================== БЫСТРЫЕ ДЕЙСТВИЯ ==============================
 QUICK_ACTIONS = {
     "Короче": "Сократи этот ответ до 2–4 предложений, сохранив все ключевые факты и цифры. Не добавляй нового.",
@@ -528,12 +617,14 @@ FUNCTION_MAP = {
     "market_chart": _market_chart_cached,
     "get_weather": get_weather,
     "python_exec": python_exec,
+    "plot_chart": plot_chart,
+    "analyze_data": analyze_data,
     "generate_image": generate_image,
 }
 
 
 def _build_system(mode: str, username: str = None) -> str:
-    """Собирает системный промпт: база + режим + память пользователя."""
+    """Собирает системный промпт: база + режим + память пользователя + память о прошлых чатах."""
     system = SYSTEM_PROMPT + MODE_EXTRA.get(mode, "")
     system += (
         "\n\nПРАВИЛА ОФОРМЛЕНИЯ ИСТОЧНИКОВ: Никогда не вставляй маркеры вроде "
@@ -551,6 +642,12 @@ def _build_system(mode: str, username: str = None) -> str:
                 memory_content = f.read().strip()
             if memory_content:
                 system += f"\n\nВАЖНЫЕ ФАКТЫ О ПОЛЬЗОВАТЕЛЕ (используй их в ответе):\n{memory_content}"
+    except Exception:
+        pass
+
+    # Память о прошлых диалогах (кросс-чатовая)
+    try:
+        system += _cross_chat_memory(username)
     except Exception:
         pass
 
@@ -599,7 +696,7 @@ def _run_tool(name: str, args: dict):
     return text
 
 
-def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
+def call_gigachat_with_tools(messages, mode="Авто", max_rounds=None):
     """Классический вызов без стриминга (запасной путь — работает всегда)."""
     tools_used = []
     try:
@@ -610,7 +707,7 @@ def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
         )
 
         last_text = None
-        for _ in range(max_rounds):
+        for _ in range(max_rounds if max_rounds else REACT_MAX_STEPS):
             data = call_api(token, api_messages, AVAILABLE_FUNCTIONS, temperature)
             message = data["choices"][0]["message"]
             fc = message.get("function_call")
@@ -643,9 +740,12 @@ def call_gigachat_with_tools(messages, mode="Авто", max_rounds=5):
             last_text = _as_text(message.get("content"))
             break
         if last_text:
-            return last_text, tools_used
+            reviewed = _maybe_review(token, mode, api_messages, last_text, temperature, tools_used)
+            return reviewed, tools_used
         data = call_api(token, api_messages, None, temperature)
-        return _as_text(data["choices"][0]["message"].get("content")) or "❌ Пустой ответ.", tools_used
+        final_text = _as_text(data["choices"][0]["message"].get("content")) or "❌ Пустой ответ."
+        reviewed = _maybe_review(token, mode, api_messages, final_text, temperature, tools_used)
+        return reviewed, tools_used
     except GigaChatError as e:
         return f"❌ Ошибка GigaChat [{e.code}]: {e}", tools_used
     except Exception as e:
@@ -740,7 +840,7 @@ def _stream_chat(token, api_messages, functions, temperature, on_delta=None):
     return text_acc, ((fc_name, fc_args) if fc_name else None), stopped
 
 
-def call_gigachat_with_tools_stream(messages, mode="Авто", max_rounds=5, on_delta=None):
+def call_gigachat_with_tools_stream(messages, mode="Авто", max_rounds=None, on_delta=None):
     """Стриминговая версия call_gigachat_with_tools.
 
     on_delta(text_so_far) вызывается по мере поступления токенов.
@@ -758,12 +858,13 @@ def call_gigachat_with_tools_stream(messages, mode="Авто", max_rounds=5, on_
         )
 
         final_text = None
-        for _ in range(max_rounds):
+        for _ in range(max_rounds if max_rounds else REACT_MAX_STEPS):
             text, fcall, stopped = _stream_chat(
                 token, api_messages, AVAILABLE_FUNCTIONS, temperature, on_delta
             )
             if stopped and text:
-                # Пользователь нажал «Стоп» — отдаём то, что успело накопиться
+                # Пользователь нажал «Стоп» — отдаём то, что успело накопиться.
+                # Комиссию не запускаем: пользователь сам оборвал генерацию.
                 return text, tools_used
             if fcall:
                 fc_name, fc_args_raw = fcall
@@ -795,7 +896,9 @@ def call_gigachat_with_tools_stream(messages, mode="Авто", max_rounds=5, on_
             fallback_text, fallback_tools = call_gigachat_with_tools(messages, mode=mode)
             merged = tools_used + [t for t in fallback_tools if t not in tools_used]
             return fallback_text, merged
-        return final_text, tools_used
+
+        reviewed = _maybe_review(token, mode, api_messages, final_text, temperature, tools_used)
+        return reviewed, tools_used
     except GigaChatError as e:
         return f"❌ Ошибка GigaChat [{e.code}]: {e}", tools_used
     except Exception as e:
@@ -825,32 +928,28 @@ def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
         if not file_id:
             return "❌ GigaChat не вернул ID загруженного файла."
 
-        last_error = ""
-        for model in (get_available_models(token) or ["GigaChat"]):
-            payload = {
-                "model": model,
-                "messages": [
-                    {"role": "system", "content": SYSTEM_PROMPT},
-                    {"role": "user", "content": question, "attachments": [file_id]},
-                ],
-                "temperature": 0.5,
-                "max_tokens": 1500,
-            }
-            r = _post_with_retries(
-                CHAT_URL,
-                headers={
-                    "Content-Type": "application/json",
-                    "Accept": "application/json",
-                    "Authorization": "Bearer " + token,
-                    "RqUID": str(uuid.uuid4()),
-                    "User-Agent": "Mozilla/5.0",
-                },
-                payload=payload, verify=CA_BUNDLE, timeout=120,
-            )
-            return r.json()["choices"][0]["message"].get("content", "") or "❌ Пустой ответ."
-
-        st.toast(f"⚠️ Не удалось проанализировать фото: {last_error[:120]}", icon="🖼️")
-        return f"❌ Модели с поддержкой изображений недоступны: {last_error}"
+        models = get_available_models(token) or ["GigaChat"]
+        payload = {
+            "model": models[0],
+            "messages": [
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": question, "attachments": [file_id]},
+            ],
+            "temperature": 0.5,
+            "max_tokens": 1500,
+        }
+        r = _post_with_retries(
+            CHAT_URL,
+            headers={
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "Authorization": "Bearer " + token,
+                "RqUID": str(uuid.uuid4()),
+                "User-Agent": "Mozilla/5.0",
+            },
+            payload=payload, verify=CA_BUNDLE, timeout=120,
+        )
+        return r.json()["choices"][0]["message"].get("content", "") or "❌ Пустой ответ."
     except GigaChatError as e:
         return f"❌ Ошибка анализа изображения [{e.code}]: {e}"
     except Exception as e:
