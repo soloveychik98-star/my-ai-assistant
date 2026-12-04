@@ -18,18 +18,23 @@ header[data-testid="stHeader"] { background: transparent !important; height: aut
 footer { display: none !important; }
 .block-container { max-width: 920px; padding-top: .4rem; padding-bottom: 190px !important; }
 
-/* Кнопка раскрытия сайдбара: всегда на виду в левом верхнем углу —
-   в нашей прозрачной шапке штатная кнопка терялась на фоне */
-[data-testid="stSidebarCollapsedControl"] {
+/* Кнопка раскрытия сайдбара: закреплена в левом верхнем углу.
+   Поддерживаем обе версии Streamlit: новый testid stSidebarCollapsedControl
+   и старый collapsedControl (встречается в версиях до ~1.34). */
+[data-testid="stSidebarCollapsedControl"],
+[data-testid="collapsedControl"] {
     position: fixed !important;
-    top: 12px !important;
-    left: 12px !important;
-    z-index: 1005 !important;
+    top: 10px !important;
+    left: 10px !important;
+    z-index: 1006 !important;
     display: flex !important;
     visibility: visible !important;
     opacity: 1 !important;
+    margin: 0 !important;
+    padding: 0 !important;
 }
-[data-testid="stSidebarCollapsedControl"] button {
+[data-testid="stSidebarCollapsedControl"] button,
+[data-testid="collapsedControl"] button {
     width: 40px !important;
     height: 40px !important;
     min-height: 40px !important;
@@ -39,6 +44,14 @@ footer { display: none !important; }
     color: var(--ink) !important;
     box-shadow: 0 2px 10px rgba(28,27,34,.16) !important;
     cursor: pointer !important;
+}
+[data-testid="stSidebarCollapsedControl"] svg,
+[data-testid="collapsedControl"] svg {
+    width: 20px !important;
+    height: 20px !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+    color: var(--ink) !important;
 }
 [data-testid="stSidebarHeader"] { padding: 8px 10px !important; }
 [data-testid="stSidebarCollapseButton"] button { color: var(--muted) !important; background: transparent !important; border: none !important; }
@@ -605,7 +618,8 @@ CSS_THEME_DARK = """
         var(--paper) !important;
     background-attachment: fixed !important;
 }
-[data-testid="stSidebarCollapsedControl"] button {
+[data-testid="stSidebarCollapsedControl"] button,
+[data-testid="collapsedControl"] button {
     background: #1e1c26 !important; border-color: var(--line) !important; color: var(--ink) !important;
 }
 ::-webkit-scrollbar-thumb { background: #3a3650; }
