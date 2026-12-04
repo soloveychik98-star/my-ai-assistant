@@ -395,7 +395,11 @@ def _typing_bubble_html():
 def _assistant_bubble_html(content, tools=None, charts=None):
     chips = []
     for t in (tools or []):
-        icon, label = TOOL_LABELS.get(t, ("ƒ", t))
+        # Чип модели может прийти до регистрации в TOOL_LABELS — рисуем напрямую
+        if isinstance(t, str) and t.startswith("model:"):
+            icon, label = "🧠", t.split(":", 1)[1]
+        else:
+            icon, label = TOOL_LABELS.get(t, ("ƒ", t))
         chips.append(f'<span class="tool-chip">{icon} {html.escape(label)}</span>')
     tool_html = " ".join(chips)
     imgs = "".join(
@@ -1033,59 +1037,58 @@ for i, m in enumerate(visible):
         like_label = "👍" if cur != "like" else "👍✓"
         dislike_label = "👎" if cur != "dislike" else "👎✓"
 
-        if is_last and not _worker["running"]:
-            # Ряд действий — от края до края ширины ленты: без хвостовой распорки
+        with st.container(key=f"actions_row_{i}"):
+            # Ряд выровнен по ширине пузыря ассистента (см. CSS .st-key-actions_row)
             a1, a2, a3, a4, a5, a6, a7, a8 = st.columns(
-                [0.05, 0.05, 0.16, 0.16, 0.16, 0.16, 0.05, 0.05],
+                [0.07, 0.07, 0.17, 0.17, 0.17, 0.17, 0.09, 0.09],
                 vertical_alignment="center", gap="small",
             )
-        else:
-            a1, a2 = st.columns([0.05, 0.05], vertical_alignment="center", gap="small")
-            a3 = a4 = a5 = a6 = a7 = a8 = None
+            if not (is_last and not _worker["running"]):
+                a3 = a4 = a5 = a6 = a7 = a8 = None
 
-        with a1:
-            if st.button(like_label, key=f"rlike_{chat_id}_{i}", help="Полезно"):
-                set_reaction(st.session_state.username, chat_id, i,
-                             None if cur == "like" else "like")
-                st.rerun()
-        with a2:
-            if st.button(dislike_label, key=f"rdis_{chat_id}_{i}", help="Не полезно"):
-                set_reaction(st.session_state.username, chat_id, i,
-                             None if cur == "dislike" else "dislike")
-                st.rerun()
+            with a1:
+                if st.button(like_label, key=f"rlike_{chat_id}_{i}", help="Полезно"):
+                    set_reaction(st.session_state.username, chat_id, i,
+                                 None if cur == "like" else "like")
+                    st.rerun()
+            with a2:
+                if st.button(dislike_label, key=f"rdis_{chat_id}_{i}", help="Не полезно"):
+                    set_reaction(st.session_state.username, chat_id, i,
+                                 None if cur == "dislike" else "dislike")
+                    st.rerun()
 
-        if is_last and not _worker["running"]:
-            for qcol, action_name in zip((a3, a4, a5, a6), QA_LABELS.keys()):
-                with qcol:
-                    with st.container(key=f"{QA_KEYS[action_name]}_{i}"):
-                        if st.button(QA_LABELS[action_name], key=f"qa_{chat_id}_{action_name}"):
-                            with st.spinner("Обрабатываю…"):
-                                res = call_gigachat_quick_action(
-                                    st.session_state.messages, action_name
+            if is_last and not _worker["running"]:
+                for qcol, action_name in zip((a3, a4, a5, a6), QA_LABELS.keys()):
+                    with qcol:
+                        with st.container(key=f"{QA_KEYS[action_name]}_{i}"):
+                            if st.button(QA_LABELS[action_name], key=f"qa_{chat_id}_{action_name}"):
+                                with st.spinner("Обрабатываю…"):
+                                    res = call_gigachat_quick_action(
+                                        st.session_state.messages, action_name
+                                    )
+                                st.session_state.messages.append(
+                                    {"role": "assistant", "content": res, "tools": ["quick"]}
                                 )
-                            st.session_state.messages.append(
-                                {"role": "assistant", "content": res, "tools": ["quick"]}
+                                update_chat(st.session_state.username, chat_id,
+                                            st.session_state.messages)
+                                st.rerun()
+                with a7:
+                    if st.button("🔊", key=f"tts_{chat_id}_{i}", help="Озвучить ответ"):
+                        st.session_state.tts_idx = i
+                        st.session_state.tts_playing = True
+                        st.rerun()
+                with a8:
+                    if st.button("💾", key=f"save_kb_{chat_id}_{i}",
+                                 help="Сохранить ответ в базу знаний"):
+                        doc_text = m.get("content", "")
+                        if doc_text.strip():
+                            res = add_user_document(
+                                st.session_state.username,
+                                f"report_{datetime.now().strftime('%Y%m%d_%H%M%S')}",
+                                doc_text,
                             )
-                            update_chat(st.session_state.username, chat_id,
-                                        st.session_state.messages)
-                            st.rerun()
-            with a7:
-                if st.button("🔊", key=f"tts_{chat_id}_{i}", help="Озвучить ответ"):
-                    st.session_state.tts_idx = i
-                    st.session_state.tts_playing = True
-                    st.rerun()
-            with a8:
-                if st.button("💾", key=f"save_kb_{chat_id}_{i}",
-                             help="Сохранить ответ в базу знаний"):
-                    doc_text = m.get("content", "")
-                    if doc_text.strip():
-                        res = add_user_document(
-                            st.session_state.username,
-                            f"report_{datetime.now().strftime('%Y%m%d_%H%M%S')}",
-                            doc_text,
-                        )
-                        st.toast(res)
-                    st.rerun()
+                            st.toast(res)
+                        st.rerun()
 
         if st.session_state.get("tts_idx") == i:
             _render_speech(m.get("content", ""))
@@ -1162,6 +1165,10 @@ def _queue_send():
     st.session_state.send_now = True
 
 
+# Значения по умолчанию для рендеров без нажатий (иначе NameError в обработке ниже)
+mic_clicked = False
+detach, detach_idx = None, None
+
 # Рекордер живёт в session_state под ключом audio_in_{nonce}:
 # синхронизируем его в pending_audio, чтобы чип и обработка видели запись
 _audio_val = st.session_state.get(f"audio_in_{st.session_state.up_nonce}")
@@ -1183,15 +1190,24 @@ with st.container(key="composer"):
                 if st.button(label, key=key, help="Открепить"):
                     detach, detach_idx = kind, idx
 
-    # Порядок: ＋ · поле/рекордер · Авто · ↑ · 🎙
+    # ---------- Рекордер: на всю ширину композера, над рядом кнопок ----------
+    if st.session_state.show_voice and not _worker["running"]:
+        with st.container(key="audio_wrap"):
+            st.audio_input(
+                "Голосовое",
+                key=f"audio_in_{st.session_state.up_nonce}",
+                label_visibility="collapsed",
+            )
+
+    # Порядок: ＋ · поле · Авто · ↑ · 🎙
     c_plus, c_text, c_mode, c_send, c_mic = st.columns(
         [0.07, 0.62, 0.11, 0.08, 0.08], vertical_alignment="center", gap="small"
     )
 
     with c_plus:
         with st.container(key="plus_up"):
-            # Загрузчик спрятан под круглый «＋»: клик открывает проводник напрямую,
-            # без промежуточной панели. Список выбранных файлов показывают чипы выше.
+            # Загрузчик спрятан под круглый «＋»: клик по нему открывает проводник
+            # напрямую, без промежуточной панели. Список файлов показывают чипы выше.
             up = st.file_uploader(
                 "Файлы",
                 type=["txt", "md", "py", "js", "html", "css", "json", "csv", "xml",
@@ -1225,14 +1241,14 @@ with st.container(key="composer"):
                 if st.button("⏹", key="btn_gen_stop", help="Остановить генерацию"):
                     st.session_state["_stop_requested"] = True
         elif st.session_state.show_voice:
-            # Рекордер в строке композера — на месте поля ввода, без отдельного окна.
-            # Браузер требует жеста именно на виджете записи, поэтому: 🎙 → рекордер → клик записи.
-            with st.container(key="audio_wrap"):
-                st.audio_input(
-                    "Голосовое",
-                    key=f"audio_in_{st.session_state.up_nonce}",
-                    label_visibility="collapsed",
-                )
+            # Рекордер показан выше на всю ширину; здесь — неактивная строка-указатель
+            st.text_input(
+                "Сообщение",
+                placeholder="Идёт запись голосового…",
+                disabled=True,
+                key=f"user_text_voice_{st.session_state.up_nonce}",
+                label_visibility="collapsed",
+            )
         else:
             st.text_input(
                 "Сообщение",
