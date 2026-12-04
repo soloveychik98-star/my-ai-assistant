@@ -15,26 +15,50 @@ CSS_STYLE = """
 }
 header[data-testid="stHeader"] { background: transparent !important; height: auto !important; }
 .block-container { max-width: 920px; padding-top: .4rem; padding-bottom: 190px !important; }
-/* Шапка полностью чистая: все нативные контролы спрятаны, включая тулбар
-   (в нём и стрелка », и Share). Единственный переключатель сайдбара — наша
-   плавающая кнопка ☰ из app.py; она кликает по нативным элементам программно,
-   поэтому из DOM их не удаляем, только визуально прячем. */
-[data-testid="stToolbar"],
+/* Переключатель сайдбара — нативная стрелка Streamlit (единственный контрол,
+   который в этой сборке реально управляет сайдбаром). Тулбар НЕ прячем —
+   стрелка живёт внутри него. Всё лишнее из тулбара гасим точечно. */
 [data-testid="stDecoration"],
 [data-testid="stStatusWidget"],
 [data-testid="stDeployButton"],
-[data-testid="stMainMenu"],
+[data-testid="stMainMenu"] { display: none !important; }
+[data-testid="stToolbar"] { display: flex !important; visibility: visible !important; background: transparent !important; }
 [data-testid="stSidebarCollapsedControl"],
-[data-testid="collapsedControl"],
-[data-testid="stSidebarCollapseButton"] { display: none !important; }
+[data-testid="collapsedControl"] {
+    position: fixed !important;
+    top: 10px !important;
+    left: 10px !important;
+    z-index: 1006 !important;
+    display: flex !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+    width: 40px !important;
+    height: 40px !important;
+    min-height: 40px !important;
+    background: #ffffff !important;
+    border: 1px solid var(--line) !important;
+    border-radius: 12px !important;
+    color: var(--ink) !important;
+    box-shadow: 0 2px 10px rgba(28,27,34,.16) !important;
+    cursor: pointer !important;
+}
+[data-testid="stSidebarCollapsedControl"] svg,
+[data-testid="collapsedControl"] svg {
+    width: 20px !important;
+    height: 20px !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+    color: var(--ink) !important;
+}
+[data-testid="stSidebarHeader"] { padding: 8px 10px !important; }
+[data-testid="stSidebarCollapseButton"] button { color: var(--muted) !important; background: transparent !important; border: none !important; }
+[data-testid="stSidebarCollapseButton"] button:hover { background: #e9e6f2 !important; border-radius: 10px !important; }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: #d9d4ea; border-radius: 8px; border: 2px solid transparent; background-clip: content-box; }
 * { scrollbar-width: thin; scrollbar-color: #d9d4ea transparent; }
 
-/* Ширину сайдбара НЕ фиксируем: Streamlit сам схлопывает его при сворачивании.
-   Принудительные min/max-width не давали ширине уйти в ноль — отсюда пустая
-   полоса слева при спрятанном сайдбаре. */
+/* Ширину сайдбара НЕ фиксируем: Streamlit сам схлопывает его при сворачивании. */
 section[data-testid="stSidebar"] {
     background: linear-gradient(180deg, #f5f3ef 0%, #f2f0f7 100%) !important;
     border-right: 1px solid var(--line) !important;
@@ -204,10 +228,7 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .typing span:nth-child(3) { animation-delay: .36s; }
 @keyframes blink { 0%, 70%, 100% { opacity: .25; } 35% { opacity: 1; transform: translateY(-3px); } }
 
-/* Композер центрируется по той же оси, что и колонка контента.
-   Бывший сдвиг left: calc(50% + 145px) компенсировал инлайновый сайдбар,
-   который занимал место в раскладке; теперь сайдбар — оверлей, контент
-   центрируется по оси страницы, поэтому сдвиг убран. */
+/* Композер центрируется по той же оси, что и колонка контента. */
 .st-key-composer {
     position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
     width: min(760px, calc(100vw - 24px));
@@ -229,11 +250,7 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .st-key-composer [data-testid="stTextInput"] input { font-size: 15px !important; color: var(--ink); height: 40px !important; width: 100% !important; }
 .st-key-composer [data-testid="stTextInput"] input::placeholder { color: #9a97a8; }
 
-/* ＋ = зона загрузки: клик открывает проводник напрямую.
-   font-size:0 схлопывает ПРЯМЫЕ текстовые узлы («Upload», счётчик «2…»),
-   вложенные элементы убираем через display:none (не visibility — иначе они
-   держат место во flex и выталкивают «＋» за круг), «＋» позиционируем
-   абсолютно по центру с pointer-events:none — клики проходят в дропзону. */
+/* ＋ = зона загрузки: клик открывает проводник напрямую. */
 .st-key-plus_up [data-testid="stFileUploader"] { margin: 0 !important; }
 .st-key-plus_up [data-testid="stFileUploaderFileList"] { display: none !important; }
 .st-key-plus_up [data-testid="stFileUploaderDropzone"] {
@@ -445,7 +462,6 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
 }
 [data-testid="stDialog"] [data-testid="stHorizontalBlock"] { gap: 6px !important; align-items: center !important; }
 [data-testid="stDialog"] [data-testid="stColumn"] { min-width: 0 !important; }
-/* Строки чатов: на всю ширину, выровнены влево, аккуратный hover */
 [data-testid="stDialog"] [class*="st-key-chatrow_"] .stButton button {
     width: 100% !important; justify-content: flex-start !important; text-align: left !important;
     background: transparent !important; border: none !important; border-radius: 12px !important;
@@ -461,7 +477,6 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
     background: #ece9ff !important; color: #4f46e5 !important; font-weight: 600 !important;
     box-shadow: inset 3px 0 0 var(--violet) !important;
 }
-/* В диалоге крестик удаления виден всегда — иначе в модалке его не найти */
 [data-testid="stDialog"] [class*="st-key-del_"] button { opacity: .5; }
 [data-testid="stDialog"] [class*="st-key-del_"] button:hover { opacity: 1; }
 [data-testid="stDialog"] [data-testid="stVerticalBlockBorderWrapper"] > div { padding-bottom: 6px !important; }
@@ -597,6 +612,12 @@ CSS_THEME_DARK = """
 section[data-testid="stSidebar"] {
     background: linear-gradient(180deg, #18161f 0%, #1c1a26 100%) !important;
 }
+[data-testid="stSidebarCollapsedControl"],
+[data-testid="stSidebarCollapsedControl"] button,
+[data-testid="collapsedControl"],
+[data-testid="collapsedControl"] button {
+    background: #1e1c26 !important; border-color: var(--line) !important; color: var(--ink) !important;
+}
 .st-key-chat_search [data-testid="stTextInputRootElement"] { background: #26232f !important; }
 [class*="st-key-chatrow_"] .stButton button { color: #b6b2c6 !important; }
 [class*="st-key-chatrow_"] .stButton button:hover { background: #2a2738 !important; }
@@ -671,3 +692,4 @@ CSS_EXTRAS = """
 .st-key-voice_box [data-testid="stAudioInput"] small { display: none !important; }
 </style>
 """
+
