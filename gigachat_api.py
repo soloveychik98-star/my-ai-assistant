@@ -1294,15 +1294,24 @@ def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
         )
         logger.info("Анализ изображения: модель %s", vision_model)
 
+        # Официальный формат vision-запроса: картинка передаётся частью
+        # image_url со значением = ID загруженного файла.
         payload = {
             "model": vision_model,
             "messages": [
                 {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": question, "attachments": [file_id]},
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": question},
+                        {"type": "image_url", "image_url": file_id},
+                    ],
+                },
             ],
             "temperature": 0.5,
             "max_tokens": 1500,
         }
+
         r = _post_with_retries(
             ANALYZE_CHAT_URL,
             headers={
