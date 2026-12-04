@@ -108,8 +108,6 @@ CSS_PAGES = """
     border-radius: 16px !important;
     padding: 22px 16px !important;
 }
-
-/* Тёмная тема: хвосты, где var() недостаточно */
 </style>
 """
 
