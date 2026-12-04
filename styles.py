@@ -237,7 +237,59 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .st-key-composer [data-testid="stTextInput"] input { font-size: 15px !important; color: var(--ink); height: 40px !important; width: 100% !important; }
 .st-key-composer [data-testid="stTextInput"] input::placeholder { color: #9a97a8; }
 
-/* Круглые кнопки композера (микрофон, отправка, стоп; «＋» стилизуется в CSS_EXTRAS) */
+/* ---------- Панель прикрепления файлов (открывается кнопкой ＋) ---------- */
+.st-key-attach_box {
+    background: #faf9ff; border: 1px solid var(--line); border-radius: 16px;
+    padding: 12px 14px; margin-bottom: 8px;
+}
+.panel-head {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 13px; font-weight: 700; color: var(--ink); margin: 2px 0 8px 0;
+}
+.pdot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.panel-close button {
+    background: transparent !important; border: none !important;
+    color: var(--muted) !important; font-size: 12.5px !important;
+    padding: 4px 8px !important; min-height: 0 !important; border-radius: 8px !important;
+}
+.panel-close button:hover { background: #f1eefc !important; color: #4f46e5 !important; }
+
+/* Компактный мульти-загрузчик в панели: дропзону прячем, кнопку оформляем пилюлей */
+.st-key-attach_box [data-testid="stFileUploader"] { margin: 0 !important; }
+.st-key-attach_box [data-testid="stFileUploaderDropzone"] {
+    border: none !important; background: transparent !important;
+    padding: 0 !important; min-height: 0 !important; box-shadow: none !important;
+}
+.st-key-attach_box [data-testid="stFileUploaderDropzone"] svg { display: none !important; }
+.st-key-attach_box [data-testid="stFileUploaderDropzoneInstructions"] { display: none !important; }
+.st-key-attach_box [data-testid="stFileUploaderDropzone"] small { display: none !important; }
+.st-key-attach_box [data-testid="stFileUploaderDropzone"] button {
+    background: linear-gradient(135deg, #6d5efc, #c026d3) !important;
+    color: #fff !important; border: none !important; border-radius: 10px !important;
+    padding: 8px 18px !important; font-weight: 600 !important; font-size: 13px !important;
+    box-shadow: 0 2px 8px rgba(109,94,252,.25) !important;
+    min-height: 0 !important;
+}
+.st-key-attach_box [data-testid="stFileUploaderDropzone"] button:hover { filter: brightness(1.08); }
+/* Список выбранных файлов — компактные строки вместо карточек */
+.st-key-attach_box [data-testid="stFileUploaderFile"] {
+    background: #f6f5fb !important; border: 1px solid var(--line) !important;
+    border-radius: 10px !important; padding: 4px 8px !important; margin-top: 6px !important;
+}
+
+/* Кнопка «＋» в композере — открывает/закрывает панель прикрепления */
+.st-key-plus_up button {
+    width: 42px !important; height: 42px !important;
+    min-height: 42px !important; max-height: 42px !important;
+    padding: 0 !important; border-radius: 50% !important; border: none !important;
+    background: #f2f0f7 !important; color: #3c3a46 !important;
+    display: flex !important; align-items: center !important; justify-content: center !important;
+    margin: 0 auto !important; font-size: 19px !important; font-weight: 600 !important;
+    cursor: pointer !important;
+}
+.st-key-plus_up button:hover { background: #e9e6f2 !important; transform: translateY(-1px); }
+
+/* Круглые кнопки композера (микрофон, отправка, стоп) */
 .st-key-mic_wrap button,
 .st-key-send_wrap button, .st-key-stop_wrap button {
     width: 42px !important; height: 42px !important;
@@ -321,11 +373,12 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
     width: 13px; height: 13px; background: currentColor;
     -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-size: contain; mask-size: contain;
 }
-.st-key-chip_file button::before {
+/* Префиксные селекторы: чипы файлов нумеруются (chip_file_0, chip_file_1, …) */
+[class*="st-key-chip_file"] button::before {
     -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M21.44%2011.05l-9.19%209.19a6%206%200%200%201-8.49-8.49l9.19-9.19a4%204%200%200%201%205.66%205.66l-9.2%209.19a2%202%200%200%201-2.83-2.83l8.49-8.48'/%3E%3C/svg%3E");
     mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M21.44%2011.05l-9.19%209.19a6%206%200%200%201-8.49-8.49l9.19-9.19a4%204%200%200%201%205.66%205.66l-9.2%209.19a2%202%200%200%201-2.83-2.83l8.49-8.48'/%3E%3C/svg%3E");
 }
-.st-key-chip_audio button::before {
+[class*="st-key-chip_audio"] button::before {
     -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%202a3%203%200%200%201%203%203v6a3%203%200%200%201-6%200V5a3%203%200%200%201%203-3z'/%3E%3Cpath%20d='M19%2010v1a7%207%200%200%201-14%200v-1'/%3E%3Cpath%20d='M12%2018v4'/%3E%3C/svg%3E");
     mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%202a3%203%200%200%201%203%203v6a3%203%200%200%201-6%200V5a3%203%200%200%201%203-3z'/%3E%3Cpath%20d='M19%2010v1a7%207%200%200%201-14%200v-1'/%3E%3Cpath%20d='M12%2018v4'/%3E%3C/svg%3E");
 }
@@ -383,8 +436,9 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
     .st-key-send_wrap button::before, .st-key-stop_wrap button::before {
         width: 15px !important; height: 15px !important;
     }
-    .st-key-plus_up [data-testid="stFileUploaderDropzone"] {
-        width: 36px !important; height: 36px !important; min-height: 36px !important;
+    .st-key-plus_up button {
+        width: 36px !important; height: 36px !important; min-height: 36px !important; max-height: 36px !important;
+        font-size: 16px !important;
     }
     .st-key-mode_wrap button { height: 36px !important; padding: 0 3px !important; }
     .st-key-mode_wrap button p { font-size: 11px !important; white-space: nowrap; }
@@ -571,6 +625,16 @@ section[data-testid="stSidebar"] {
 .st-key-style_menu [class*="st-key-style_on_"] button { background: #2c2547 !important; color: #a5a0ff !important; }
 .st-key-voice_box { background: #1c1a26; }
 .st-key-voice_box [data-testid="stAudioInput"] { background: #26232f; }
+.st-key-attach_box { background: #1c1a26; }
+.panel-close button:hover { background: #2a2738 !important; color: #a5a0ff !important; }
+.st-key-attach_box [data-testid="stFileUploaderDropzone"] button {
+    background: linear-gradient(135deg, #8b7bff, #d052e0) !important;
+}
+.st-key-attach_box [data-testid="stFileUploaderFile"] {
+    background: #26232f !important; border-color: var(--line) !important;
+}
+.st-key-plus_up button { background: #2a2738 !important; color: #b6b2c6 !important; }
+.st-key-plus_up button:hover { background: #353146 !important; }
 [class*="st-key-chip_"] button { background: #2c2547 !important; color: #a5a0ff !important; }
 [class*="st-key-chip_"] button:hover { background: #3a2028 !important; color: var(--danger) !important; }
 [class*="st-key-rlike_"] button:hover, [class*="st-key-rdis_"] button:hover,
@@ -586,31 +650,11 @@ section[data-testid="stSidebar"] {
 div[data-baseweb="popover"] > div { background: var(--surface) !important; }
 [data-testid="stDialog"] > div { background: var(--surface) !important; }
 [data-testid="stToast"] { background: #26232f !important; }
-.st-key-plus_up [data-testid="stFileUploaderDropzone"] { background: #2a2738 !important; }
-.st-key-plus_up [data-testid="stFileUploaderDropzone"]::before { background: #b6b2c6; }
-.st-key-plus_up [data-testid="stFileUploaderDropzone"]:hover { background: #353146 !important; }
 </style>
 """
 
 CSS_EXTRAS = """
 <style>
-/* Плюс = зона загрузки: всё лишнее внутри прячем, остаётся иконка */
-.st-key-plus_up [data-testid="stFileUploader"] { margin: 0 !important; }
-.st-key-plus_up [data-testid="stFileUploaderDropzone"] {
-    width: 42px !important; height: 42px !important; min-height: 42px !important; max-height: 42px !important;
-    padding: 0 !important; border-radius: 50% !important;
-    background: #f2f0f7 !important; border: none !important;
-    display: flex !important; align-items: center !important; justify-content: center !important;
-    overflow: hidden !important;
-}
-.st-key-plus_up [data-testid="stFileUploaderDropzone"] * { display: none !important; }
-.st-key-plus_up [data-testid="stFileUploaderDropzone"]::before {
-    content: ""; width: 18px; height: 18px; background: #3c3a46;
-    -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.6'%20stroke-linecap='round'%3E%3Cpath%20d='M12%205v14M5%2012h14'/%3E%3C/svg%3E") no-repeat center / contain;
-    mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.6'%20stroke-linecap='round'%3E%3Cpath%20d='M12%205v14M5%2012h14'/%3E%3C/svg%3E") no-repeat center / contain;
-}
-.st-key-plus_up [data-testid="stFileUploaderDropzone"]:hover { background: #e9e6f2 !important; }
-
 /* Прячем дублирующую подсказку у загрузчика базы знаний */
 .st-key-rag_box [data-testid="stFileUploaderDropzone"] > *:not([data-testid="stFileUploaderDropzoneBtn"]),
 .st-key-rag_box [data-testid="stFileUploaderDropzone"] small,
