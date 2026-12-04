@@ -88,11 +88,19 @@ if shield is None:
 
 
 # ============================== ОФОРМЛЕНИЕ ОТВЕТА ==============================
+# В регулярках \x5b и \x5d — это "[" и "]" в hex-записи: так копирование
+# из чата не превращает код в формулы.
 _SRC_RE = (
-    r"\[\s*(?:sources?|ref(?:erences?)?"
-    r"|источники?|цитаты?)\s*=\s*[^\]]*\]"
+    r"\x5b\s*(?:sources?|ref(?:erences?)?"
+    r"|источники?|цитаты?)\s*=\s*[^\x5d]*\x5d"
 )
-_NUM_RE = r"\[\s*\d+(?:\s*,\s*\d+)*\s*\]"
+_NUM_RE = r"\x5b\s*\d+(?:\s*,\s*\d+)*\s*\x5d"
+_BRACE_RE = r"\s*\|\s*(?=[.!?…])"
+_URL_RE = (
+    r"(?<![(\x5b])"
+    r"https?://"
+    r"[^\s<>\"'\x29]+"
+)
 
 
 def _strip_stray_brackets(text: str) -> str:
@@ -116,7 +124,7 @@ def _strip_stray_brackets(text: str) -> str:
 def polish_answer(text: str) -> str:
     text = re.sub(_SRC_RE, "", text, flags=re.IGNORECASE)
     text = re.sub(_NUM_RE, "", text)
-    text = re.sub(r"\s*\|\s*(?=[.!?…])", "", text)
+    text = re.sub(_BRACE_RE, "", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
     text = _strip_stray_brackets(text)
     return text.strip()
@@ -125,13 +133,7 @@ def polish_answer(text: str) -> str:
 def _autolink_urls(text: str) -> str:
     """Превращает голые URL в кликабельные ссылки для Markdown."""
     return re.sub(
-        r"(?<![(
-
-$$
-])https?://[^\s<>\"'
-$$
-
-]+",
+        _URL_RE,
         lambda m: "<" + m.group(0).rstrip(".,;:") + ">",
         text,
     )
