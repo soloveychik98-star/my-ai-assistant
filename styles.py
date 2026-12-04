@@ -690,6 +690,20 @@ CSS_EXTRAS = """
 .st-key-rag_box [data-testid="stFileUploaderDropzone"] span { display: none !important; }
 .st-key-rag_box [data-testid="stFileUploaderDropzone"] { padding: 6px 10px !important; min-height: 0 !important; }
 .st-key-voice_box [data-testid="stAudioInput"] small { display: none !important; }
+
+/* Кнопки экспорта в сайдбаре — под общий стиль */
+.st-key-logo_side_btn ~ div [data-testid="stDownloadButton"] button,
+[data-testid="stSidebar"] [data-testid="stDownloadButton"] button {
+    background: transparent !important;
+    border: 1px solid var(--line) !important;
+    border-radius: 10px !important;
+    color: var(--muted) !important;
+    font-weight: 600;
+}
+[data-testid="stSidebar"] [data-testid="stDownloadButton"] button:hover {
+    border-color: var(--accent) !important;
+    color: var(--ink) !important;
+}
 </style>
 """
 
