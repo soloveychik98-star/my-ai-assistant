@@ -7,15 +7,17 @@
 - ошибки (log_error): откуда и краткое описание.
 
 Сводка за окно часов — get_daily_stats: количество ответов, ошибок,
-среднее время ответа, топ-инструментов. Запись — один INSERT под lock,
-любая ошибка записи глушится: метрики никогда не ломают ответ.
-События старше 30 дней удаляются (самоочистка раз в час).
+среднее время ответа, топ-инструментов. Почасовая разбивка для графика —
+get_hourly_series. Запись — один INSERT под lock, любая ошибка записи
+глушится: метрики никогда не ломают ответ. События старше 30 дней
+удаляются (самоочистка раз в час).
 """
 import sqlite3
 import threading
 import time
 from collections import Counter
 from contextlib import closing
+from datetime import datetime, timedelta
 from pathlib import Path
 
 _DB_PATH = Path(__file__).parent / "data" / "metrics.db"
@@ -28,7 +30,14 @@ _PRUNE_INTERVAL = 3600       # секунд между самоочисткам�
 
 
 def _connect():
-    return sqlite3.connect(_DB_PATH, timeout=5)
+    c = sqlite3.connect(_DB_PATH, timeout=5)
+    try:
+        # WAL: чат пишет ответы из фонового потока, а мы — события.
+        # Без WAL возможны редкие database is locked при наложении.
+        c.execute("PRAGMA journal_mode=WAL")
+    except Exception:
+        pass
+    return c
 
 
 def _init():
@@ -119,7 +128,7 @@ def get_daily_stats(hours=24):
 
     Возвращает словарь:
       replies       — всего ответов,
-      errors        — всего ошибок (неудачных ответов + события error),
+      errors        — всего ошибок (неудачные ответы + события error),
       avg_ms        — среднее время ответа в мс (только успешные),
       tools         — Counter по вызовам инструментов,
       tool_errors   — количество неудачных вызовов инструментов,
@@ -157,3 +166,48 @@ def get_daily_stats(hours=24):
     if reply_ok_ms:
         out["avg_ms"] = round(sum(reply_ok_ms) / len(reply_ok_ms), 1)
     return out
+
+
+def get_hourly_series(hours=24):
+    """Почасовая разбивка активности для графика «Ответы по часам».
+
+    Возвращает словарь:
+      labels  — метки часов («19:00», «20:00», …);
+      replies — количество ответов за каждый час;
+      errors  — количество ошибок за каждый час (неудачные ответы + error).
+
+    Бакеты выравниваются «сейчас влево»: последний столбец — текущий час.
+    При окне больше 24 часов метки содержат и дату, чтобы не путать дни.
+    """
+    since = time.time() - hours * 3600
+    try:
+        with closing(_connect()) as c:
+            rows = c.execute(
+                """SELECT ts, kind, ok FROM events
+                   WHERE ts >= ? AND kind IN ('reply', 'error')""",
+                (since,),
+            ).fetchall()
+    except Exception:
+        rows = []
+
+    now = datetime.now()
+    start = (now - timedelta(hours=hours - 1)).replace(
+        minute=0, second=0, microsecond=0)
+    bucket_ts = [(start + timedelta(hours=i)).timestamp() for i in range(hours)]
+    label_fmt = "%H:00" if hours <= 24 else "%d.%m %H:00"
+    labels = [(start + timedelta(hours=i)).strftime(label_fmt) for i in range(hours)]
+
+    replies = [0] * hours
+    errors = [0] * hours
+    for ts, kind, ok in rows:
+        for i in range(hours - 1, -1, -1):
+            if ts >= bucket_ts[i]:
+                if kind == "reply":
+                    replies[i] += 1
+                    if not ok:
+                        errors[i] += 1
+                else:
+                    errors[i] += 1
+                break
+
+    return {"labels": labels, "replies": replies, "errors": errors}
