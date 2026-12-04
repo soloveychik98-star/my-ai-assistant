@@ -1146,7 +1146,12 @@ page_chat_obj = st.Page(page_chat, title="Чат", icon="💬", default=True)
 page_metrics_obj = st.Page(render_metrics_page, title="Метрики", icon="📊")
 page_kb_obj = st.Page(render_kb_page, title="База знаний", icon="🗂")
 
-nav = st.navigation([page_chat_obj, page_metrics_obj, page_kb_obj])
+try:
+    nav = st.navigation([page_chat_obj, page_metrics_obj, page_kb_obj])
+except Exception as e:
+    st.error(f"❌ Ошибка навигации: {e}")
+    st.caption("Скопируй этот текст и пришли мне — по нему ставлю точный диагноз.")
+    st.stop()
 
 # ============================== САЙДБАР ==============================
 with st.sidebar:
