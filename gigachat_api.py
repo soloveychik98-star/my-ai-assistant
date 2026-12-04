@@ -1258,6 +1258,9 @@ def call_gigachat_with_tools_stream(messages, mode="Авто", max_rounds=None, 
 
 
 def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
+    """Анализ изображения. Только vision-модель принимает attachments:
+    обычные текстовые модели отвечают 422 «Invalid attachments».
+    Выбираем vision-модель из доступных, с запасным вариантом по имени."""
     t0 = time.time()
     try:
         if not image_bytes:
@@ -1281,9 +1284,18 @@ def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
         if not file_id:
             return "❌ GigaChat не вернул ID загруженного файла."
 
-        models = get_available_models(token) or ["GigaChat"]
+        # Vision-модель: предпочтительные имена, затем любая с «vision» в названии,
+        # затем прямой вариант — если список моделей недоступен.
+        available = get_available_models(token) or []
+        preferred = ("GigaChat-2-Vision", "GigaChat-Vision", "GigaChat-Vision-Pro")
+        vision_model = next(
+            (m for m in preferred if m in available),
+            next((m for m in available if "vision" in m.lower()), "GigaChat-Vision"),
+        )
+        logger.info("Анализ изображения: модель %s", vision_model)
+
         payload = {
-            "model": models[0],
+            "model": vision_model,
             "messages": [
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": question, "attachments": [file_id]},
@@ -1312,3 +1324,4 @@ def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
         _log_reply(t0, False, str(e)[:200])
         st.toast(f"⚠️ Ошибка анализа изображения: {str(e)[:120]}", icon="🖼️")
         return "❌ Ошибка анализа изображения: " + str(e)
+
