@@ -129,10 +129,17 @@ $$
     text = _strip_stray_brackets(text)
     return text.strip()
 
+
 def _autolink_urls(text: str) -> str:
     """Превращает голые URL в кликабельные ссылки для Markdown."""
     return re.sub(
-        r"(?<![(\[])https?://[^\s<>\"'\)]+",
+        r"(?<![(
+
+$$
+])https?://[^\s<>\"'
+$$
+
+]+",
         lambda m: "<" + m.group(0).rstrip(".,;:") + ">",
         text,
     )
