@@ -88,16 +88,46 @@ if shield is None:
 
 
 # ============================== ОФОРМЛЕНИЕ ОТВЕТА ==============================
+def _strip_stray_brackets(text: str) -> str:
+    """GigaChat ставит висячие «]» в конце предложений — убираем их вне кода."""
+    out, in_code = [], False
+    for line in text.split("\n"):
+        if line.strip().startswith("```"):
+            in_code = not in_code
+            out.append(line)
+            continue
+        if not in_code and line.count("[") < line.count("]"):
+            while line.count("[") < line.count("]"):
+                idx = line.rfind("]")
+                if idx == -1:
+                    break
+                line = line[:idx] + line[idx + 1:]
+        out.append(line)
+    return "\n".join(out)
+
+
 def polish_answer(text: str) -> str:
     text = re.sub(
-        r"\[\s*(?:sources?|ref(?:erences?)?|источники?|цитаты?)\s*=\s*[^\]]*\]",
+        r"
+
+$$
+\s*(?:sources?|ref(?:erences?)?|источники?|цитаты?)\s*=\s*[^
+$$
+
+]*\]",
         "", text, flags=re.IGNORECASE,
     )
-    text = re.sub(r"\[\s*\d+(?:\s*,\s*\d+)*\s*\]", "", text)
+    text = re.sub(r"
+
+$$
+\s*\d+(?:\s*,\s*\d+)*\s*
+$$
+
+", "", text)
     text = re.sub(r"\s*\|\s*(?=[.!?…])", "", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
+    text = _strip_stray_brackets(text)
     return text.strip()
-
 
 def _autolink_urls(text: str) -> str:
     """Превращает голые URL в кликабельные ссылки для Markdown."""
