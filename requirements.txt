@@ -14,3 +14,4 @@ ddgs
 simpleeval
 RestrictedPython
 markdown
+reportlab
