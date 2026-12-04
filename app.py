@@ -149,6 +149,25 @@ def create_new_chat(user, title="Новый чат"):
     )
 
 
+def _chat_is_empty(chat):
+    """True, если в чате нет ни одного пользовательского сообщения."""
+    return not any(
+        m.get("role") in ("user", "assistant")
+        for m in (chat.get("messages") or [])
+    )
+
+
+def purge_empty_chats():
+    """Разовая чистка: удаляет пустые чаты, накопленные старыми версиями."""
+    try:
+        ids = [c["id"] for c in get_user_chats(st.session_state.username)
+               if _chat_is_empty(c)]
+        for cid in ids:
+            delete_chat(st.session_state.username, cid)
+    except Exception:
+        pass
+
+
 # Файлы-таблицы (для инструмента analyze_data): хранятся в сессии
 # и привязаны к конкретному чату.
 _TABLE_EXTS = (".csv", ".xlsx", ".xls")
@@ -489,6 +508,12 @@ def _render_speech_stop():
 
 
 def queue_user_message(display, full=None, attachment=None):
+    # Ленивое создание чата: реальный чат появляется только с первым сообщением
+    if not st.session_state.current_chat_id:
+        title = display[:42] + ("…" if len(display) > 42 else "")
+        st.session_state.current_chat_id = create_new_chat(
+            st.session_state.username, title=title)
+        st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
     st.session_state.messages.append({
         "role": "user",
         "content": full or display,
@@ -496,23 +521,21 @@ def queue_user_message(display, full=None, attachment=None):
         "attachment": attachment,
     })
     st.session_state["_pending_charts"] = []
-    user_msgs = [m for m in st.session_state.messages if m["role"] == "user"]
-    new_title = None
-    if len(user_msgs) == 1:
-        new_title = display[:42] + ("…" if len(display) > 42 else "")
     update_chat(st.session_state.username, st.session_state.current_chat_id,
-                st.session_state.messages, new_title)
+                st.session_state.messages)
     st.session_state.pending_answer = True
 
 
 def start_fresh_chat():
-    cid = create_new_chat(st.session_state.username)
-    st.session_state.current_chat_id = cid
+    """«Новый чат» без создания записи: чат родится с первым сообщением."""
+    st.session_state.current_chat_id = None
     st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
     st.session_state.pending_files = []
     st.session_state.pending_audio = None
     st.session_state.pending_answer = False
     st.session_state.show_voice = False
+    st.session_state.tts_idx = None
+    st.session_state.tts_playing = False
     st.session_state.up_nonce += 1
     _clear_table()
 
@@ -616,6 +639,7 @@ if AUTH_ENABLED:
 
 # ============================== ДИАЛОГ ИСТОРИИ ==============================
 def render_chat_list(chats, key_prefix="side"):
+    chats = [c for c in chats if not _chat_is_empty(c)]
     if not chats:
         st.caption("Ничего не найдено" if st.session_state.get(f"{key_prefix}_search") else "Пока пусто — начните диалог")
         return
@@ -636,7 +660,6 @@ def render_chat_list(chats, key_prefix="side"):
                 with c1:
                     if st.button(chat["title"][:40], key=f"open_{key_prefix}_{chat['id']}", use_container_width=True):
                         open_chat_by_id(chat["id"])
-                        # Если пользователь был на другой странице — ведём его в чат
                         st.session_state["_nav_target"] = "chat"
                         st.rerun()
                 with c2:
@@ -695,10 +718,18 @@ if not st.session_state.username:
             st.rerun()
     st.stop()
 
+# ---------- Ленивый старт: не создаём чат, а открываем последний содержательный ----------
 if not st.session_state.current_chat_id:
-    cid = create_new_chat(st.session_state.username)
-    st.session_state.current_chat_id = cid
-    st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+    if "empties_purged" not in st.session_state:
+        st.session_state.empties_purged = True
+        purge_empty_chats()
+    saved = [c for c in get_user_chats(st.session_state.username)
+             if not _chat_is_empty(c)]
+    if saved:
+        latest = max(saved, key=lambda c: c.get("updated_at", ""))
+        open_chat_by_id(latest["id"])
+    else:
+        st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
 
 
 # ============================== СТРАНИЦА: ЧАТ ==============================
@@ -1151,7 +1182,7 @@ page_kb_obj = st.Page(render_kb_page, title="База знаний",
 try:
     nav = st.navigation([page_chat_obj, page_metrics_obj, page_kb_obj])
 except Exception as e:
-    st.error(f"❌ Ошибка навигации: {e}")
+    st.error(f"❌ Ошибка навигации: {type(e).__name__}: {e}")
     st.caption("Скопируй этот текст и пришли мне — по нему ставлю точный диагноз.")
     st.stop()
 
@@ -1211,150 +1242,162 @@ with st.sidebar:
     render_chat_list(chats, key_prefix="side")
 
     st.markdown("<hr>", unsafe_allow_html=True)
-    st.markdown('<div class="sidebar-title">Текущий чат</div>', unsafe_allow_html=True)
-    with st.container(key="clear_chat"):
-        st.markdown('<div class="side-ghost">', unsafe_allow_html=True)
-        if st.button("⌫  Очистить сообщения", key="clear_btn", use_container_width=True):
-            st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
-            update_chat(st.session_state.username, st.session_state.current_chat_id, st.session_state.messages)
-            st.session_state.pending_answer = False
-            _clear_table()
-            st.toast("Сообщения очищены")
-            st.rerun()
-        st.markdown('</div>', unsafe_allow_html=True)
-    with st.container(key="trim_chat"):
-        st.markdown('<div class="side-ghost">', unsafe_allow_html=True)
-        if st.button("✂  Обрезать историю", key="trim_btn", use_container_width=True,
-                     help=f"Оставить только последние {TRIM_KEEP_LAST_N} сообщений — экономит токены"):
-            msgs = [m for m in st.session_state.messages if m["role"] != "system"]
-            kept = msgs[-TRIM_KEEP_LAST_N:] if len(msgs) > TRIM_KEEP_LAST_N else msgs
-            st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}] + kept
-            update_chat(st.session_state.username, st.session_state.current_chat_id, st.session_state.messages)
-            st.toast(f"История обрезана: оставлено {len(kept)} последних сообщений")
-            st.rerun()
-        st.markdown('</div>', unsafe_allow_html=True)
 
-    txt = export_txt(st.session_state.username, st.session_state.current_chat_id)
-    if txt:
-        st.download_button("↧  Скачать TXT", txt,
-            file_name=f"chat_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt",
-            mime="text/plain", use_container_width=True)
-    js = export_json(st.session_state.username, st.session_state.current_chat_id)
-    if js and js != "{}":
-        st.download_button("↧  Скачать JSON", js,
-            file_name=f"chat_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json",
-            mime="application/json", use_container_width=True)
-    md_doc = export_md(st.session_state.username, st.session_state.current_chat_id)
-    if md_doc:
-        st.download_button("↧  Скачать Markdown", md_doc,
-            file_name=f"chat_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md",
-            mime="text/markdown", use_container_width=True)
-    try:
-        from export_pdf import export_chat_pdf
-        _chat_pdf = next(
-            (c for c in get_user_chats(st.session_state.username)
-             if c["id"] == st.session_state.current_chat_id), None)
-        _pdf_bytes = export_chat_pdf(_chat_pdf) if _chat_pdf else None
-        if _pdf_bytes:
-            st.download_button("↧  Скачать PDF", _pdf_bytes,
-                file_name=f"chat_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
-                mime="application/pdf", use_container_width=True)
-    except Exception as e:
-        logger.warning("PDF-экспорт недоступен: %s", e)
+    # ---------- Компактный блок инструментов: три поповера ----------
+    no_chat = not st.session_state.current_chat_id
+    t1, t2, t3 = st.columns(3, gap="small")
 
-    st.markdown("<hr>", unsafe_allow_html=True)
-    st.markdown('<div class="sidebar-title">Настройки ответов</div>', unsafe_allow_html=True)
-    st.session_state.style_mode = st.selectbox(
-        "Стиль ответа", STYLE_MODES,
-        key="style_pick", label_visibility="collapsed",
-    )
-    st.session_state.quiz_mode = st.toggle("Режим викторины", key="quiz_toggle")
+    with t1:
+        with st.container(key="side_clean"):
+            with st.popover("🧹", help="Текущий чат", use_container_width=True):
+                st.caption("Текущий чат")
+                if st.button("⌫  Очистить сообщения", key="clear_btn",
+                             use_container_width=True, disabled=no_chat):
+                    st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+                    update_chat(st.session_state.username, st.session_state.current_chat_id,
+                                st.session_state.messages)
+                    st.session_state.pending_answer = False
+                    _clear_table()
+                    st.toast("Сообщения очищены")
+                    st.rerun()
+                if st.button("✂  Обрезать историю", key="trim_btn", use_container_width=True,
+                             disabled=no_chat,
+                             help=f"Оставить последние {TRIM_KEEP_LAST_N} сообщений"):
+                    msgs = [m for m in st.session_state.messages if m["role"] != "system"]
+                    kept = msgs[-TRIM_KEEP_LAST_N:] if len(msgs) > TRIM_KEEP_LAST_N else msgs
+                    st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}] + kept
+                    update_chat(st.session_state.username, st.session_state.current_chat_id,
+                                st.session_state.messages)
+                    st.toast(f"Оставлено {len(kept)} последних сообщений")
+                    st.rerun()
 
-    st.markdown("<hr>", unsafe_allow_html=True)
-    st.markdown('<div class="sidebar-title">Память ассистента</div>', unsafe_allow_html=True)
-    with st.container(key="memory_panel"):
-        mf = _memory_path()
-        facts = []
-        if mf.exists():
-            try:
-                facts = [
-                    (ln[2:].strip() if ln.startswith("- ") else ln.strip())
-                    for ln in mf.read_text(encoding="utf-8").splitlines()
-                    if ln.strip()
-                ]
-            except Exception:
+    with t2:
+        with st.container(key="side_settings"):
+            with st.popover("⚙️", help="Настройки, память, напоминания", use_container_width=True):
+                st.caption("Настройки ответов")
+                st.session_state.style_mode = st.selectbox(
+                    "Стиль ответа", STYLE_MODES,
+                    key="style_pick", label_visibility="collapsed",
+                )
+                st.session_state.quiz_mode = st.toggle("Режим викторины", key="quiz_toggle")
+                st.divider()
+                st.caption("Память ассистента")
+                mf = _memory_path()
                 facts = []
-        if facts:
-            st.markdown(f'<div class="memory-count">Запомнено фактов: {len(facts)}</div>', unsafe_allow_html=True)
-            for f_ in facts[:5]:
-                st.markdown(f'<div class="memory-fact">{html.escape(f_)}</div>', unsafe_allow_html=True)
-            if len(facts) > 5:
-                st.caption(f"…и ещё {len(facts) - 5}")
-            if st.button("🗑 Очистить память", key="memory_clear", use_container_width=True):
+                if mf.exists():
+                    try:
+                        facts = [
+                            (ln[2:].strip() if ln.startswith("- ") else ln.strip())
+                            for ln in mf.read_text(encoding="utf-8").splitlines()
+                            if ln.strip()
+                        ]
+                    except Exception:
+                        facts = []
+                if facts:
+                    st.caption(f"Запомнено фактов: {len(facts)}")
+                    for f_ in facts[:5]:
+                        st.markdown(f'<div class="memory-fact">{html.escape(f_)}</div>',
+                                    unsafe_allow_html=True)
+                    if len(facts) > 5:
+                        st.caption(f"…и ещё {len(facts) - 5}")
+                    if st.button("🗑 Очистить память", key="memory_clear", use_container_width=True):
+                        try:
+                            mf.unlink()
+                        except Exception:
+                            pass
+                        st.toast("Память очищена")
+                        st.rerun()
+                else:
+                    st.caption("Пока ничего не запомнено. Скажите: «запомни, что я люблю Python».")
+                st.divider()
+                st.caption("Напоминания")
                 try:
-                    mf.unlink()
+                    _rems = list_reminders(st.session_state.username)
+                    _now_dt = datetime.now()
+                    if _rems:
+                        for r_ in _rems[:10]:
+                            try:
+                                d_ = datetime.fromisoformat(r_["due_at"])
+                                when_s = d_.strftime("%d.%m %H:%M")
+                                overdue = d_ <= _now_dt
+                            except Exception:
+                                when_s = r_["due_at"][:16]
+                                overdue = False
+                            mark = "⚠️ " if overdue else "📅 "
+                            rc1, rc2, rc3 = st.columns([0.62, 0.19, 0.19])
+                            rc1.caption(f"{mark}{when_s} · {r_['text'][:40]}")
+                            with rc2:
+                                if st.button("✓", key=f"rem_done_{r_['id']}", help="Выполнено"):
+                                    mark_reminder_done(st.session_state.username, r_["id"])
+                                    st.rerun()
+                            with rc3:
+                                if st.button("✕", key=f"rem_del_{r_['id']}", help="Удалить"):
+                                    delete_reminder(st.session_state.username, r_["id"])
+                                    st.rerun()
+                        if len(_rems) > 10:
+                            st.caption(f"…и ещё {len(_rems) - 10}")
+                    else:
+                        st.caption("Напоминаний нет. Скажите: «напомни завтра в 15:00…»")
                 except Exception:
                     pass
-                st.toast("Память очищена")
-                st.rerun()
-        else:
-            st.caption("Пока ничего не запомнено. Скажите: «запомни, что я люблю Python».")
 
-    st.markdown("<hr>", unsafe_allow_html=True)
-    st.markdown('<div class="sidebar-title">Напоминания</div>', unsafe_allow_html=True)
-    try:
-        _rems = list_reminders(st.session_state.username)
-        _now_dt = datetime.now()
-        if _rems:
-            for r_ in _rems[:10]:
-                try:
-                    d_ = datetime.fromisoformat(r_["due_at"])
-                    when_s = d_.strftime("%d.%m %H:%M")
-                    overdue = d_ <= _now_dt
-                except Exception:
-                    when_s = r_["due_at"][:16]
-                    overdue = False
-                mark = "⚠️ " if overdue else "📅 "
-                rc1, rc2, rc3 = st.columns([0.62, 0.19, 0.19])
-                rc1.caption(f"{mark}{when_s} · {r_['text'][:40]}")
-                with rc2:
-                    if st.button("✓", key=f"rem_done_{r_['id']}", help="Выполнено"):
-                        mark_reminder_done(st.session_state.username, r_["id"])
+    with t3:
+        with st.container(key="side_export"):
+            with st.popover("💾", help="Экспорт и бэкап", use_container_width=True):
+                st.caption("Экспорт текущего чата")
+                if not no_chat:
+                    txt = export_txt(st.session_state.username, st.session_state.current_chat_id)
+                    if txt:
+                        st.download_button("↧  Скачать TXT", txt,
+                            file_name=f"chat_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt",
+                            mime="text/plain", use_container_width=True, key="dl_txt")
+                    js = export_json(st.session_state.username, st.session_state.current_chat_id)
+                    if js and js != "{}":
+                        st.download_button("↧  Скачать JSON", js,
+                            file_name=f"chat_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json",
+                            mime="application/json", use_container_width=True, key="dl_json")
+                    md_doc = export_md(st.session_state.username, st.session_state.current_chat_id)
+                    if md_doc:
+                        st.download_button("↧  Скачать Markdown", md_doc,
+                            file_name=f"chat_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md",
+                            mime="text/markdown", use_container_width=True, key="dl_md")
+                    try:
+                        from export_pdf import export_chat_pdf
+                        _chat_pdf = next(
+                            (c for c in get_user_chats(st.session_state.username)
+                             if c["id"] == st.session_state.current_chat_id), None)
+                        _pdf_bytes = export_chat_pdf(_chat_pdf) if _chat_pdf else None
+                        if _pdf_bytes:
+                            st.download_button("↧  Скачать PDF", _pdf_bytes,
+                                file_name=f"chat_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
+                                mime="application/pdf", use_container_width=True, key="dl_pdf")
+                    except Exception as e:
+                        logger.warning("PDF-экспорт недоступен: %s", e)
+                else:
+                    st.caption("Чат ещё не создан — отправьте первое сообщение.")
+                st.divider()
+                st.caption("Бэкап")
+                if st.button("⬇ Подготовить бэкап", key="backup_prep", use_container_width=True):
+                    try:
+                        st.session_state.backup_bytes = create_backup()
+                        st.toast("Бэкап готов — можно скачивать")
+                    except Exception as e:
+                        st.toast(f"❌ Не удалось собрать бэкап: {e}")
+                if st.session_state.get("backup_bytes"):
+                    st.download_button("⬇ Скачать бэкап (ZIP)",
+                        st.session_state.backup_bytes,
+                        file_name=f"assistant_backup_{datetime.now().strftime('%Y%m%d_%H%M%S')}.zip",
+                        mime="application/zip", use_container_width=True, key="dl_bkp")
+                restore_file = st.file_uploader("Восстановить из бэкапа", type=["zip"],
+                                                key="restore_up", label_visibility="collapsed")
+                if restore_file is not None:
+                    if st.button("♻ Восстановить данные", key="restore_btn", use_container_width=True):
+                        res = restore_backup(restore_file.getvalue())
+                        st.toast(res)
+                        st.session_state.backup_bytes = None
                         st.rerun()
-                with rc3:
-                    if st.button("✕", key=f"rem_del_{r_['id']}", help="Удалить"):
-                        delete_reminder(st.session_state.username, r_["id"])
-                        st.rerun()
-            if len(_rems) > 10:
-                st.caption(f"…и ещё {len(_rems) - 10}")
-        else:
-            st.caption("Напоминаний нет. Скажите боту: «напомни завтра в 15:00…»")
-    except Exception:
-        pass
 
-    st.markdown("<hr>", unsafe_allow_html=True)
-    st.markdown('<div class="sidebar-title">Данные и бэкап</div>', unsafe_allow_html=True)
-    if st.button("⬇ Подготовить бэкап", key="backup_prep", use_container_width=True):
-        try:
-            st.session_state.backup_bytes = create_backup()
-            st.toast("Бэкап готов — можно скачивать")
-        except Exception as e:
-            st.toast(f"❌ Не удалось собрать бэкап: {e}")
-    if st.session_state.get("backup_bytes"):
-        st.download_button("⬇ Скачать бэкап (ZIP)",
-            st.session_state.backup_bytes,
-            file_name=f"assistant_backup_{datetime.now().strftime('%Y%m%d_%H%M%S')}.zip",
-            mime="application/zip", use_container_width=True)
-    restore_file = st.file_uploader("Восстановить из бэкапа", type=["zip"],
-                                    key="restore_up", label_visibility="collapsed")
-    if restore_file is not None:
-        if st.button("♻ Восстановить данные", key="restore_btn", use_container_width=True):
-            res = restore_backup(restore_file.getvalue())
-            st.toast(res)
-            st.session_state.backup_bytes = None
-            st.rerun()
-
-    st.markdown("<hr>", unsafe_allow_html=True)
+    # ---------- Профиль ----------
     st.markdown(
         f'<div class="user-card"><div class="user-avatar">{html.escape(st.session_state.username[0].upper())}</div>'
         f'<div><div class="uname">{html.escape(st.session_state.username)}</div>'
