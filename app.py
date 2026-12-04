@@ -493,7 +493,7 @@ def start_fresh_chat():
     cid = create_new_chat(st.session_state.username)
     st.session_state.current_chat_id = cid
     st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
-    st.session_state.pending_file = None
+    st.session_state.pending_files = None
     st.session_state.pending_audio = None
     st.session_state.pending_answer = False
     st.session_state.show_voice = False
@@ -508,7 +508,7 @@ def open_chat_by_id(chat_id):
     if chat:
         st.session_state.current_chat_id = chat["id"]
         st.session_state.messages = chat["messages"]
-        st.session_state.pending_file = None
+        st.session_state.pending_files = None
         st.session_state.pending_audio = None
         st.session_state.pending_answer = False
         st.session_state.show_voice = False
@@ -526,8 +526,8 @@ if "current_chat_id" not in st.session_state:
     st.session_state.current_chat_id = None
 if "messages" not in st.session_state:
     st.session_state.messages = []
-if "pending_file" not in st.session_state:
-    st.session_state.pending_file = None
+if "pending_files" not in st.session_state:
+    st.session_state.pending_files = []
 if "pending_audio" not in st.session_state:
     st.session_state.pending_audio = None
 if "show_voice" not in st.session_state:
@@ -927,7 +927,7 @@ with st.sidebar:
             st.session_state.username = ""
             st.session_state.current_chat_id = None
             st.session_state.messages = []
-            st.session_state.pending_file = None
+            st.session_state.pending_files = None
             st.session_state.pending_audio = None
             st.session_state.pending_answer = False
             st.session_state.last_deleted = None
@@ -1158,24 +1158,41 @@ def _queue_send():
 mic_clicked = False
 with st.container(key="composer"):
 
-    if st.session_state.get("show_voice"):
-        with st.container(key="voice_box"):
-            if hasattr(st, "audio_input"):
-                audio = st.audio_input("Запись", key=f"audio_rec_{st.session_state.up_nonce}",
-                                       label_visibility="collapsed")
+    if st.session_state.show_attach:
+        with st.container(key="attach_box"):
+            h1, h2 = st.columns([0.8, 0.2], vertical_alignment="center")
+            with h1:
+                st.markdown('<div class="panel-head"><span class="pdot" style="background:#6d5efc;"></span>Прикрепить файлы</div>', unsafe_allow_html=True)
+            with h2:
+                st.markdown('<div class="panel-close">', unsafe_allow_html=True)
+                if st.button("Свернуть", key="close_attach_btn", use_container_width=True):
+                    st.session_state.show_attach = False
+                    st.rerun()
+                st.markdown('</div>', unsafe_allow_html=True)
+            
+            up = st.file_uploader(
+                "Файлы",
+                type=["txt", "md", "py", "js", "html", "css", "json", "csv", "xml",
+                      "yaml", "yml", "log", "pdf", "docx", "xlsx", "xls",
+                      "jpg", "jpeg", "png", "webp", "bmp"],
+                accept_multiple_files=True,
+                key=f"file_up_{st.session_state.up_nonce}",
+                label_visibility="collapsed",
+            )
+            
+            if up:
+                total_size = sum(len(f.getvalue()) for f in up)
+                if total_size > 20 * 1024 * 1024:
+                    st.error("Суммарный размер файлов больше 20 МБ")
+                    st.session_state.pending_files = []
+                else:
+                    st.session_state.pending_files = up
             else:
-                audio = st.file_uploader("Аудио WAV", type=["wav"],
-                                         key=f"audio_rec_{st.session_state.up_nonce}",
-                                         label_visibility="collapsed")
-            if audio is not None:
-                st.session_state.pending_audio = audio
-                st.markdown('<div class="voice-ok">● Запись готова — нажмите стрелку</div>', unsafe_allow_html=True)
-            else:
-                st.session_state.pending_audio = None
-
+                st.session_state.pending_files = []
+                st.caption("Можно выбрать до 5 файлов (PDF · Word · Excel · TXT · код · фото) — до 20 МБ")
     chips = []
-    if st.session_state.pending_file is not None:
-        chips.append(("chip_file", f"{st.session_state.pending_file.name}  ✕", "file"))
+    if st.session_state.pending_files is not None:
+        chips.append(("chip_file", f"{st.session_state.pending_files.name}  ✕", "file"))
     if st.session_state.pending_audio is not None:
         chips.append(("chip_audio", "Голосовое готово  ✕", "audio"))
     detach = None
@@ -1204,12 +1221,12 @@ with st.container(key="composer"):
             if up is not None:
                 if len(up.getvalue()) / (1024 * 1024) > 10:
                     st.error("Файл больше 10 МБ")
-                    st.session_state.pending_file = None
+                    st.session_state.pending_files = None
                 else:
-                    st.session_state.pending_file = up
+                    st.session_state.pending_files = up
                     _store_table_if_any(up)
             else:
-                st.session_state.pending_file = None
+                st.session_state.pending_files = None
 
     with c_text:
         if _worker["running"]:
@@ -1256,7 +1273,7 @@ if logo_nav_clicked or logo_side_clicked:
     st.rerun()
 
 if detach == "file":
-    st.session_state.pending_file = None
+    st.session_state.pending_files = None
     _clear_table()
     st.session_state.up_nonce += 1
     st.rerun()
@@ -1303,35 +1320,50 @@ if st.session_state.pop("send_now", False):
             else:
                 st.toast(t or "Не удалось распознать голос")
 
-    if st.session_state.pending_file is not None:
-        fname = st.session_state.pending_file.name
-        if fname.lower().endswith((".jpg", ".jpeg", ".png", ".webp", ".bmp")):
-            image_bytes = st.session_state.pending_file.getvalue()
-        else:
-            file_text = extract_text_from_file(st.session_state.pending_file)
+    file_texts = []
+    image_bytes_list = []
+    filenames = []
 
-    if not text and not file_text and image_bytes is None:
-        st.toast("Введите сообщение, прикрепите файл/фото или запишите голос")
+    if st.session_state.pending_files:
+        for f in st.session_state.pending_files:
+            fname = f.name
+            filenames.append(fname)
+            if fname.lower().endswith((".jpg", ".jpeg", ".png", ".webp", ".bmp")):
+                image_bytes_list.append(f.getvalue())
+            else:
+                extracted = extract_text_from_file(f)
+                if extracted and not extracted.startswith(("⚠️", "❌", "Ошибка")):
+                    file_texts.append(extracted)
+                else:
+                    st.toast(f"Ошибка в файле {fname}: {extracted}")
+
+    if not text and not file_texts and not image_bytes_list:
+        st.toast("Введите сообщение, прикрепите файлы/фото или запишите голос")
     elif _worker["running"]:
         st.toast("Подождите — ассистент ещё отвечает на предыдущий вопрос")
     else:
-        if image_bytes is not None:
+        if image_bytes_list:
             display = text if text else "Что изображено на фото?"
             full = display
             st.session_state.pending_image = {
                 "chat_id": st.session_state.current_chat_id,
-                "bytes": image_bytes,
-                "name": fname,
+                "bytes": image_bytes_list[0],
+                "name": filenames[0],
             }
         else:
-            display = text if text else "Проанализируй прикреплённый файл"
-            full = f"{display}\n\n[Содержимое файла {fname}]\n{file_text}" if file_text else display
+            display = text if text else f"Проанализируй прикреплённые файлы ({len(filenames)})"
+            all_files_text = "\n\n".join(file_texts)
+            if len(all_files_text) > 15000:
+                all_files_text = all_files_text[:15000] + "\n\n… [файлы обрезаны для экономии контекста]"
+            full = f"{display}\n\n[Содержимое файлов]\n{all_files_text}" if all_files_text else display
+        
         if st.session_state.get("tts_playing"):
             _render_speech_stop()
             st.session_state.tts_playing = False
-        queue_user_message(display, full=full, attachment=fname)
+        
+        queue_user_message(display, full=full, attachment=", ".join(filenames))
         log_event(st.session_state.username, "message", (display or "")[:120])
-        st.session_state.pending_file = None
+        st.session_state.pending_files = []
         st.session_state.pending_audio = None
         st.session_state.show_voice = False
         st.session_state.up_nonce += 1
