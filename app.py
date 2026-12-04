@@ -153,14 +153,21 @@ def _clear_table():
 
 
 def _store_table_if_any(fileobj):
-    """Если загруженный файл — таблица, сохраняет её байты для analyze_data."""
+    """Если файл — таблица, сохраняет её байты для analyze_data."""
     name = (fileobj.name or "").lower()
     if name.endswith(_TABLE_EXTS):
         st.session_state._table_bytes = fileobj.getvalue()
         st.session_state._table_name = fileobj.name
         st.session_state._table_chat_id = st.session_state.current_chat_id
-    else:
-        _clear_table()
+
+
+def _normalize_pending_files(value) -> list:
+    """Приводит pending_files к списку: None → [], одиночный файл → [файл]."""
+    if not value:
+        return []
+    if isinstance(value, list):
+        return list(value)
+    return [value]
 
 
 def export_txt(user, chat_id):
@@ -493,7 +500,7 @@ def start_fresh_chat():
     cid = create_new_chat(st.session_state.username)
     st.session_state.current_chat_id = cid
     st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
-    st.session_state.pending_files = None
+    st.session_state.pending_files = []
     st.session_state.pending_audio = None
     st.session_state.pending_answer = False
     st.session_state.show_voice = False
@@ -508,7 +515,7 @@ def open_chat_by_id(chat_id):
     if chat:
         st.session_state.current_chat_id = chat["id"]
         st.session_state.messages = chat["messages"]
-        st.session_state.pending_files = None
+        st.session_state.pending_files = []
         st.session_state.pending_audio = None
         st.session_state.pending_answer = False
         st.session_state.show_voice = False
@@ -528,6 +535,8 @@ if "messages" not in st.session_state:
     st.session_state.messages = []
 if "pending_files" not in st.session_state:
     st.session_state.pending_files = []
+if "show_attach" not in st.session_state:
+    st.session_state.show_attach = False
 if "pending_audio" not in st.session_state:
     st.session_state.pending_audio = None
 if "show_voice" not in st.session_state:
@@ -927,7 +936,7 @@ with st.sidebar:
             st.session_state.username = ""
             st.session_state.current_chat_id = None
             st.session_state.messages = []
-            st.session_state.pending_files = None
+            st.session_state.pending_files = []
             st.session_state.pending_audio = None
             st.session_state.pending_answer = False
             st.session_state.last_deleted = None
@@ -1156,8 +1165,10 @@ def _queue_send():
 
 
 mic_clicked = False
+detach, detach_idx = None, None
 with st.container(key="composer"):
 
+    # ---------- Панель прикрепления файлов (открывается кнопкой ＋) ----------
     if st.session_state.show_attach:
         with st.container(key="attach_box"):
             h1, h2 = st.columns([0.8, 0.2], vertical_alignment="center")
@@ -1169,39 +1180,56 @@ with st.container(key="composer"):
                     st.session_state.show_attach = False
                     st.rerun()
                 st.markdown('</div>', unsafe_allow_html=True)
-            
-            up = st.file_uploader(
+
+            up_multi = st.file_uploader(
                 "Файлы",
                 type=["txt", "md", "py", "js", "html", "css", "json", "csv", "xml",
                       "yaml", "yml", "log", "pdf", "docx", "xlsx", "xls",
                       "jpg", "jpeg", "png", "webp", "bmp"],
                 accept_multiple_files=True,
-                key=f"file_up_{st.session_state.up_nonce}",
+                # Уникальный ключ: раньше дублировал file_up_{nonce} — Streamlit падал
+                key=f"attach_up_{st.session_state.up_nonce}",
                 label_visibility="collapsed",
             )
-            
-            if up:
-                total_size = sum(len(f.getvalue()) for f in up)
+            if up_multi:
+                files = list(up_multi)
+                if len(files) > 5:
+                    st.error("Можно прикрепить не более 5 файлов — лишние отброшены")
+                    files = files[:5]
+                total_size = sum(len(f.getvalue()) for f in files)
                 if total_size > 20 * 1024 * 1024:
-                    st.error("Суммарный размер файлов больше 20 МБ")
-                    st.session_state.pending_files = []
+                    st.error("Суммарный размер файлов больше 20 МБ — уберите лишние")
+                    st.session_state.pending_files = files
                 else:
-                    st.session_state.pending_files = up
+                    st.session_state.pending_files = files
+                    # Таблица для analyze_data: если среди файлов есть таблица —
+                    # берём последнюю (одна таблица на чат — так работает analyze_data)
+                    table_found = False
+                    for f in files:
+                        if (f.name or "").lower().endswith(_TABLE_EXTS):
+                            _store_table_if_any(f)
+                            table_found = True
+                    if not table_found:
+                        _clear_table()
+                st.caption(f"Прикреплено: {len(st.session_state.pending_files)} · "
+                           f"{sum(len(f.getvalue()) for f in st.session_state.pending_files) / (1024 * 1024):.1f} МБ")
             else:
                 st.session_state.pending_files = []
                 st.caption("Можно выбрать до 5 файлов (PDF · Word · Excel · TXT · код · фото) — до 20 МБ")
+
+    # ---------- Чипы прикреплённого ----------
     chips = []
-    if st.session_state.pending_files is not None:
-        chips.append(("chip_file", f"{st.session_state.pending_files.name}  ✕", "file"))
+    pending_files = _normalize_pending_files(st.session_state.pending_files)
+    for fi, f in enumerate(pending_files):
+        chips.append((f"chip_file_{fi}", f"{f.name}  ✕", "file", fi))
     if st.session_state.pending_audio is not None:
-        chips.append(("chip_audio", "Голосовое готово  ✕", "audio"))
-    detach = None
+        chips.append(("chip_audio", "Голосовое готово  ✕", "audio", None))
     if chips:
         chip_cols = st.columns(len(chips))
-        for col, (key, label, kind) in zip(chip_cols, chips):
+        for col, (key, label, kind, idx) in zip(chip_cols, chips):
             with col:
                 if st.button(label, key=key, help="Открепить"):
-                    detach = kind
+                    detach, detach_idx = kind, idx
 
     # Порядок: ＋ · поле · Авто · ↑ · 🎙 — правый кластер прижат правее
     c_plus, c_text, c_mode, c_send, c_mic = st.columns(
@@ -1210,23 +1238,12 @@ with st.container(key="composer"):
 
     with c_plus:
         with st.container(key="plus_up"):
-            up = st.file_uploader(
-                "Файл",
-                type=["txt", "md", "py", "js", "html", "css", "json", "csv", "xml",
-                      "yaml", "yml", "log", "pdf", "docx", "xlsx", "xls",
-                      "jpg", "jpeg", "png", "webp", "bmp"],
-                key=f"file_up_{st.session_state.up_nonce}",
-                label_visibility="collapsed",
-            )
-            if up is not None:
-                if len(up.getvalue()) / (1024 * 1024) > 10:
-                    st.error("Файл больше 10 МБ")
-                    st.session_state.pending_files = None
-                else:
-                    st.session_state.pending_files = up
-                    _store_table_if_any(up)
-            else:
-                st.session_state.pending_files = None
+            # Кнопка открывает/закрывает панель прикрепления —
+            # второй загрузчик здесь убран: дублировал ключ виджета
+            if st.button("＋", key="btn_attach",
+                         help="Прикрепить файлы" if not st.session_state.show_attach else "Скрыть панель файлов"):
+                st.session_state.show_attach = not st.session_state.show_attach
+                st.rerun()
 
     with c_text:
         if _worker["running"]:
@@ -1273,8 +1290,16 @@ if logo_nav_clicked or logo_side_clicked:
     st.rerun()
 
 if detach == "file":
-    st.session_state.pending_files = None
-    _clear_table()
+    # Убираем один файл по индексу (или все, если индекс не передан)
+    files = _normalize_pending_files(st.session_state.pending_files)
+    if detach_idx is not None and 0 <= detach_idx < len(files):
+        removed = files.pop(detach_idx)
+        st.session_state.pending_files = files
+        if (removed.name or "").lower().endswith(_TABLE_EXTS):
+            _clear_table()
+    else:
+        st.session_state.pending_files = []
+        _clear_table()
     st.session_state.up_nonce += 1
     st.rerun()
 if detach == "audio":
@@ -1288,7 +1313,6 @@ if mic_clicked:
 
 if st.session_state.pop("send_now", False):
     text = (st.session_state.get(f"user_text_{st.session_state.up_nonce}") or "").strip()
-    fname, file_text, image_bytes = None, None, None
 
     # Лимит частоты сообщений на пользователя
     if not _msg_rate_ok():
@@ -1324,18 +1348,17 @@ if st.session_state.pop("send_now", False):
     image_bytes_list = []
     filenames = []
 
-    if st.session_state.pending_files:
-        for f in st.session_state.pending_files:
-            fname = f.name
-            filenames.append(fname)
-            if fname.lower().endswith((".jpg", ".jpeg", ".png", ".webp", ".bmp")):
-                image_bytes_list.append(f.getvalue())
+    for f in _normalize_pending_files(st.session_state.pending_files):
+        fname = f.name
+        filenames.append(fname)
+        if fname.lower().endswith((".jpg", ".jpeg", ".png", ".webp", ".bmp")):
+            image_bytes_list.append(f.getvalue())
+        else:
+            extracted = extract_text_from_file(f)
+            if extracted and not extracted.startswith(("⚠️", "❌", "Ошибка")):
+                file_texts.append(f"[Файл: {fname}]\n{extracted}")
             else:
-                extracted = extract_text_from_file(f)
-                if extracted and not extracted.startswith(("⚠️", "❌", "Ошибка")):
-                    file_texts.append(extracted)
-                else:
-                    st.toast(f"Ошибка в файле {fname}: {extracted}")
+                st.toast(f"Не удалось прочитать {fname}")
 
     if not text and not file_texts and not image_bytes_list:
         st.toast("Введите сообщение, прикрепите файлы/фото или запишите голос")
@@ -1345,6 +1368,9 @@ if st.session_state.pop("send_now", False):
         if image_bytes_list:
             display = text if text else "Что изображено на фото?"
             full = display
+            if len(image_bytes_list) > 1:
+                full = (f"{display}\n\n(Прикреплено изображений: {len(image_bytes_list)} — "
+                        f"анализирую первое: {filenames[0]})")
             st.session_state.pending_image = {
                 "chat_id": st.session_state.current_chat_id,
                 "bytes": image_bytes_list[0],
@@ -1356,11 +1382,11 @@ if st.session_state.pop("send_now", False):
             if len(all_files_text) > 15000:
                 all_files_text = all_files_text[:15000] + "\n\n… [файлы обрезаны для экономии контекста]"
             full = f"{display}\n\n[Содержимое файлов]\n{all_files_text}" if all_files_text else display
-        
+
         if st.session_state.get("tts_playing"):
             _render_speech_stop()
             st.session_state.tts_playing = False
-        
+
         queue_user_message(display, full=full, attachment=", ".join(filenames))
         log_event(st.session_state.username, "message", (display or "")[:120])
         st.session_state.pending_files = []
