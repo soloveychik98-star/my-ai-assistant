@@ -384,9 +384,12 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
 }
 [class*="st-key-chip_"] button:hover { background: #fde8e8 !important; border-color: rgba(220,38,38,.35) !important; color: var(--danger) !important; }
 
-/* Ряд действий под ответом: выровнен по ширине пузыря ассистента */
-.st-key-actions_row { margin-left: 40px; width: calc(78% - 40px); }
+/* Ряд действий под ответом: выровнен по ширине пузыря ассистента.
+   Пузырь начинается с отступа 40px (аватар 30px + зазор 10px) и занимает
+   до 78% ширины колонки — ряд повторяет оба края точно. */
+[class*="st-key-actions_row_"] { margin-left: 40px; width: 78%; }
 .st-key-actions_row [data-testid="stHorizontalBlock"] { gap: 8px; align-items: center; }
+[class*="st-key-actions_row_"] [data-testid="stHorizontalBlock"] { gap: 8px; align-items: center; }
 
 /* Реакции, быстрые действия, озвучка и сохранение в базу — единый ряд */
 [class*="st-key-rlike_"] button, [class*="st-key-rdis_"] button,
@@ -443,7 +446,7 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
     .st-key-mode_wrap button p { font-size: 11px !important; white-space: nowrap; }
     .st-key-composer [data-testid="stTextInputRootElement"] { height: 36px !important; }
     .st-key-composer [data-testid="stTextInput"] input { font-size: 14px !important; height: 34px !important; }
-    .st-key-actions_row { margin-left: 0; width: 100%; }
+    [class*="st-key-actions_row_"] { margin-left: 0; width: 100%; }
     [data-testid="stHorizontalBlock"]:has([class*="st-key-rlike_"]) { flex-wrap: wrap; row-gap: 4px; }
     .bubble { max-width: 88%; }
 }
