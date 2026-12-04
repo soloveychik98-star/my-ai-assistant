@@ -74,6 +74,7 @@ GIGACHAT_SCOPES = ("GIGACHAT_API_PERS", "GIGACHAT_API_CORP")
 
 CHAT_URL = "https://api.giga.chat/v1/chat/completions"
 FILES_BASE = "https://gigachat.devices.sberbank.ru/api/v1/files"
+ANALYZE_CHAT_URL = "https://gigachat.devices.sberbank.ru/api/v1/chat/completions"
 
 RETRY_DELAYS = (2, 4, 8)      # паузы между попытками, сек
 TOOL_RESULT_MAX = 6000        # максимум символов в результате инструмента для контекста
@@ -1291,7 +1292,7 @@ def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
             "max_tokens": 1500,
         }
         r = _post_with_retries(
-            CHAT_URL,
+            ANALYZE_CHAT_URL,
             headers={
                 "Content-Type": "application/json",
                 "Accept": "application/json",
