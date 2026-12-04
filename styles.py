@@ -692,7 +692,6 @@ CSS_EXTRAS = """
 .st-key-voice_box [data-testid="stAudioInput"] small { display: none !important; }
 
 /* Кнопки экспорта в сайдбаре — под общий стиль */
-.st-key-logo_side_btn ~ div [data-testid="stDownloadButton"] button,
 [data-testid="stSidebar"] [data-testid="stDownloadButton"] button {
     background: transparent !important;
     border: 1px solid var(--line) !important;
@@ -703,6 +702,23 @@ CSS_EXTRAS = """
 [data-testid="stSidebar"] [data-testid="stDownloadButton"] button:hover {
     border-color: var(--violet) !important;
     color: var(--ink) !important;
+}
+
+/* Иконки-поповеры инструментов в сайдбаре */
+.st-key-side_clean button, .st-key-side_settings button, .st-key-side_export button {
+    background: transparent !important;
+    border: 1px solid var(--line) !important;
+    border-radius: 10px !important;
+    color: var(--muted) !important;
+    font-size: 16px !important;
+    min-height: 40px !important;
+    width: 100% !important;
+    padding: 0 !important;
+}
+.st-key-side_clean button:hover, .st-key-side_settings button:hover, .st-key-side_export button:hover {
+    border-color: rgba(109,94,252,.45) !important;
+    color: var(--ink) !important;
+    background: rgba(109,94,252,.10) !important;
 }
 </style>
 """
