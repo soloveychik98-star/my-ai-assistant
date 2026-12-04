@@ -701,9 +701,8 @@ CSS_EXTRAS = """
     font-weight: 600;
 }
 [data-testid="stSidebar"] [data-testid="stDownloadButton"] button:hover {
-    border-color: var(--accent) !important;
+    border-color: var(--violet) !important;
     color: var(--ink) !important;
 }
 </style>
 """
-
