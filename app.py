@@ -1143,8 +1143,10 @@ def page_chat():
 
 # ============================== СТРАНИЦЫ И НАВИГАЦИЯ ==============================
 page_chat_obj = st.Page(page_chat, title="Чат", icon="💬", default=True)
-page_metrics_obj = st.Page(render_metrics_page, title="Метрики", icon="📊")
-page_kb_obj = st.Page(render_kb_page, title="База знаний", icon="🗂")
+page_metrics_obj = st.Page(render_metrics_page, title="Метрики",
+                           icon="📊", url_path="metrics")
+page_kb_obj = st.Page(render_kb_page, title="База знаний",
+                      icon="🗂", url_path="kb")
 
 try:
     nav = st.navigation([page_chat_obj, page_metrics_obj, page_kb_obj])
