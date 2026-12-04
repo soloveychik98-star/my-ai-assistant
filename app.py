@@ -39,12 +39,14 @@ if st.session_state.theme == "Тёмная":
 
 def _render_sidebar_opener():
     """Плавающая кнопка ☰ — единственный переключатель сайдбара.
-    Нативные стрелки Streamlit прячутся и CSS'ом, и из этого скрипта (по testid
-    и aria-label — точные имена различаются между версиями), но остаются в DOM,
-    поэтому доступны программному клику. ☰ — переключатель: закрыт → открыть
-    (CSS-форс: класс на body снимает transform и возвращает ширину),
-    открыт → закрыть. Состояние определяется по реальной геометрии:
-    свёрнутый сайдбар остаётся в DOM, но уезжает влево через transform."""
+    Нативные стрелки Streamlit прячутся и CSS'ом, и из этого скрипта, но
+    остаются в DOM. ☰ — переключатель. Открытие — CSS-форсом: сайдбар
+    переводится в position:fixed-оверлей с гарантированной шириной 290px —
+    это не зависит от того, какую ширину Streamlit назначил свёрнутому
+    сайдбару (при сворачивании она уходит в 0, поэтому «открытие» через
+    transform без явной ширины даёт сайдбар размером 0x0). Закрытие снимает
+    оверлей, страница возвращается в исходное состояние.
+    Состояние определяется по реальной геометрии (bounding rect)."""
     js = """<html><body style="margin:0"><script>try{
 var P=window.parent||window,D=P.document;
 var OPEN_BTN='ai-sb-opener',STYLE='ai-sb-style';
@@ -60,7 +62,7 @@ function injectStyles(){
   if(D.getElementById(STYLE))return;
   var s=D.createElement('style');s.id=STYLE;
   s.textContent=
-    'body.ai-sb-force section[data-testid=stSidebar]{display:flex!important;visibility:visible!important;opacity:1!important;transform:none!important;margin-left:0!important;left:0!important;position:relative!important;}'+
+    'body.ai-sb-force section[data-testid=stSidebar]{position:fixed!important;top:0!important;left:0!important;height:100vh!important;width:290px!important;min-width:290px!important;max-width:290px!important;display:flex!important;visibility:visible!important;opacity:1!important;transform:none!important;margin:0!important;z-index:999990!important;box-shadow:6px 0 30px rgba(28,27,34,.18)!important;overflow-y:auto!important;}'+
     'body.ai-sb-hide section[data-testid=stSidebar]{transform:translateX(-105%)!important;visibility:hidden!important;}';
   D.head.appendChild(s);
 }
