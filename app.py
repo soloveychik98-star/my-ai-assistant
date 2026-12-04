@@ -38,14 +38,13 @@ if st.session_state.theme == "Тёмная":
 
 
 def _render_sidebar_opener():
-    """Плавающая кнопка ☰ — единственный контрол сайдбара.
-    Нативные стрелки Streamlit спрятаны CSS'ом, но остаются в DOM, поэтому
-    доступны программному клику. ☰ — переключатель: закрыт → открыть,
-    открыт → закрыть. Открытие — CSS-форсом (класс на body снимает transform
-    и возвращает ширину), закрытие — снятием форса либо нативным кликом
-    по кнопке в шапке сайдбара, с CSS-скрытием как последним рубежом.
-    Состояние определяется по реальной геометрии: свёрнутый сайдбар остаётся
-    в DOM шириной 290px, но уезжает влево через transform."""
+    """Плавающая кнопка ☰ — единственный переключатель сайдбара.
+    Нативные стрелки Streamlit прячутся и CSS'ом, и из этого скрипта (по testid
+    и aria-label — точные имена различаются между версиями), но остаются в DOM,
+    поэтому доступны программному клику. ☰ — переключатель: закрыт → открыть
+    (CSS-форс: класс на body снимает transform и возвращает ширину),
+    открыт → закрыть. Состояние определяется по реальной геометрии:
+    свёрнутый сайдбар остаётся в DOM, но уезжает влево через transform."""
     js = """<html><body style="margin:0"><script>try{
 var P=window.parent||window,D=P.document;
 var OPEN_BTN='ai-sb-opener',STYLE='ai-sb-style';
@@ -61,18 +60,52 @@ function injectStyles(){
   if(D.getElementById(STYLE))return;
   var s=D.createElement('style');s.id=STYLE;
   s.textContent=
-    'body.ai-sb-force section[data-testid=stSidebar]{display:flex!important;visibility:visible!important;opacity:1!important;transform:none!important;min-width:290px!important;max-width:290px!important;margin-left:0!important;left:0!important;position:relative!important;}'+
+    'body.ai-sb-force section[data-testid=stSidebar]{display:flex!important;visibility:visible!important;opacity:1!important;transform:none!important;margin-left:0!important;left:0!important;position:relative!important;}'+
     'body.ai-sb-hide section[data-testid=stSidebar]{transform:translateX(-105%)!important;visibility:hidden!important;}';
   D.head.appendChild(s);
 }
+function hideNative(){
+  // Прячем любые нативные контролы сайдбара по testid и aria-label:
+  // точные имена testid различаются между версиями Streamlit.
+  // display:none не мешает программному .click() — ☰ по-прежнему дёргает их.
+  var nodes=D.querySelectorAll('[data-testid],button');
+  for(var i=0;i<nodes.length;i++){
+    var e=nodes[i];
+    if(e.id&&e.id.indexOf('ai-sb-')===0)continue;
+    var id=(e.getAttribute('data-testid')||'').toLowerCase();
+    var l=((e.getAttribute('aria-label')||'')+' '+(e.title||'')).toLowerCase();
+    var hit=false;
+    if(id.indexOf('sidebar')>=0&&/control|collaps|expand/.test(id))hit=true;
+    if(l.indexOf('sidebar')>=0&&/collaps|expand|открыть|скрыть|закрыть/.test(l))hit=true;
+    if(hit&&e.style.display!=='none'){e.style.setProperty('display','none','important');}
+  }
+}
 function nativeSidebarBtn(){
-  var sb=sbEl();if(!sb)return null;
-  var btns=sb.querySelectorAll('button');
+  var btns=D.querySelectorAll('button,[data-testid]');
   for(var i=0;i<btns.length;i++){
-    var l=((btns[i].getAttribute('aria-label')||'')+' '+(btns[i].title||'')).toLowerCase();
-    if(l.indexOf('sidebar')>=0||l.indexOf('collapse')>=0||l.indexOf('close')>=0||l.indexOf('закр')>=0)return btns[i];
+    var e=btns[i];
+    if(e.id&&e.id.indexOf('ai-sb-')===0)continue;
+    var id=(e.getAttribute('data-testid')||'').toLowerCase();
+    var l=((e.getAttribute('aria-label')||'')+' '+(e.title||'')).toLowerCase();
+    if(id.indexOf('sidebar')>=0&&/control|collaps|expand/.test(id))return e;
+    if(l.indexOf('sidebar')>=0&&/collaps|expand/.test(l))return e;
   }
   return null;
+}
+function mkBtn(){
+  var b=D.createElement('button');b.id=OPEN_BTN;b.innerHTML='☰';
+  b.style.cssText='position:fixed;top:10px;left:10px;z-index:2147483000;width:40px;height:40px;min-height:40px;border-radius:12px;border:1px solid #e9e6f2;background:#ffffff;color:#1c1b22;font-size:20px;line-height:1;cursor:pointer;box-shadow:0 2px 10px rgba(28,27,34,.16);';
+  b.onmouseenter=function(){b.style.background='#ece9ff';};
+  b.onmouseleave=function(){
+    var bg=D.defaultView.getComputedStyle(D.body).backgroundColor||'';
+    if(bg.indexOf('20, 19, 26')>=0||bg.indexOf('20,19,26')>=0||bg.indexOf('#14131a')>=0){
+      b.style.background='#1e1c26';b.style.color='#ece9f4';b.style.borderColor='#2e2b3a';
+    }else{
+      b.style.background='#ffffff';b.style.color='#1c1b22';b.style.borderColor='#e9e6f2';
+    }
+  };
+  D.body.appendChild(b);
+  return b;
 }
 function openSidebar(){
   injectStyles();
@@ -89,22 +122,9 @@ function closeSidebar(){
 function toggleSidebar(){if(isOpen())closeSidebar();else openSidebar();}
 function ensure(){
   var b=D.getElementById(OPEN_BTN);
-  if(!b){
-    b=D.createElement('button');b.id=OPEN_BTN;b.innerHTML='☰';
-    b.style.cssText='position:fixed;top:10px;left:10px;z-index:2147483000;width:40px;height:40px;min-height:40px;border-radius:12px;border:1px solid #e9e6f2;background:#ffffff;color:#1c1b22;font-size:20px;line-height:1;cursor:pointer;box-shadow:0 2px 10px rgba(28,27,34,.16);';
-    b.onmouseenter=function(){b.style.background='#ece9ff';};
-    b.onmouseleave=function(){
-      var bg=D.defaultView.getComputedStyle(D.body).backgroundColor||'';
-      if(bg.indexOf('20, 19, 26')>=0||bg.indexOf('20,19,26')>=0||bg.indexOf('#14131a')>=0){
-        b.style.background='#1e1c26';b.style.color='#ece9f4';b.style.borderColor='#2e2b3a';
-      }else{
-        b.style.background='#ffffff';b.style.color='#1c1b22';b.style.borderColor='#e9e6f2';
-      }
-    };
-    b.onclick=toggleSidebar;
-    D.body.appendChild(b);
-  }
+  if(!b){b=mkBtn();b.onclick=toggleSidebar;}
   b.style.display='block';
+  hideNative();
 }
 injectStyles();
 setInterval(ensure,400);
