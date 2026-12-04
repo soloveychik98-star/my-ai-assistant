@@ -184,7 +184,6 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .bubble th, .bubble td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; }
 .bubble th { background: #f1eefc; font-weight: 700; }
 .bubble tr:nth-child(even) td { background: #faf9ff; }
-/* Ссылки (в т.ч. длинные URL в «Источниках») должны переноситься красиво */
 .bubble a { color: #4f46e5; overflow-wrap: anywhere; }
 
 .welcome-wrap { text-align: center; }
@@ -237,57 +236,46 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .st-key-composer [data-testid="stTextInput"] input { font-size: 15px !important; color: var(--ink); height: 40px !important; width: 100% !important; }
 .st-key-composer [data-testid="stTextInput"] input::placeholder { color: #9a97a8; }
 
-/* ---------- Панель прикрепления файлов (открывается кнопкой ＋) ---------- */
-.st-key-attach_box {
-    background: #faf9ff; border: 1px solid var(--line); border-radius: 16px;
-    padding: 12px 14px; margin-bottom: 8px;
-}
-.panel-head {
-    display: flex; align-items: center; gap: 8px;
-    font-size: 13px; font-weight: 700; color: var(--ink); margin: 2px 0 8px 0;
-}
-.pdot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
-.panel-close button {
-    background: transparent !important; border: none !important;
-    color: var(--muted) !important; font-size: 12.5px !important;
-    padding: 4px 8px !important; min-height: 0 !important; border-radius: 8px !important;
-}
-.panel-close button:hover { background: #f1eefc !important; color: #4f46e5 !important; }
-
-/* Компактный мульти-загрузчик в панели: дропзону прячем, кнопку оформляем пилюлей */
-.st-key-attach_box [data-testid="stFileUploader"] { margin: 0 !important; }
-.st-key-attach_box [data-testid="stFileUploaderDropzone"] {
-    border: none !important; background: transparent !important;
-    padding: 0 !important; min-height: 0 !important; box-shadow: none !important;
-}
-.st-key-attach_box [data-testid="stFileUploaderDropzone"] svg { display: none !important; }
-.st-key-attach_box [data-testid="stFileUploaderDropzoneInstructions"] { display: none !important; }
-.st-key-attach_box [data-testid="stFileUploaderDropzone"] small { display: none !important; }
-.st-key-attach_box [data-testid="stFileUploaderDropzone"] button {
-    background: linear-gradient(135deg, #6d5efc, #c026d3) !important;
-    color: #fff !important; border: none !important; border-radius: 10px !important;
-    padding: 8px 18px !important; font-weight: 600 !important; font-size: 13px !important;
-    box-shadow: 0 2px 8px rgba(109,94,252,.25) !important;
-    min-height: 0 !important;
-}
-.st-key-attach_box [data-testid="stFileUploaderDropzone"] button:hover { filter: brightness(1.08); }
-/* Список выбранных файлов — компактные строки вместо карточек */
-.st-key-attach_box [data-testid="stFileUploaderFile"] {
-    background: #f6f5fb !important; border: 1px solid var(--line) !important;
-    border-radius: 10px !important; padding: 4px 8px !important; margin-top: 6px !important;
-}
-
-/* Кнопка «＋» в композере — открывает/закрывает панель прикрепления */
-.st-key-plus_up button {
+/* ＋ = зона загрузки: клик открывает проводник напрямую.
+   Трюк: font-size:0 на дропзоне схлопывает ПРЯМЫЕ текстовые узлы («Upload», счётчик),
+   вложенные элементы прячем через visibility, а «＋» рисуем через ::before
+   со своим размером шрифта. Дропзона остаётся кликабельной — это label с input[type=file]. */
+.st-key-plus_up [data-testid="stFileUploader"] { margin: 0 !important; }
+.st-key-plus_up [data-testid="stFileUploaderFileList"] { display: none !important; }
+.st-key-plus_up [data-testid="stFileUploaderDropzone"] {
     width: 42px !important; height: 42px !important;
     min-height: 42px !important; max-height: 42px !important;
-    padding: 0 !important; border-radius: 50% !important; border: none !important;
-    background: #f2f0f7 !important; color: #3c3a46 !important;
+    padding: 0 !important; border-radius: 50% !important;
+    background: #f2f0f7 !important; border: none !important; box-shadow: none !important;
+    font-size: 0 !important; line-height: 0 !important; color: transparent !important;
     display: flex !important; align-items: center !important; justify-content: center !important;
-    margin: 0 auto !important; font-size: 19px !important; font-weight: 600 !important;
-    cursor: pointer !important;
+    overflow: hidden !important;
 }
-.st-key-plus_up button:hover { background: #e9e6f2 !important; transform: translateY(-1px); }
+.st-key-plus_up [data-testid="stFileUploaderDropzone"] * {
+    visibility: hidden !important;
+    margin: 0 !important; padding: 0 !important;
+}
+.st-key-plus_up [data-testid="stFileUploaderDropzone"]::before {
+    content: "+" !important;
+    font-size: 24px !important; font-weight: 500 !important; line-height: 1 !important;
+    color: #3c3a46 !important;
+    visibility: visible !important;
+    display: flex !important; align-items: center !important; justify-content: center !important;
+    width: 100% !important; height: 100% !important;
+}
+.st-key-plus_up [data-testid="stFileUploaderDropzone"]:hover { background: #e9e6f2 !important; }
+
+/* Рекордер голосового: на всю ширину композера, отдельным рядом над кнопками */
+.st-key-audio_wrap { margin: 2px 0 6px 0; }
+.st-key-audio_wrap [data-testid="stAudioInput"] {
+    background: #faf9ff !important;
+    border: 1.5px dashed #cfc9e8 !important;
+    border-radius: 12px !important;
+    padding: 4px 8px !important;
+    width: 100% !important;
+    min-height: 0 !important;
+}
+.st-key-audio_wrap [data-testid="stAudioInput"] small { display: none !important; }
 
 /* Круглые кнопки композера (микрофон, отправка, стоп) */
 .st-key-mic_wrap button,
@@ -318,7 +306,6 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
     -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.7'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%2019V5'/%3E%3Cpath%20d='M5%2012l7-7%207%207'/%3E%3C/svg%3E");
     mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.7'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%2019V5'/%3E%3Cpath%20d='M5%2012l7-7%207%207'/%3E%3C/svg%3E");
 }
-/* Стоп: сплошной красный круг с белым скруглённым квадратом — читается мгновенно */
 .st-key-stop_wrap button::before {
     width: 13px; height: 13px; border-radius: 3px;
 }
@@ -354,7 +341,7 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
 .st-key-mode_menu [class*="st-key-mode_on_"] button { color: #4f46e5 !important; font-weight: 700 !important; background: #ece9ff !important; }
 .st-key-mode_menu [class*="st-key-mode_on_"] button::after { content: "✓"; margin-left: 10px; font-weight: 700; }
 
-/* Зона голосовой записи */
+/* Зона голосовой записи (запасная — если рекордер рендерится вне композера) */
 .st-key-voice_box { background: #faf9ff; border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; margin-bottom: 8px; }
 .st-key-voice_box [data-testid="stAudioInput"] { background: #fff; border: 1.5px dashed #cfc9e8; border-radius: 12px; padding: 6px 10px; }
 .voice-ok { color: var(--success); font-size: 12.5px; font-weight: 600; margin-top: 6px; }
@@ -373,7 +360,6 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
     width: 13px; height: 13px; background: currentColor;
     -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-size: contain; mask-size: contain;
 }
-/* Префиксные селекторы: чипы файлов нумеруются (chip_file_0, chip_file_1, …) */
 [class*="st-key-chip_file"] button::before {
     -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M21.44%2011.05l-9.19%209.19a6%206%200%200%201-8.49-8.49l9.19-9.19a4%204%200%200%201%205.66%205.66l-9.2%209.19a2%202%200%200%201-2.83-2.83l8.49-8.48'/%3E%3C/svg%3E");
     mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M21.44%2011.05l-9.19%209.19a6%206%200%200%201-8.49-8.49l9.19-9.19a4%204%200%200%201%205.66%205.66l-9.2%209.19a2%202%200%200%201-2.83-2.83l8.49-8.48'/%3E%3C/svg%3E");
@@ -384,7 +370,11 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
 }
 [class*="st-key-chip_"] button:hover { background: #fde8e8 !important; border-color: rgba(220,38,38,.35) !important; color: var(--danger) !important; }
 
-/* Реакции, озвучка и сохранение в базу — единая компактная группа */
+/* Ряд действий под ответом: выровнен по ширине пузыря ассистента */
+.st-key-actions_row { margin-left: 40px; width: calc(78% - 40px); }
+.st-key-actions_row [data-testid="stHorizontalBlock"] { gap: 8px; align-items: center; }
+
+/* Реакции, быстрые действия, озвучка и сохранение в базу — единый ряд */
 [class*="st-key-rlike_"] button, [class*="st-key-rdis_"] button,
 [class*="st-key-tts_"] button, [class*="st-key-save_kb_"] button {
     background: transparent !important; border: none !important;
@@ -416,12 +406,10 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
     section[data-testid="stSidebar"] { min-width: min(320px, 86vw) !important; max-width: min(320px, 86vw) !important; }
     .st-key-topnav [data-testid="stColumn"] { flex: 1 1 auto !important; width: auto !important; min-width: 0 !important; }
     .st-key-topnav [data-testid="stColumn"]:has(.st-key-nav_meta_wrap) { display: none !important; }
-    /* Композер: один ряд без переноса. Колонки сжимаются, а не выталкиваются за экран */
     .st-key-composer [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: 5px !important; }
     .st-key-composer [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
         flex: 0 0 auto !important; width: auto !important; min-width: 0 !important;
     }
-    /* Поле ввода — единственная растягивающаяся колонка */
     .st-key-composer [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:nth-child(2) {
         flex: 1 1 0% !important; width: auto !important; min-width: 0 !important;
     }
@@ -436,15 +424,15 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
     .st-key-send_wrap button::before, .st-key-stop_wrap button::before {
         width: 15px !important; height: 15px !important;
     }
-    .st-key-plus_up button {
+    .st-key-plus_up [data-testid="stFileUploaderDropzone"] {
         width: 36px !important; height: 36px !important; min-height: 36px !important; max-height: 36px !important;
-        font-size: 16px !important;
     }
+    .st-key-plus_up [data-testid="stFileUploaderDropzone"]::before { font-size: 20px !important; }
     .st-key-mode_wrap button { height: 36px !important; padding: 0 3px !important; }
     .st-key-mode_wrap button p { font-size: 11px !important; white-space: nowrap; }
     .st-key-composer [data-testid="stTextInputRootElement"] { height: 36px !important; }
     .st-key-composer [data-testid="stTextInput"] input { font-size: 14px !important; height: 34px !important; }
-    /* Панель действий под ответом: на мобильном разрешаем перенос строк */
+    .st-key-actions_row { margin-left: 0; width: 100%; }
     [data-testid="stHorizontalBlock"]:has([class*="st-key-rlike_"]) { flex-wrap: wrap; row-gap: 4px; }
     .bubble { max-width: 88%; }
 }
@@ -488,7 +476,6 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
 .bubble ul, .bubble ol { padding-left: 1.5em; }
 .bubble li { margin: .25em 0; }
 
-/* Быстрые действия: «Короче/Списком/Проще/EN» в ряду с реакциями */
 [class*="st-key-qa_"] button {
     background: var(--surface) !important; border: 1px solid var(--line) !important;
     color: var(--muted) !important; border-radius: 999px !important;
@@ -503,7 +490,6 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
 }
 [class*="st-key-qa_"] button p { font-size: 12.5px !important; white-space: nowrap !important; }
 
-/* Панель памяти */
 .st-key-memory_panel { background: #ffffffb0; border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; margin: 6px 2px; }
 .memory-count { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
 .memory-fact {
@@ -541,7 +527,6 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
 .st-key-style_menu [class*="st-key-style_on_"] button { color: #4f46e5 !important; font-weight: 700 !important; background: #ece9ff !important; }
 .st-key-style_menu [class*="st-key-style_on_"] button::after { content: "✓"; margin-left: 10px; font-weight: 700; }
 
-/* База знаний (RAG) */
 .st-key-rag_box { background: #f4fdfa; border: 1px solid rgba(20,184,166,.3); border-radius: 16px; padding: 12px 14px; margin: 6px 2px 10px 2px; }
 .st-key-rag_box [data-testid="stFileUploaderDropzone"] { background: #fff !important; border: 1.5px dashed #99d5c9 !important; border-radius: 12px !important; }
 .rag-doc-chip {
@@ -625,16 +610,10 @@ section[data-testid="stSidebar"] {
 .st-key-style_menu [class*="st-key-style_on_"] button { background: #2c2547 !important; color: #a5a0ff !important; }
 .st-key-voice_box { background: #1c1a26; }
 .st-key-voice_box [data-testid="stAudioInput"] { background: #26232f; }
-.st-key-attach_box { background: #1c1a26; }
-.panel-close button:hover { background: #2a2738 !important; color: #a5a0ff !important; }
-.st-key-attach_box [data-testid="stFileUploaderDropzone"] button {
-    background: linear-gradient(135deg, #8b7bff, #d052e0) !important;
-}
-.st-key-attach_box [data-testid="stFileUploaderFile"] {
-    background: #26232f !important; border-color: var(--line) !important;
-}
-.st-key-plus_up button { background: #2a2738 !important; color: #b6b2c6 !important; }
-.st-key-plus_up button:hover { background: #353146 !important; }
+.st-key-audio_wrap [data-testid="stAudioInput"] { background: #26232f !important; border-color: #4a4560 !important; }
+.st-key-plus_up [data-testid="stFileUploaderDropzone"] { background: #2a2738 !important; }
+.st-key-plus_up [data-testid="stFileUploaderDropzone"]::before { color: #b6b2c6 !important; }
+.st-key-plus_up [data-testid="stFileUploaderDropzone"]:hover { background: #353146 !important; }
 [class*="st-key-chip_"] button { background: #2c2547 !important; color: #a5a0ff !important; }
 [class*="st-key-chip_"] button:hover { background: #3a2028 !important; color: var(--danger) !important; }
 [class*="st-key-rlike_"] button:hover, [class*="st-key-rdis_"] button:hover,
