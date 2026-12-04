@@ -237,31 +237,36 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .st-key-composer [data-testid="stTextInput"] input::placeholder { color: #9a97a8; }
 
 /* ＋ = зона загрузки: клик открывает проводник напрямую.
-   Трюк: font-size:0 на дропзоне схлопывает ПРЯМЫЕ текстовые узлы («Upload», счётчик),
-   вложенные элементы прячем через visibility, а «＋» рисуем через ::before
-   со своим размером шрифта. Дропзона остаётся кликабельной — это label с input[type=file]. */
+   Почему это работает: font-size:0 схлопывает ПРЯМЫЕ текстовые узлы («Upload», счётчик «2…»),
+   которые нельзя выбрать селектором; вложенные элементы убираем через display:none
+   (не visibility — иначе они держат место во flex и выталкивают «＋» за круг);
+   «＋» позиционируем абсолютно по центру и делаем pointer-events:none —
+   клики проходят в дропзону (label с file-input), проводник открывается. */
 .st-key-plus_up [data-testid="stFileUploader"] { margin: 0 !important; }
 .st-key-plus_up [data-testid="stFileUploaderFileList"] { display: none !important; }
 .st-key-plus_up [data-testid="stFileUploaderDropzone"] {
+    position: relative !important;
     width: 42px !important; height: 42px !important;
     min-height: 42px !important; max-height: 42px !important;
     padding: 0 !important; border-radius: 50% !important;
     background: #f2f0f7 !important; border: none !important; box-shadow: none !important;
     font-size: 0 !important; line-height: 0 !important; color: transparent !important;
-    display: flex !important; align-items: center !important; justify-content: center !important;
     overflow: hidden !important;
+    cursor: pointer !important;
 }
 .st-key-plus_up [data-testid="stFileUploaderDropzone"] * {
-    visibility: hidden !important;
+    display: none !important;
     margin: 0 !important; padding: 0 !important;
 }
 .st-key-plus_up [data-testid="stFileUploaderDropzone"]::before {
     content: "+" !important;
+    position: absolute !important;
+    top: 50% !important; left: 50% !important;
+    transform: translate(-50%, -50%) !important;
     font-size: 24px !important; font-weight: 500 !important; line-height: 1 !important;
     color: #3c3a46 !important;
-    visibility: visible !important;
-    display: flex !important; align-items: center !important; justify-content: center !important;
-    width: 100% !important; height: 100% !important;
+    pointer-events: none !important;
+    z-index: 2;
 }
 .st-key-plus_up [data-testid="stFileUploaderDropzone"]:hover { background: #e9e6f2 !important; }
 
