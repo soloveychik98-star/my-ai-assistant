@@ -14,9 +14,12 @@ CSS_STYLE = """
     background-attachment: fixed !important;
 }
 header[data-testid="stHeader"] { background: transparent !important; height: auto !important; }
-/* Шапку держим чистой. Нативные стрелки сайдбара прячем визуально —
-   раскрытием управляет наша плавающая кнопка ☰ (см. app.py): она кликает
-   по этим элементам программно, поэтому из DOM их не удаляем. */
+.block-container { max-width: 920px; padding-top: .4rem; padding-bottom: 190px !important; }
+/* Шапка полностью чистая: все нативные контролы спрятаны, включая тулбар
+   (в нём и стрелка », и Share). Единственный переключатель сайдбара — наша
+   плавающая кнопка ☰ из app.py; она кликает по нативным элементам программно,
+   поэтому из DOM их не удаляем, только визуально прячем. */
+[data-testid="stToolbar"],
 [data-testid="stDecoration"],
 [data-testid="stStatusWidget"],
 [data-testid="stDeployButton"],
@@ -24,16 +27,17 @@ header[data-testid="stHeader"] { background: transparent !important; height: aut
 [data-testid="stSidebarCollapsedControl"],
 [data-testid="collapsedControl"],
 [data-testid="stSidebarCollapseButton"] { display: none !important; }
-[data-testid="stToolbar"] { display: flex !important; visibility: visible !important; background: transparent !important; }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: #d9d4ea; border-radius: 8px; border: 2px solid transparent; background-clip: content-box; }
 * { scrollbar-width: thin; scrollbar-color: #d9d4ea transparent; }
 
+/* Ширину сайдбара НЕ фиксируем: Streamlit сам схлопывает его при сворачивании.
+   Принудительные min/max-width не давали ширине уйти в ноль — отсюда пустая
+   полоса слева при спрятанном сайдбаре. */
 section[data-testid="stSidebar"] {
     background: linear-gradient(180deg, #f5f3ef 0%, #f2f0f7 100%) !important;
     border-right: 1px solid var(--line) !important;
-    min-width: 290px !important; max-width: 290px !important;
 }
 section[data-testid="stSidebar"] hr { border-color: var(--line) !important; margin: 12px 6px !important; }
 .sidebar-title { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; font-weight: 700; margin: 14px 6px 6px 6px; }
@@ -393,7 +397,6 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
 [class*="st-key-rem_del_"] button:hover { color: var(--danger) !important; background: #fde8e8 !important; }
 
 @media (max-width: 640px) {
-    section[data-testid="stSidebar"] { min-width: min(320px, 86vw) !important; max-width: min(320px, 86vw) !important; }
     .st-key-composer [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: 5px !important; }
     .st-key-composer [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
         flex: 0 0 auto !important; width: auto !important; min-width: 0 !important;
