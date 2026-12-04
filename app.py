@@ -38,16 +38,17 @@ if st.session_state.theme == "Тёмная":
 
 
 def _render_sidebar_opener():
-    """Плавающие кнопки ☰ / ✕ для управления сайдбаром.
-    Нативный контрол раскрытия в DOM может отсутствовать (зависит от сборки
-    Streamlit), поэтому открытие выполняется CSS-форсом: класс на body снимает
-    transform и возвращает ширину сайдбару. Сайдбар — флекс-элемент того же
-    контейнера, что и лента, поэтому лента сдвигается автоматически.
-    Состояние определяется по реальной геометрии (bounding rect): свёрнутый
-    сайдбар остаётся в DOM шириной 290px, но уезжает влево через transform."""
+    """Плавающая кнопка ☰ — единственный контрол сайдбара.
+    Нативные стрелки Streamlit спрятаны CSS'ом, но остаются в DOM, поэтому
+    доступны программному клику. ☰ — переключатель: закрыт → открыть,
+    открыт → закрыть. Открытие — CSS-форсом (класс на body снимает transform
+    и возвращает ширину), закрытие — снятием форса либо нативным кликом
+    по кнопке в шапке сайдбара, с CSS-скрытием как последним рубежом.
+    Состояние определяется по реальной геометрии: свёрнутый сайдбар остаётся
+    в DOM шириной 290px, но уезжает влево через transform."""
     js = """<html><body style="margin:0"><script>try{
 var P=window.parent||window,D=P.document;
-var OPEN_BTN='ai-sb-opener',CLOSE_BTN='ai-sb-closer',STYLE='ai-sb-style';
+var OPEN_BTN='ai-sb-opener',STYLE='ai-sb-style';
 function sbEl(){return D.querySelector('section[data-testid=stSidebar]');}
 function isOpen(){
   var sb=sbEl();if(!sb)return false;
@@ -56,74 +57,56 @@ function isOpen(){
   var r=sb.getBoundingClientRect();
   return r.width>10&&r.left>=-5&&r.right>1;
 }
-function injectForceStyle(){
+function injectStyles(){
   if(D.getElementById(STYLE))return;
   var s=D.createElement('style');s.id=STYLE;
-  s.textContent='body.ai-sb-force section[data-testid=stSidebar]{display:flex!important;visibility:visible!important;opacity:1!important;transform:none!important;min-width:290px!important;max-width:290px!important;margin-left:0!important;left:0!important;position:relative!important;}';
+  s.textContent=
+    'body.ai-sb-force section[data-testid=stSidebar]{display:flex!important;visibility:visible!important;opacity:1!important;transform:none!important;min-width:290px!important;max-width:290px!important;margin-left:0!important;left:0!important;position:relative!important;}'+
+    'body.ai-sb-hide section[data-testid=stSidebar]{transform:translateX(-105%)!important;visibility:hidden!important;}';
   D.head.appendChild(s);
 }
-function mkBtn(id,txt,extra){
-  var b=D.createElement('button');b.id=id;b.innerHTML=txt;
-  var css='position:fixed;top:10px;z-index:2147483000;width:40px;height:40px;min-height:40px;border-radius:12px;border:1px solid #e9e6f2;background:#ffffff;color:#1c1b22;font-size:18px;line-height:1;cursor:pointer;box-shadow:0 2px 10px rgba(28,27,34,.16);';
-  css+=extra;
-  b.style.cssText=css;
-  b.onmouseenter=function(){b.style.background='#ece9ff';};
-  b.onmouseleave=function(){
-    var bg=D.defaultView.getComputedStyle(D.body).backgroundColor||'';
-    if(bg.indexOf('20, 19, 26')>=0||bg.indexOf('20,19,26')>=0||bg.indexOf('#14131a')>=0){
-      b.style.background='#1e1c26';b.style.color='#ece9f4';b.style.borderColor='#2e2b3a';
-    }else{
-      b.style.background='#ffffff';b.style.color='#1c1b22';b.style.borderColor='#e9e6f2';
-    }
-  };
-  D.body.appendChild(b);
-  return b;
-}
-function clickNative(){
-  D.querySelectorAll('[data-testid="stSidebarCollapsedControl"],[data-testid="collapsedControl"]').forEach(function(c){try{c.click();}catch(e){}});
-  D.querySelectorAll('button').forEach(function(b){
-    var l=((b.getAttribute('aria-label')||'')+' '+(b.title||'')).toLowerCase();
-    if(l.indexOf('sidebar')>=0){try{b.click();}catch(e){}}
-  });
-}
-function forceOpen(){
-  injectForceStyle();
-  D.body.classList.add('ai-sb-force');
+function nativeSidebarBtn(){
+  var sb=sbEl();if(!sb)return null;
+  var btns=sb.querySelectorAll('button');
+  for(var i=0;i<btns.length;i++){
+    var l=((btns[i].getAttribute('aria-label')||'')+' '+(btns[i].title||'')).toLowerCase();
+    if(l.indexOf('sidebar')>=0||l.indexOf('collapse')>=0||l.indexOf('close')>=0||l.indexOf('закр')>=0)return btns[i];
+  }
+  return null;
 }
 function openSidebar(){
-  clickNative();
-  setTimeout(function(){if(!isOpen())forceOpen();},250);
+  injectStyles();
+  D.body.classList.remove('ai-sb-hide');
+  D.body.classList.add('ai-sb-force');
 }
+function closeSidebar(){
+  if(D.body.classList.contains('ai-sb-force')){D.body.classList.remove('ai-sb-force');return;}
+  var b=nativeSidebarBtn();
+  if(b){try{b.click();}catch(e){}return;}
+  injectStyles();
+  D.body.classList.add('ai-sb-hide');
+}
+function toggleSidebar(){if(isOpen())closeSidebar();else openSidebar();}
 function ensure(){
-  var ob=D.getElementById(OPEN_BTN),cb=D.getElementById(CLOSE_BTN);
-  if(!ob){
-    ob=mkBtn(OPEN_BTN,'☰','left:10px;');
-    ob.onclick=openSidebar;
-  }
-  if(!cb){
-    cb=mkBtn(CLOSE_BTN,'✕','left:300px;background:#fde8e8;border-color:#f3c8c8;color:#b91c1c;');
-    cb.onclick=function(){
-      D.body.classList.remove('ai-sb-force');
-      // Если форс не использовался — пробуем нативное закрытие
-      if(isOpen()){
-        D.querySelectorAll('button').forEach(function(b){
-          var l=((b.getAttribute('aria-label')||'')+' '+(b.title||'')).toLowerCase();
-          if(l.indexOf('collapse')>=0||l.indexOf('close')>=0||l.indexOf('закр')>=0){try{b.click();}catch(e){}}
-        });
+  var b=D.getElementById(OPEN_BTN);
+  if(!b){
+    b=D.createElement('button');b.id=OPEN_BTN;b.innerHTML='☰';
+    b.style.cssText='position:fixed;top:10px;left:10px;z-index:2147483000;width:40px;height:40px;min-height:40px;border-radius:12px;border:1px solid #e9e6f2;background:#ffffff;color:#1c1b22;font-size:20px;line-height:1;cursor:pointer;box-shadow:0 2px 10px rgba(28,27,34,.16);';
+    b.onmouseenter=function(){b.style.background='#ece9ff';};
+    b.onmouseleave=function(){
+      var bg=D.defaultView.getComputedStyle(D.body).backgroundColor||'';
+      if(bg.indexOf('20, 19, 26')>=0||bg.indexOf('20,19,26')>=0||bg.indexOf('#14131a')>=0){
+        b.style.background='#1e1c26';b.style.color='#ece9f4';b.style.borderColor='#2e2b3a';
+      }else{
+        b.style.background='#ffffff';b.style.color='#1c1b22';b.style.borderColor='#e9e6f2';
       }
     };
+    b.onclick=toggleSidebar;
+    D.body.appendChild(b);
   }
-  // Если Streamlit сам раскрыл сайдбар — снимаем форс, он больше не нужен
-  var sb=sbEl();
-  if(sb&&sb.getAttribute('aria-expanded')==='true'&&D.body.classList.contains('ai-sb-force')){
-    D.body.classList.remove('ai-sb-force');
-  }
-  var open=isOpen();
-  var forced=D.body.classList.contains('ai-sb-force');
-  ob.style.display=open?'none':'block';
-  cb.style.display=(forced&&open)?'block':'none';
+  b.style.display='block';
 }
-injectForceStyle();
+injectStyles();
 setInterval(ensure,400);
 }catch(e){}</script></body></html>"""
     components.html(js, height=0)
