@@ -1168,9 +1168,9 @@ with st.sidebar:
     # Разделы-страницы (нативная навигация Streamlit)
     st.markdown('<div class="sidebar-title">Разделы</div>', unsafe_allow_html=True)
     with st.container(key="nav_links"):
-        st.page_link(page_chat_obj, label="💬  Чат", use_container_width=True)
-        st.page_link(page_metrics_obj, label="📊  Метрики", use_container_width=True)
-        st.page_link(page_kb_obj, label="🗂  База знаний", use_container_width=True)
+        st.page_link(page_chat_obj, label="Чат", use_container_width=True)
+        st.page_link(page_metrics_obj, label="Метрики", use_container_width=True)
+        st.page_link(page_kb_obj, label="База знаний", use_container_width=True)
 
     # Быстрые переключатели: тема и диалог истории
     with st.container(key="quick_toggle"):
