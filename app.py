@@ -714,6 +714,22 @@ with st.sidebar:
         start_fresh_chat()
         st.rerun()
 
+    # Быстрые переключатели: тема и диалог истории (бывшие кнопки верхней панели)
+    with st.container(key="quick_toggle"):
+        st.markdown('<div class="side-ghost">', unsafe_allow_html=True)
+        qt1, qt2 = st.columns(2, gap="small")
+        with qt1:
+            if st.button("🌓 Тема", key="side_theme_btn", use_container_width=True,
+                         help="Переключить светлую/тёмную тему"):
+                st.session_state.theme = ("Тёмная" if st.session_state.theme == "Светлая"
+                                          else "Светлая")
+                st.rerun()
+        with qt2:
+            if st.button("🗂 Чаты", key="side_chats_btn", use_container_width=True,
+                         help="История чатов с поиском"):
+                st.session_state.show_chats_dialog = True
+        st.markdown('</div>', unsafe_allow_html=True)
+
     st.text_input("Поиск", placeholder="Поиск в чатах…", key="chat_search", label_visibility="collapsed")
 
     if st.session_state.last_deleted:
@@ -970,9 +986,15 @@ with st.sidebar:
             st.rerun()
         st.markdown('</div>', unsafe_allow_html=True)
 
+# Открываем диалог истории, если его вызвали из сайдбара
+if st.session_state.show_chats_dialog:
+    st.session_state.show_chats_dialog = False
+    chats_dialog()
+
 # ============================== ВЕРХНЯЯ ПАНЕЛЬ ==============================
+# Логотип и пилюля режима. Кнопки «Тема» и «Чаты» переехали в сайдбар.
 with st.container(key="topnav"):
-    n1, n2, n3 = st.columns([0.46, 0.32, 0.22], vertical_alignment="center")
+    n1, n2 = st.columns([0.5, 0.5], vertical_alignment="center")
     with n1:
         with st.container(key="logo_nav_btn"):
             logo_nav_clicked = st.button("ИИ Ассистент", key="logo_nav_click", help="Начать новый чат")
@@ -987,28 +1009,6 @@ with st.container(key="topnav"):
                 '<span class="nav-model"><span class="nav-dot"></span>GigaChat · онлайн</span></div>',
                 unsafe_allow_html=True,
             )
-    with n3:
-        t1, t2 = st.columns([0.42, 0.58], vertical_alignment="center", gap="small")
-        with t1:
-            with st.container(key="nav_theme_wrap"):
-                theme_btn_clicked = st.button(
-                    "Тема", key="nav_theme_btn",
-                    help="Тёмная тема" if st.session_state.theme == "Светлая" else "Светлая тема",
-                )
-        with t2:
-            with st.container(key="nav_chats_wrap"):
-                chats_btn_clicked = st.button("Чаты", key="open_chats_btn", help="История чатов")
-
-if theme_btn_clicked:
-    st.session_state.theme = "Тёмная" if st.session_state.theme == "Светлая" else "Светлая"
-    st.rerun()
-
-if chats_btn_clicked:
-    st.session_state.show_chats_dialog = True
-
-if st.session_state.show_chats_dialog:
-    st.session_state.show_chats_dialog = False
-    chats_dialog()
 
 # ============================== ЛЕНТА ЧАТА ==============================
 visible = [m for m in st.session_state.messages if m["role"] in ("user", "assistant")]
