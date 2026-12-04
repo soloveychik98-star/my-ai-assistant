@@ -25,7 +25,7 @@ logger = logging.getLogger("assistant")
 from datetime import datetime, date, timedelta
 from pathlib import Path
 from styles import CSS_STYLE, CSS_EXTRAS, CSS_THEME_DARK
-from styles_pages import CSS_PAGES
+from styles_pages import CSS_PAGES, CSS_PAGES_DARK
 
 import streamlit.components.v1 as components
 
@@ -37,6 +37,7 @@ st.markdown(CSS_PAGES, unsafe_allow_html=True)
 st.markdown(CSS_EXTRAS, unsafe_allow_html=True)
 if st.session_state.theme == "Тёмная":
     st.markdown(CSS_THEME_DARK, unsafe_allow_html=True)
+    st.markdown(CSS_PAGES_DARK, unsafe_allow_html=True)
 
 from config import (
     SYSTEM_PROMPT, MODES, TOOL_LABELS,
