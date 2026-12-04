@@ -219,8 +219,59 @@ def get_current_time() -> str:
     return f"{now.strftime('%d.%m.%Y %H:%M:%S')}, {days[now.weekday()]}"
 
 
+_SEARCH_FILLER_RE = re.compile(
+    r"\b(?:вот\s+(?:этот|эта|это|эти)|пожалуйста|плиз|подскажи(?:\s*пожалуйста)?|"
+    r"найди\s+(?:мне\s+)?(?:пожалуйста)?|поищи(?:\s+пожалуйста)?|срочно)\b",
+    re.IGNORECASE,
+)
+
+
+def _cleanup_search_query(q: str) -> str:
+    """Убирает из запроса разговорный мусор: «вот этот», «пожалуйста» и т. п.
+    Поисковики по живой фразе находят меньше, чем по ключевым словам."""
+    q = _SEARCH_FILLER_RE.sub(" ", str(q or ""))
+    q = re.sub(r"[\"«»„“”]+", " ", q)
+    q = re.sub(r"\s+", " ", q).strip(" .,;:!?-")
+    return q
+
+
+def _ddg_instant_answer(q: str, timeout: int) -> list:
+    """Запасной путь: DuckDuckGo Instant Answer API (JSON вместо HTML-скрапинга).
+    Часто работает там, где обычный поиск блокируется с облачных IP."""
+    r = requests.get(
+        "https://api.duckduckgo.com/",
+        params={"q": q, "format": "json", "no_html": 1, "skip_disambig": 1},
+        timeout=timeout,
+        headers={"User-Agent": "Mozilla/5.0"},
+    )
+    if not r.ok:
+        return []
+    try:
+        data = r.json()
+    except Exception:
+        return []
+    out = []
+    abstract = (data.get("AbstractText") or "").strip()
+    if abstract:
+        out.append({
+            "title": data.get("Heading") or q,
+            "url": data.get("AbstractURL") or "",
+            "body": abstract,
+        })
+    for t in (data.get("RelatedTopics") or [])[:6]:
+        if isinstance(t, dict) and t.get("Text"):
+            out.append({
+                "title": (t.get("Text") or "")[:80],
+                "url": t.get("FirstURL") or "",
+                "body": t.get("Text") or "",
+            })
+    return out
+
+
 def web_search(query: str) -> str:
-    """Поиск через библиотеку ddgs: несколько поисковых систем с автоперебором."""
+    """Поиск через библиотеку ddgs (несколько систем с автоперебором) + запасной
+    путь через DuckDuckGo Instant Answer API. Запрос чистится от разговорного
+    мусора и при неудаче повторяется в упрощённом виде (только ключевые слова)."""
     if not _tool_rate_ok("web_search"):
         return ("⚠️ Лимит поисковых запросов исчерпан. Скажи пользователю подождать "
                 "около минуты и повторить попытку.")
@@ -229,50 +280,84 @@ def web_search(query: str) -> str:
         return "⚠️ Пустой поисковый запрос."
     _audit("tool_call", f"web_search: {q}")
 
+    timeout = max(SSRF_REQUEST_TIMEOUT, 10)
+
+    # Варианты запроса: очищенный от мусора → упрощённый (только значимые слова)
+    variants = []
+    cleaned = _cleanup_search_query(q)
+    if cleaned:
+        variants.append(cleaned)
+        words = [w for w in re.findall(r"[\w\-]+", cleaned) if len(w) > 2]
+        simplified = " ".join(words[:6])
+        if simplified and simplified.lower() != cleaned.lower():
+            variants.append(simplified)
+    if not variants:
+        variants = [q]
+
+    def _format(items: list) -> str:
+        lines = [f'Результаты поиска по запросу "{variants[0]}":', ""]
+        for i, r in enumerate(items[:5], 1):
+            title = r.get("title") or "Без названия"
+            url = r.get("href") or r.get("url") or ""
+            snippet = r.get("body") or r.get("description") or ""
+            lines.append(f"{i}. {title}")
+            if snippet:
+                lines.append(f"   {snippet[:300]}")
+            if url:
+                lines.append(f"   Источник: {url}")
+            lines.append("")
+        lines.append(
+            "Используй эти данные для ответа. Оформляй ответ красиво: заголовки, списки, "
+            "при сравнении нескольких объектов — Markdown-таблица, важные цифры жирным. "
+            "В конце добавь блок «Источники:» со списком ссылок. Не вставляй в текст "
+            "технические пометки вида [sources=...] или номера источников в квадратных скобках."
+        )
+        return "\n".join(lines)[:4000]
+
+    results, errors = [], []
+
     try:
         from ddgs import DDGS
+        have_ddgs = True
     except ImportError:
-        return ("⚠️ Библиотека ddgs не установлена. "
-                "Добавь строку 'ddgs' в requirements.txt и перезапусти приложение.")
+        have_ddgs = False
+        errors.append("ddgs: библиотека не установлена")
 
-    results = []
-    errors = []
-    for backend in ("auto", "duckduckgo", "brave", "google", "yahoo"):
+    if have_ddgs:
+        for variant in variants:
+            for backend in ("auto", "duckduckgo", "brave", "google", "yahoo"):
+                try:
+                    with DDGS(timeout=timeout) as ddgs:
+                        results = list(ddgs.text(
+                            variant, region="ru-ru", max_results=5, backend=backend
+                        ))
+                except Exception as e:
+                    errors.append(f"{backend}: {type(e).__name__}")
+                    results = []
+                    continue
+                if results:
+                    logger.info("web_search: %s результатов (backend=%s, запрос=%r)",
+                                len(results), backend, variant)
+                    return _format(results)
+        results = []
+
+    # Запасной путь: Instant Answer API по каждому варианту запроса
+    for variant in variants:
         try:
-            with DDGS(timeout=SSRF_REQUEST_TIMEOUT) as ddgs:
-                results = list(ddgs.text(
-                    q, region="ru-ru", max_results=5, backend=backend
-                ))
-            if results:
-                break
+            items = _ddg_instant_answer(variant, timeout)
         except Exception as e:
-            errors.append(f"{backend}: {type(e).__name__}")
-            continue
+            errors.append(f"ddg_api: {type(e).__name__}")
+            items = []
+        if items:
+            logger.info("web_search: запасной путь дал %s результатов (запрос=%r)",
+                        len(items), variant)
+            return _format(items)
 
-    if not results:
-        detail = ", ".join(errors) if errors else "пустые ответы"
-        return ("Поиск не дал результатов — поисковые системы недоступны с этого сервера ("
-                + detail + "). Честно скажи пользователю, что не смог получить данные, "
-                "и предложи попробовать позже. Не выдумывай факты.")
-
-    lines = [f'Результаты поиска по запросу "{q}":', ""]
-    for i, r in enumerate(results[:5], 1):
-        title = r.get("title") or "Без названия"
-        url = r.get("href") or r.get("url") or ""
-        snippet = r.get("body") or r.get("description") or ""
-        lines.append(f"{i}. {title}")
-        if snippet:
-            lines.append(f"   {snippet[:300]}")
-        lines.append(f"   Источник: {url}")
-        lines.append("")
-    lines.append(
-        "Используй эти данные для ответа. Оформляй ответ красиво: заголовки, списки, "
-        "при сравнении нескольких объектов — Markdown-таблица, важные цифры жирным. "
-        "В конце добавь блок «Источники:» со списком ссылок. Не вставляй в текст "
-        "технические пометки вида [sources=...] или номера источников в квадратных скобках."
-    )
-    return "\n".join(lines)[:4000]
-
+    detail = ", ".join(errors) if errors else "пустые ответы"
+    logger.warning("web_search: результатов нет (%s)", detail)
+    return ("Поиск не дал результатов — поисковые системы недоступны с этого сервера ("
+            + detail + "). Честно скажи пользователю, что не смог получить данные, "
+            "и предложи попробовать позже или переформулировать запрос. Не выдумывай факты.")
 
 def get_weather(city: str) -> str:
     """Текущая погода через бесплатный API Open-Meteo (без ключей)."""
