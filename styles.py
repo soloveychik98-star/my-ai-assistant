@@ -204,6 +204,10 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .typing span:nth-child(3) { animation-delay: .36s; }
 @keyframes blink { 0%, 70%, 100% { opacity: .25; } 35% { opacity: 1; transform: translateY(-3px); } }
 
+/* Композер центрируется по той же оси, что и колонка контента.
+   Бывший сдвиг left: calc(50% + 145px) компенсировал инлайновый сайдбар,
+   который занимал место в раскладке; теперь сайдбар — оверлей, контент
+   центрируется по оси страницы, поэтому сдвиг убран. */
 .st-key-composer {
     position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
     width: min(760px, calc(100vw - 24px));
@@ -212,7 +216,6 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
     box-shadow: 0 10px 34px rgba(28,27,34,.12), 0 2px 8px rgba(28,27,34,.06);
 }
 .st-key-composer:focus-within { border-color: rgba(109,94,252,.55); box-shadow: 0 14px 40px rgba(109,94,252,.18); }
-@media (min-width: 992px) { .st-key-composer { left: calc(50% + 145px); width: min(760px, calc(100vw - 360px)); } }
 
 .st-key-composer [data-testid="stVerticalBlock"] { gap: 0 !important; }
 .st-key-composer [data-testid="stElementContainer"] { margin: 0 !important; }
