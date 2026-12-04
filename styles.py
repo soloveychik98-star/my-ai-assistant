@@ -14,28 +14,13 @@ CSS_STYLE = """
     background-attachment: fixed !important;
 }
 header[data-testid="stHeader"] { background: transparent !important; height: auto !important; }
-[data-testid="stToolbar"], [data-testid="stDecoration"] { display: none !important; }
-footer { display: none !important; }
-.block-container { max-width: 920px; padding-top: .4rem; padding-bottom: 190px !important; }
-
-/* Кнопка раскрытия сайдбара: закреплена в левом верхнем углу.
-   В новых версиях Streamlit (>=1.40) testid stSidebarCollapsedControl
-   висит на САМОЙ кнопке, а не на обёртке — стилизуем и элемент, и потомка.
-   Старый testid collapsedControl оставлен для совместимости с версиями до ~1.34. */
-[data-testid="stSidebarCollapsedControl"],
-[data-testid="stSidebarCollapsedControl"] button,
-[data-testid="collapsedControl"],
-[data-testid="collapsedControl"] button {
-    width: 40px !important;
-    height: 40px !important;
-    min-height: 40px !important;
-    background: #ffffff !important;
-    border: 1px solid var(--line) !important;
-    border-radius: 12px !important;
-    color: var(--ink) !important;
-    box-shadow: 0 2px 10px rgba(28,27,34,.16) !important;
-    cursor: pointer !important;
-}
+/* Шапку держим чистой, но кнопку раскрытия сайдбара больше не прячем:
+   она рендерится в шапке, и прошлый display:none на stToolbar гасил её. */
+[data-testid="stDecoration"],
+[data-testid="stStatusWidget"],
+[data-testid="stDeployButton"],
+[data-testid="stMainMenu"] { display: none !important; }
+[data-testid="stToolbar"] { display: flex !important; visibility: visible !important; background: transparent !important; }
 [data-testid="stSidebarCollapsedControl"],
 [data-testid="collapsedControl"] {
     position: fixed !important;
@@ -45,8 +30,15 @@ footer { display: none !important; }
     display: flex !important;
     visibility: visible !important;
     opacity: 1 !important;
-    margin: 0 !important;
-    padding: 0 !important;
+    width: 40px !important;
+    height: 40px !important;
+    min-height: 40px !important;
+    background: #ffffff !important;
+    border: 1px solid var(--line) !important;
+    border-radius: 12px !important;
+    color: var(--ink) !important;
+    box-shadow: 0 2px 10px rgba(28,27,34,.16) !important;
+    cursor: pointer !important;
 }
 [data-testid="stSidebarCollapsedControl"] svg,
 [data-testid="collapsedControl"] svg {
