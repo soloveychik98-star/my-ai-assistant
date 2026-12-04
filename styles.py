@@ -691,6 +691,15 @@ CSS_EXTRAS = """
 .st-key-rag_box [data-testid="stFileUploaderDropzone"] { padding: 6px 10px !important; min-height: 0 !important; }
 .st-key-voice_box [data-testid="stAudioInput"] small { display: none !important; }
 
+/* Мобильный вид: ряд действий под ответом остаётся в одну строку */
+@media (max-width: 640px) {
+    [class*="st-key-actions_row_"] [data-testid="stColumn"] {
+        width: auto !important;
+        flex: 0 0 auto !important;
+        margin-right: 6px;
+    }
+}
+
 /* Кнопки экспорта в сайдбаре — под общий стиль */
 [data-testid="stSidebar"] [data-testid="stDownloadButton"] button {
     background: transparent !important;
