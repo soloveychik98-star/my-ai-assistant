@@ -535,6 +535,7 @@ if "messages" not in st.session_state:
     st.session_state.messages = []
 if "pending_files" not in st.session_state:
     st.session_state.pending_files = []
+# Ключ show_attach обязан существовать до композера — иначе KeyError (баг со скрина)
 if "show_attach" not in st.session_state:
     st.session_state.show_attach = False
 if "pending_audio" not in st.session_state:
