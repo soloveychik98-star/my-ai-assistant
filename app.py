@@ -62,7 +62,12 @@ from gigachat_api import (
     call_gigachat_quick_action, analyze_image, QUICK_ACTIONS,
     maybe_update_chat_summary,
 )
-from prompt_shield import PromptShieldEngine
+try:
+    from prompt_shield import PromptShieldEngine
+    _SHIELD_AVAILABLE = True
+except Exception:
+    PromptShieldEngine = None
+    _SHIELD_AVAILABLE = False
 from file_handlers import extract_text_from_file, transcribe_audio
 from rag import add_user_document
 from tools import _memory_path
@@ -83,19 +88,20 @@ except Exception as e:
 warnings.filterwarnings("ignore")
 
 shield = None
-for _kwargs in (
-    {"db_dir": Path(tempfile.gettempdir())},
-    {"db_path": str(Path(tempfile.gettempdir()) / "prompt_shield.db")},
-    {},
-):
-    try:
-        shield = PromptShieldEngine(**_kwargs)
-        break
-    except Exception:
-        continue
-if shield is None:
-    st.warning("🛡️ Система безопасности промптов не инициализирована — проверки сообщений отключены.")
+if _SHIELD_AVAILABLE:
+    for _kwargs in (
+        {"db_dir": Path(tempfile.gettempdir())},
+        {"db_path": str(Path(tempfile.gettempdir()) / "prompt_shield.db")},
+        {},
+    ):
+        try:
+            shield = PromptShieldEngine(**_kwargs)
+            break
+        except Exception:
+            continue
 
+if shield is None:
+    logger.info("Prompt Shield не подключён — сканирование сообщений отключено.")
 
 # ============================== ОФОРМЛЕНИЕ ОТВЕТА ==============================
 # В регулярках \x5b и \x5d — это "[" и "]" в hex-записи: так копирование
