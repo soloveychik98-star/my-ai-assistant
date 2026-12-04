@@ -38,50 +38,94 @@ if st.session_state.theme == "Тёмная":
 
 
 def _render_sidebar_opener():
-    """План Б: своя плавающая кнопка раскрытия сайдбара.
-    Не зависит от версии Streamlit и его внутренних testid: по клику пытается
-    кликнуть штатный контрол, а если его нет в DOM — отправляет клавишу '[',
-    встроенный хоткей раскрытия сайдбара. Прячется, когда сайдбар открыт."""
-    js = (
-        '<html><body style="margin:0">'
-        "<script>try{"
-        "var P=window.parent||window,D=P.document;"
-        "if(!D.getElementById('ai-sb-opener')){"
-        "var b=D.createElement('button');b.id='ai-sb-opener';"
-        "b.innerHTML='☰';"
-        "b.style.cssText='position:fixed;top:10px;left:10px;z-index:2147483000;"
-        "width:40px;height:40px;min-height:40px;border-radius:12px;"
-        "border:1px solid #e9e6f2;background:#ffffff;color:#1c1b22;"
-        "font-size:20px;line-height:1;cursor:pointer;"
-        "box-shadow:0 2px 10px rgba(28,27,34,.16);';"
-        "b.onmouseenter=function(){b.style.background='#ece9ff';};"
-        "b.onmouseleave=function(){"
-        "var bg=(D.defaultView||D).getComputedStyle(D.body).backgroundColor.replace(/ /g,'');"
-        "if(bg.indexOf('#14131a')>=0||bg.indexOf('rgb(20,19,26)')>=0){"
-        "b.style.background='#1e1c26';b.style.color='#ece9f4';b.style.borderColor='#2e2b3a';"
-        "}else{"
-        "b.style.background='#ffffff';b.style.color='#1c1b22';b.style.borderColor='#e9e6f2';"
-        "}};"
-        "b.onclick=function(){"
-        "var c=D.querySelector('[data-testid=\"stSidebarCollapsedControl\"],[data-testid=\"collapsedControl\"]');"
-        "if(c){c.click();}"
-        "var sb=D.querySelector('section[data-testid=\"stSidebar\"]');"
-        "if(!sb||parseFloat(getComputedStyle(sb).width)<10||getComputedStyle(sb).visibility==='hidden'){"
-        "var ev=new KeyboardEvent('keydown',{key:'[',code:'BracketLeft',bubbles:true,cancelable:true});"
-        "(D.activeElement||D.body).dispatchEvent(ev);"
-        "var ev2=new KeyboardEvent('keyup',{key:'[',code:'BracketLeft',bubbles:true,cancelable:true});"
-        "(D.activeElement||D.body).dispatchEvent(ev2);"
-        "}"
-        "};"
-        "D.body.appendChild(b);"
-        "setInterval(function(){"
-        "var sb=D.querySelector('section[data-testid=\"stSidebar\"]');"
-        "var open=sb&&parseFloat(getComputedStyle(sb).width)>10&&getComputedStyle(sb).visibility!=='hidden';"
-        "b.style.display=open?'none':'block';"
-        "},400);"
-        "}"
-        "}catch(e){}</script></body></html>"
-    )
+    """Плавающие кнопки ☰ / ✕ для управления сайдбаром.
+    Нативный контрол раскрытия в DOM может отсутствовать (зависит от сборки
+    Streamlit), поэтому открытие выполняется CSS-форсом: класс на body снимает
+    transform и возвращает ширину сайдбару. Сайдбар — флекс-элемент того же
+    контейнера, что и лента, поэтому лента сдвигается автоматически.
+    Состояние определяется по реальной геометрии (bounding rect): свёрнутый
+    сайдбар остаётся в DOM шириной 290px, но уезжает влево через transform."""
+    js = """<html><body style="margin:0"><script>try{
+var P=window.parent||window,D=P.document;
+var OPEN_BTN='ai-sb-opener',CLOSE_BTN='ai-sb-closer',STYLE='ai-sb-style';
+function sbEl(){return D.querySelector('section[data-testid=stSidebar]');}
+function isOpen(){
+  var sb=sbEl();if(!sb)return false;
+  var cs=D.defaultView.getComputedStyle(sb);
+  if(cs.display==='none'||cs.visibility==='hidden'||parseFloat(cs.opacity||'1')<0.1)return false;
+  var r=sb.getBoundingClientRect();
+  return r.width>10&&r.left>=-5&&r.right>1;
+}
+function injectForceStyle(){
+  if(D.getElementById(STYLE))return;
+  var s=D.createElement('style');s.id=STYLE;
+  s.textContent='body.ai-sb-force section[data-testid=stSidebar]{display:flex!important;visibility:visible!important;opacity:1!important;transform:none!important;min-width:290px!important;max-width:290px!important;margin-left:0!important;left:0!important;position:relative!important;}';
+  D.head.appendChild(s);
+}
+function mkBtn(id,txt,extra){
+  var b=D.createElement('button');b.id=id;b.innerHTML=txt;
+  var css='position:fixed;top:10px;z-index:2147483000;width:40px;height:40px;min-height:40px;border-radius:12px;border:1px solid #e9e6f2;background:#ffffff;color:#1c1b22;font-size:18px;line-height:1;cursor:pointer;box-shadow:0 2px 10px rgba(28,27,34,.16);';
+  css+=extra;
+  b.style.cssText=css;
+  b.onmouseenter=function(){b.style.background='#ece9ff';};
+  b.onmouseleave=function(){
+    var bg=D.defaultView.getComputedStyle(D.body).backgroundColor||'';
+    if(bg.indexOf('20, 19, 26')>=0||bg.indexOf('20,19,26')>=0||bg.indexOf('#14131a')>=0){
+      b.style.background='#1e1c26';b.style.color='#ece9f4';b.style.borderColor='#2e2b3a';
+    }else{
+      b.style.background='#ffffff';b.style.color='#1c1b22';b.style.borderColor='#e9e6f2';
+    }
+  };
+  D.body.appendChild(b);
+  return b;
+}
+function clickNative(){
+  D.querySelectorAll('[data-testid="stSidebarCollapsedControl"],[data-testid="collapsedControl"]').forEach(function(c){try{c.click();}catch(e){}});
+  D.querySelectorAll('button').forEach(function(b){
+    var l=((b.getAttribute('aria-label')||'')+' '+(b.title||'')).toLowerCase();
+    if(l.indexOf('sidebar')>=0){try{b.click();}catch(e){}}
+  });
+}
+function forceOpen(){
+  injectForceStyle();
+  D.body.classList.add('ai-sb-force');
+}
+function openSidebar(){
+  clickNative();
+  setTimeout(function(){if(!isOpen())forceOpen();},250);
+}
+function ensure(){
+  var ob=D.getElementById(OPEN_BTN),cb=D.getElementById(CLOSE_BTN);
+  if(!ob){
+    ob=mkBtn(OPEN_BTN,'☰','left:10px;');
+    ob.onclick=openSidebar;
+  }
+  if(!cb){
+    cb=mkBtn(CLOSE_BTN,'✕','left:300px;background:#fde8e8;border-color:#f3c8c8;color:#b91c1c;');
+    cb.onclick=function(){
+      D.body.classList.remove('ai-sb-force');
+      // Если форс не использовался — пробуем нативное закрытие
+      if(isOpen()){
+        D.querySelectorAll('button').forEach(function(b){
+          var l=((b.getAttribute('aria-label')||'')+' '+(b.title||'')).toLowerCase();
+          if(l.indexOf('collapse')>=0||l.indexOf('close')>=0||l.indexOf('закр')>=0){try{b.click();}catch(e){}}
+        });
+      }
+    };
+  }
+  // Если Streamlit сам раскрыл сайдбар — снимаем форс, он больше не нужен
+  var sb=sbEl();
+  if(sb&&sb.getAttribute('aria-expanded')==='true'&&D.body.classList.contains('ai-sb-force')){
+    D.body.classList.remove('ai-sb-force');
+  }
+  var open=isOpen();
+  var forced=D.body.classList.contains('ai-sb-force');
+  ob.style.display=open?'none':'block';
+  cb.style.display=(forced&&open)?'block':'none';
+}
+injectForceStyle();
+setInterval(ensure,400);
+}catch(e){}</script></body></html>"""
     components.html(js, height=0)
 
 
