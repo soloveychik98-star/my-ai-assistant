@@ -18,11 +18,27 @@ header[data-testid="stHeader"] { background: transparent !important; height: aut
 footer { display: none !important; }
 .block-container { max-width: 920px; padding-top: .4rem; padding-bottom: 190px !important; }
 
-[data-testid="stSidebarCollapsedControl"] { display: flex !important; visibility: visible !important; opacity: 1 !important; z-index: 1001; }
+/* Кнопка раскрытия сайдбара: всегда на виду в левом верхнем углу —
+   в нашей прозрачной шапке штатная кнопка терялась на фоне */
+[data-testid="stSidebarCollapsedControl"] {
+    position: fixed !important;
+    top: 12px !important;
+    left: 12px !important;
+    z-index: 1005 !important;
+    display: flex !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+}
 [data-testid="stSidebarCollapsedControl"] button {
-    background: #fff !important; border: 1px solid var(--line) !important;
-    border-radius: 12px !important; color: var(--ink) !important;
-    box-shadow: 0 2px 10px rgba(28,27,34,.12);
+    width: 40px !important;
+    height: 40px !important;
+    min-height: 40px !important;
+    background: #ffffff !important;
+    border: 1px solid var(--line) !important;
+    border-radius: 12px !important;
+    color: var(--ink) !important;
+    box-shadow: 0 2px 10px rgba(28,27,34,.16) !important;
+    cursor: pointer !important;
 }
 [data-testid="stSidebarHeader"] { padding: 8px 10px !important; }
 [data-testid="stSidebarCollapseButton"] button { color: var(--muted) !important; background: transparent !important; border: none !important; }
@@ -126,18 +142,6 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .nav-model { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .nav-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 3px rgba(22,163,74,.15); }
 
-.st-key-nav_chats_wrap button, .st-key-nav_theme_wrap button {
-    width: 100%; min-height: 42px !important; border-radius: 999px !important;
-    background: #fff !important; border: 1px solid var(--line) !important; color: var(--ink) !important;
-    display: flex !important; align-items: center !important; justify-content: center !important; gap: 8px;
-    font-weight: 600 !important; box-shadow: 0 2px 8px rgba(28,27,34,.06);
-    transition: background .15s ease, transform .12s ease;
-}
-.st-key-nav_chats_wrap button:hover, .st-key-nav_theme_wrap button:hover {
-    background: #ece9ff !important; border-color: rgba(109,94,252,.4) !important; transform: translateY(-1px);
-}
-.st-key-nav_chats_wrap button p, .st-key-nav_theme_wrap button p { font-size: 13.5px !important; }
-
 .st-key-composer [data-testid="InputInstructions"] { display: none !important; }
 
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
@@ -237,11 +241,10 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .st-key-composer [data-testid="stTextInput"] input::placeholder { color: #9a97a8; }
 
 /* ＋ = зона загрузки: клик открывает проводник напрямую.
-   Почему это работает: font-size:0 схлопывает ПРЯМЫЕ текстовые узлы («Upload», счётчик «2…»),
-   которые нельзя выбрать селектором; вложенные элементы убираем через display:none
-   (не visibility — иначе они держат место во flex и выталкивают «＋» за круг);
-   «＋» позиционируем абсолютно по центру и делаем pointer-events:none —
-   клики проходят в дропзону (label с file-input), проводник открывается. */
+   font-size:0 схлопывает ПРЯМЫЕ текстовые узлы («Upload», счётчик «2…»),
+   вложенные элементы убираем через display:none (не visibility — иначе они
+   держат место во flex и выталкивают «＋» за круг), «＋» позиционируем
+   абсолютно по центру с pointer-events:none — клики проходят в дропзону. */
 .st-key-plus_up [data-testid="stFileUploader"] { margin: 0 !important; }
 .st-key-plus_up [data-testid="stFileUploaderFileList"] { display: none !important; }
 .st-key-plus_up [data-testid="stFileUploaderDropzone"] {
@@ -409,8 +412,6 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
 
 @media (max-width: 640px) {
     section[data-testid="stSidebar"] { min-width: min(320px, 86vw) !important; max-width: min(320px, 86vw) !important; }
-    .st-key-topnav [data-testid="stColumn"] { flex: 1 1 auto !important; width: auto !important; min-width: 0 !important; }
-    .st-key-topnav [data-testid="stColumn"]:has(.st-key-nav_meta_wrap) { display: none !important; }
     .st-key-composer [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: 5px !important; }
     .st-key-composer [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
         flex: 0 0 auto !important; width: auto !important; min-width: 0 !important;
@@ -442,7 +443,41 @@ div[data-baseweb="popover"] > div { border-radius: 14px !important; border: 1px 
     .bubble { max-width: 88%; }
 }
 
-[data-testid="stDialog"] > div { border-radius: 20px !important; border: 1px solid var(--line) !important; }
+/* ================= ДИАЛОГ «История чатов»: редизайн ================= */
+[data-testid="stDialog"] > div {
+    border-radius: 22px !important;
+    border: 1px solid var(--line) !important;
+    box-shadow: 0 24px 60px rgba(28,27,34,.18) !important;
+}
+[data-testid="stDialog"] h2 { font-size: 20px !important; font-weight: 800 !important; letter-spacing: -.3px; }
+[data-testid="stDialog"] [data-testid="stVerticalBlock"] { gap: 4px !important; }
+[data-testid="stDialog"] [data-testid="stTextInputRootElement"] {
+    border-radius: 12px !important; border: 1px solid var(--line) !important;
+    background: #ffffffb0 !important;
+}
+[data-testid="stDialog"] [data-testid="stHorizontalBlock"] { gap: 6px !important; align-items: center !important; }
+[data-testid="stDialog"] [data-testid="stColumn"] { min-width: 0 !important; }
+/* Строки чатов: на всю ширину, выровнены влево, аккуратный hover */
+[data-testid="stDialog"] [class*="st-key-chatrow_"] .stButton button {
+    width: 100% !important; justify-content: flex-start !important; text-align: left !important;
+    background: transparent !important; border: none !important; border-radius: 12px !important;
+    padding: 10px 14px !important; font-size: 13.5px !important; min-height: 0 !important;
+    box-shadow: none !important;
+}
+[data-testid="stDialog"] [class*="st-key-chatrow_"] .stButton button p {
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    font-size: 13.5px !important;
+}
+[data-testid="stDialog"] [class*="st-key-chatrow_"] .stButton button:hover { background: #e9e6f2 !important; }
+[data-testid="stDialog"] [class*="st-key-chatrow_active_"] .stButton button {
+    background: #ece9ff !important; color: #4f46e5 !important; font-weight: 600 !important;
+    box-shadow: inset 3px 0 0 var(--violet) !important;
+}
+/* В диалоге крестик удаления виден всегда — иначе в модалке его не найти */
+[data-testid="stDialog"] [class*="st-key-del_"] button { opacity: .5; }
+[data-testid="stDialog"] [class*="st-key-del_"] button:hover { opacity: 1; }
+[data-testid="stDialog"] [data-testid="stVerticalBlockBorderWrapper"] > div { padding-bottom: 6px !important; }
+
 .st-key-dlg_new button {
     width: 100%; border: none !important; border-radius: 12px !important;
     background: linear-gradient(135deg, #17161c, #3b2f63) !important; color: #fff !important;
@@ -588,8 +623,6 @@ section[data-testid="stSidebar"] {
 .st-key-clear_chat button:hover { color: var(--danger) !important; background: #3a2028 !important; }
 .user-card { background: #26232f; }
 .st-key-topnav { background: rgba(20,19,26,.85); }
-.st-key-nav_chats_wrap button, .st-key-nav_theme_wrap button { background: #1e1c26 !important; color: var(--ink) !important; }
-.st-key-nav_chats_wrap button:hover, .st-key-nav_theme_wrap button:hover { background: #2c2547 !important; }
 .nav-pill { color: #a5a0ff; }
 .assistant .bubble { background: var(--surface); border-color: var(--line); box-shadow: 0 2px 10px rgba(0,0,0,.3); }
 .sender { color: var(--muted); }
@@ -632,8 +665,14 @@ section[data-testid="stSidebar"] {
 .st-key-name_card { background: var(--surface); box-shadow: 0 18px 50px rgba(0,0,0,.5); }
 .st-key-dlg_new button { background: linear-gradient(135deg, #4f46e5, #a855f7) !important; }
 div[data-baseweb="popover"] > div { background: var(--surface) !important; }
-[data-testid="stDialog"] > div { background: var(--surface) !important; }
 [data-testid="stToast"] { background: #26232f !important; }
+
+/* Диалог «История чатов» в тёмной теме */
+[data-testid="stDialog"] > div { background: var(--surface) !important; }
+[data-testid="stDialog"] [data-testid="stTextInputRootElement"] { background: #26232f !important; }
+[data-testid="stDialog"] [class*="st-key-chatrow_"] .stButton button { color: #b6b2c6 !important; }
+[data-testid="stDialog"] [class*="st-key-chatrow_"] .stButton button:hover { background: #2a2738 !important; }
+[data-testid="stDialog"] [class*="st-key-chatrow_active_"] .stButton button { background: #2c2547 !important; color: #a5a0ff !important; }
 </style>
 """
 
