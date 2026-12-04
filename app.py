@@ -88,6 +88,13 @@ if shield is None:
 
 
 # ============================== ОФОРМЛЕНИЕ ОТВЕТА ==============================
+_SRC_RE = (
+    r"\[\s*(?:sources?|ref(?:erences?)?"
+    r"|источники?|цитаты?)\s*=\s*[^\]]*\]"
+)
+_NUM_RE = r"\[\s*\d+(?:\s*,\s*\d+)*\s*\]"
+
+
 def _strip_stray_brackets(text: str) -> str:
     """GigaChat ставит висячие «]» в конце предложений — убираем их вне кода."""
     out, in_code = [], False
@@ -107,23 +114,8 @@ def _strip_stray_brackets(text: str) -> str:
 
 
 def polish_answer(text: str) -> str:
-    text = re.sub(
-        r"
-
-$$
-\s*(?:sources?|ref(?:erences?)?|источники?|цитаты?)\s*=\s*[^
-$$
-
-]*\]",
-        "", text, flags=re.IGNORECASE,
-    )
-    text = re.sub(r"
-
-$$
-\s*\d+(?:\s*,\s*\d+)*\s*
-$$
-
-", "", text)
+    text = re.sub(_SRC_RE, "", text, flags=re.IGNORECASE)
+    text = re.sub(_NUM_RE, "", text)
     text = re.sub(r"\s*\|\s*(?=[.!?…])", "", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
     text = _strip_stray_brackets(text)
