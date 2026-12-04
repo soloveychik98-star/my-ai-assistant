@@ -1,12 +1,14 @@
 """
 Работа с GigaChat API: токен, модели, вызовы (обычные и SSE-стриминг),
 инструменты, быстрые действия, анализ изображений, генерация картинок,
-смысловая память и метрики здоровья.
+смысловая память, метрики здоровья и мульти-модель.
 
 Улучшения над базовой версией:
 - структурированные ошибки (GigaChatError с кодом и человеческим пояснением),
 - единая retry-политика: сеть (таймаут/обрыв) и 429/503/408 — до 3 попыток,
 - автовыбор лучшей доступной модели по ключу (get_best_model) с запасными вариантами,
+- мульти-модель: выбор модели под задачу (_pick_model) — простые вопросы на
+  быстрой, сложные (код, расчёты, анализ, исследования) на мощной (MODEL_ROUTING_*),
 - контроль контекста по конфигу: MAX_CONTEXT_CHARS, TRIM_KEEP_LAST_N,
 - обрезка длинных результатов инструментов (не раздуваем контекст),
 - проверка размера изображения в analyze_image,
@@ -42,6 +44,9 @@ from config import (
     SEMANTIC_MEMORY_ENABLED, SEMANTIC_MEMORY_MIN_MSGS,
     SEMANTIC_MEMORY_EVERY_N, SEMANTIC_MEMORY_MAX_CHARS,
     METRICS_ENABLED,
+    MODEL_ROUTING_ENABLED, FAST_MODELS, POWERFUL_MODELS, FALLBACK_MODEL,
+    COMPLEX_QUERY_MIN_CHARS, COMPLEX_HINTS,
+    MAX_TOKENS,
 )
 from tools import (
     calculate, get_current_time, web_search, get_weather, save_memory,
@@ -74,6 +79,9 @@ TOOL_RESULT_MAX = 6000        # максимум символов в резул�
 
 # Возможные ключи session_state, под которыми может лежать id текущего чата
 _CHAT_ID_KEYS = ("chat_id", "current_chat_id", "active_chat_id", "_current_chat_id")
+
+# Модель, которая реально ответила в последнем вызове (для чипа и логов)
+_last_used_model = None
 
 
 class GigaChatError(Exception):
@@ -143,6 +151,53 @@ def _log_reply(t0, ok, err="", chat_id=None, username=None):
         )
     except Exception:
         pass
+
+
+# ============================== МУЛЬТИ-МОДЕЛЬ ==============================
+def _register_model_chip(name: str):
+    """Чип «🧠 GigaChat-2-Max» в ленте: название модели видно под ответом."""
+    if not name:
+        return
+    key = f"model:{name}"
+    if key not in TOOL_LABELS:
+        TOOL_LABELS[key] = ("🧠", name)
+
+
+def _first_available(available: list, models) -> str:
+    """Первая доступная ключу модель из списка, затем запасные, затем любая/базовая."""
+    for m in models:
+        if m in available:
+            return m
+    if FALLBACK_MODEL in available:
+        return FALLBACK_MODEL
+    return available[0] if available else "GigaChat"
+
+
+def _is_complex_query(text: str) -> bool:
+    """Эвристика сложности: длинный текст или слова-признаки (код, расчёты, анализ)."""
+    t = str(text or "")
+    low = t.lower()
+    if len(t) > COMPLEX_QUERY_MIN_CHARS:
+        return True
+    return any(h in low for h in COMPLEX_HINTS)
+
+
+def _pick_model(token: str, mode: str = "Авто", last_user_text: str = "") -> str:
+    """Выбирает модель под задачу.
+
+    «Быстрый» — всегда быстрая; «Мышление» — всегда мощная; «Авто» — по эвристике
+    сложности последнего сообщения. Если модель недоступна ключу — первая из списка.
+    """
+    if not MODEL_ROUTING_ENABLED:
+        return get_best_model(token)
+    available = get_available_models(token)
+    if mode == "Быстрый":
+        return _first_available(available, FAST_MODELS)
+    if mode == "Мышление":
+        return _first_available(available, POWERFUL_MODELS)
+    if _is_complex_query(last_user_text):
+        return _first_available(available, POWERFUL_MODELS)
+    return _first_available(available, FAST_MODELS)
 
 
 # ============================== КЭШ КОТИРОВОК ==============================
@@ -374,21 +429,27 @@ def _post_with_retries(url, headers, payload, verify, timeout, max_attempts=3):
     raise GigaChatError(f"GigaChat: {last_error}", code=f"http_{resp.status_code}")
 
 
-def call_api(token, messages, functions=None, temperature=0.7):
-    """Отправляет запрос в GigaChat. Модель выбирается автоматически.
+def call_api(token, messages, functions=None, temperature=0.7, model=None):
+    """Отправляет запрос в GigaChat. Модель можно указать явно (мульти-модель),
+    иначе берётся самая мощная доступная.
 
     Ретраи: сетевые ошибки и 429/503/408 — до 3 попыток с паузами 2/4/8 сек.
     При 401/403 сбрасываем токен; при 404 — кэш моделей и следующая модель.
     """
-    best = get_best_model(token)
-    # Запасные варианты на случай, если основная модель вдруг отвалится
-    models_to_try = [best] + [m for m in ("GigaChat", "GigaChat-2") if m != best]
+    global _last_used_model
+    chosen = model or get_best_model(token)
+    # Запасные варианты на случай, если выбранная модель вдруг отвалится:
+    # сначала прочие из списков маршрутизации, затем классические.
+    models_to_try = [chosen]
+    for m in (*FAST_MODELS, *POWERFUL_MODELS, FALLBACK_MODEL, "GigaChat"):
+        if m not in models_to_try:
+            models_to_try.append(m)
 
     payload = {
-        "model": best,
+        "model": chosen,
         "messages": messages,
         "temperature": temperature,
-        "max_tokens": 4096,
+        "max_tokens": MAX_TOKENS,
     }
     if functions:
         payload["functions"] = functions
@@ -404,8 +465,8 @@ def call_api(token, messages, functions=None, temperature=0.7):
 
     last_error = ""
     resp = None
-    for model in models_to_try:
-        payload["model"] = model
+    for model_name in models_to_try:
+        payload["model"] = model_name
         for attempt in range(3):
             try:
                 resp = requests.post(CHAT_URL, headers=headers, json=payload,
@@ -422,6 +483,8 @@ def call_api(token, messages, functions=None, temperature=0.7):
                 break
 
             if resp.status_code == 200:
+                _last_used_model = model_name
+                _register_model_chip(model_name)
                 return resp.json()
 
             last_error = _explain_http_error(resp.status_code, resp.text)
@@ -543,7 +606,7 @@ def maybe_update_chat_summary(username, chat_id, api_msgs):
     поэтому session_state доступен). Условия: минимум SEMANTIC_MEMORY_MIN_MSGS
     сообщений пользователя и прирост не меньше SEMANTIC_MEMORY_EVERY_N с прошлой
     сводки (или сводки ещё нет). При любой ошибке тихо пропускается —
-    не мешает работе ответа.
+    не мешает работе ответа. Сводка делается быстрой моделью — это дёшево.
     """
     try:
         if not SEMANTIC_MEMORY_ENABLED or not username or not chat_id:
@@ -590,10 +653,11 @@ def maybe_update_chat_summary(username, chat_id, api_msgs):
             pass
 
         token = get_gigachat_token()
+        summary_model = _pick_model(token, "Быстрый")
         data = call_api(token, [
             {"role": "system", "content": SUMMARIZER_SYSTEM},
             {"role": "user", "content": f"Диалог «{title or 'чат'}»:\n\n" + "\n".join(lines)},
-        ], None, 0.3)
+        ], None, 0.3, model=summary_model)
         summary = _as_text(data["choices"][0]["message"].get("content")).strip()
         if summary:
             summary = summary[:SEMANTIC_MEMORY_MAX_CHARS]
@@ -614,8 +678,9 @@ CRITIC_SYSTEM = (
 )
 
 
-def _expert_review(token, question: str, draft: str, temperature: float) -> str:
+def _expert_review(token, question: str, draft: str, temperature: float, model: str = None) -> str:
     """Второй проход «критика»: проверяет черновик и возвращает улучшенную версию.
+    Проверка идёт на мощной модели — это работа повышенной сложности.
     При любой ошибке возвращает черновик без изменений — комиссия не должна ломать ответ."""
     if not EXPERT_REVIEW_ENABLED or not draft or draft.startswith("❌"):
         return draft
@@ -629,7 +694,8 @@ def _expert_review(token, question: str, draft: str, temperature: float) -> str:
                 f"Черновик ответа:\n{draft}"
             )},
         ]
-        data = call_api(token, api_messages, None, min(temperature, 0.5))
+        review_model = model or _pick_model(token, "Мышление")
+        data = call_api(token, api_messages, None, min(temperature, 0.5), model=review_model)
         reviewed = _as_text(data["choices"][0]["message"].get("content"))
         # Принимаем правку только если это вменяемый ответ достаточной длины
         if reviewed and len(reviewed) >= max(50, len(draft) // 3):
@@ -641,13 +707,13 @@ def _expert_review(token, question: str, draft: str, temperature: float) -> str:
     return draft
 
 
-def _maybe_review(token, mode, api_messages, draft, temperature, tools_used):
+def _maybe_review(token, mode, api_messages, draft, temperature, tools_used, model=None):
     """Запускает комиссию в режиме «Мышление». Отмечает проверку чипом expert_review."""
     if mode != "Мышление":
         return draft
     question = next((m["content"] for m in reversed(api_messages)
                      if m["role"] == "user"), "")
-    reviewed = _expert_review(token, question, draft, temperature)
+    reviewed = _expert_review(token, question, draft, temperature, model=model)
     if reviewed != draft:
         tools_used.append("expert_review")
     return reviewed
@@ -689,7 +755,8 @@ QUICK_ACTIONS = {
 
 
 def call_gigachat_quick_action(messages, action: str) -> str:
-    """Обрабатывает последний ответ ассистента: «Короче», «Списком», «Проще», «На английский»."""
+    """Обрабатывает последний ответ ассистента: «Короче», «Списком», «Проще», «На английский».
+    Простые операции над текстом — быстрая модель, экономим лимиты мощной."""
     instruction = QUICK_ACTIONS.get(action)
     if not instruction:
         return f"❌ Неизвестное действие: {action}"
@@ -705,7 +772,8 @@ def call_gigachat_quick_action(messages, action: str) -> str:
             {"role": "system", "content": "Ты — редактор ответов ассистента. " + instruction},
             {"role": "user", "content": last_assistant[:MAX_CONTEXT_CHARS]},
         ]
-        data = call_api(token, api_messages, None, 0.4)
+        edit_model = _pick_model(token, "Быстрый")
+        data = call_api(token, api_messages, None, 0.4, model=edit_model)
         _log_reply(t0, True)
         return data["choices"][0]["message"].get("content", "") or "❌ Пустой ответ."
     except GigaChatError as e:
@@ -876,6 +944,14 @@ def _prepare_api_messages(messages, mode, username=None, chat_id=None):
     return api_messages
 
 
+def _add_model_chips(tools_used: list, models_used: set):
+    """Добавляет чипы моделей, реально участвовавших в ответе (по одному разу)."""
+    for m in sorted(models_used):
+        key = f"model:{m}"
+        if m and key not in tools_used:
+            tools_used.append(key)
+
+
 def _run_tool(name: str, args: dict):
     """Исполняет инструмент с защитой от кривых аргументов и огромных результатов.
     Пишет метрику вызова: какой инструмент, за сколько, успех/ошибка."""
@@ -921,8 +997,10 @@ def _run_tool(name: str, args: dict):
 
 def call_gigachat_with_tools(messages, mode="Авто", max_rounds=None, chat_id=None):
     """Классический вызов без стриминга (запасной путь — работает всегда).
-    Пишет метрику ответа: время генерации, успех/ошибка."""
+    Модель подбирается по сложности задачи (мульти-модель); чипы моделей
+    добавляются в tools_used. Пишет метрику ответа: время генерации, успех/ошибка."""
     tools_used = []
+    models_used = set()
     t0 = time.time()
     try:
         token = get_gigachat_token()
@@ -930,10 +1008,17 @@ def call_gigachat_with_tools(messages, mode="Авто", max_rounds=None, chat_id
         api_messages = _prepare_api_messages(
             messages, mode, st.session_state.get("username"), chat_id
         )
+        last_user_text = next(
+            (m["content"] for m in reversed(api_messages) if m["role"] == "user"), ""
+        )
+        chosen_model = _pick_model(token, mode, last_user_text)
+        logger.info("Мульти-модель: режим «%s» → модель %s", mode, chosen_model)
 
         last_text = None
         for _ in range(max_rounds if max_rounds else REACT_MAX_STEPS):
-            data = call_api(token, api_messages, AVAILABLE_FUNCTIONS, temperature)
+            data = call_api(token, api_messages, AVAILABLE_FUNCTIONS, temperature,
+                            model=chosen_model)
+            models_used.add(_last_used_model or chosen_model)
             message = data["choices"][0]["message"]
             fc = message.get("function_call")
             if fc:
@@ -964,13 +1049,18 @@ def call_gigachat_with_tools(messages, mode="Авто", max_rounds=None, chat_id
                 continue
             last_text = _as_text(message.get("content"))
             break
+        _add_model_chips(tools_used, models_used)
         if last_text:
-            reviewed = _maybe_review(token, mode, api_messages, last_text, temperature, tools_used)
+            reviewed = _maybe_review(token, mode, api_messages, last_text, temperature,
+                                     tools_used, model=chosen_model)
             _log_reply(t0, True, chat_id=chat_id)
             return reviewed, tools_used
-        data = call_api(token, api_messages, None, temperature)
+        data = call_api(token, api_messages, None, temperature, model=chosen_model)
+        models_used.add(_last_used_model or chosen_model)
+        _add_model_chips(tools_used, models_used)
         final_text = _as_text(data["choices"][0]["message"].get("content")) or "❌ Пустой ответ."
-        reviewed = _maybe_review(token, mode, api_messages, final_text, temperature, tools_used)
+        reviewed = _maybe_review(token, mode, api_messages, final_text, temperature,
+                                 tools_used, model=chosen_model)
         _log_reply(t0, not reviewed.startswith("❌"), chat_id=chat_id)
         return reviewed, tools_used
     except GigaChatError as e:
@@ -982,7 +1072,7 @@ def call_gigachat_with_tools(messages, mode="Авто", max_rounds=None, chat_id
 
 
 # ============================== СТРИМИНГ (SSE) ==============================
-def _stream_chat(token, api_messages, functions, temperature, on_delta=None):
+def _stream_chat(token, api_messages, functions, temperature, on_delta=None, model=None):
     """Потоковый вызов GigaChat. Отдаёт накопленный текст через on_delta по мере прихода.
 
     Возвращает (текст, function_call или None, был_ли_стоп).
@@ -991,11 +1081,12 @@ def _stream_chat(token, api_messages, functions, temperature, on_delta=None):
     Кодировка: SSE читается построчно в байтах и декодируется целиком по строке —
     так многобайтовые символы кириллицы не разрезаются посередине.
     """
+    global _last_used_model
     payload = {
-        "model": get_best_model(token),
+        "model": model or get_best_model(token),
         "messages": api_messages,
         "temperature": temperature,
-        "max_tokens": 4096,
+        "max_tokens": MAX_TOKENS,
         "stream": True,
     }
     if functions:
@@ -1022,6 +1113,8 @@ def _stream_chat(token, api_messages, functions, temperature, on_delta=None):
                 f"REST API error: {_explain_http_error(resp.status_code, resp.text)}",
                 code=f"http_{resp.status_code}",
             )
+        _last_used_model = payload["model"]
+        _register_model_chip(payload["model"])
         for line_b in resp.iter_lines():
             if st.session_state.get("_stop_requested"):
                 stopped = True
@@ -1073,12 +1166,14 @@ def call_gigachat_with_tools_stream(messages, mode="Авто", max_rounds=None, 
     """Стриминговая версия call_gigachat_with_tools.
 
     on_delta(text_so_far) вызывается по мере поступления токенов.
-    Если модель хочет вызвать функцию — поток для этого раунда читается молча,
-    функция исполняется, и следующий раунд снова стримится.
+    Модель подбирается по сложности задачи (мульти-модель); чипы моделей
+    добавляются в tools_used. Если модель хочет вызвать функцию — поток для этого
+    раунда читается молча, функция исполняется, и следующий раунд снова стримится.
     Пользователь может прервать: st.session_state._stop_requested = True.
     Пишет метрику ответа: время генерации, успех/ошибка.
     """
     tools_used = []
+    models_used = set()
     t0 = time.time()
     try:
         st.session_state["_stop_requested"] = False
@@ -1087,15 +1182,23 @@ def call_gigachat_with_tools_stream(messages, mode="Авто", max_rounds=None, 
         api_messages = _prepare_api_messages(
             messages, mode, st.session_state.get("username"), chat_id
         )
+        last_user_text = next(
+            (m["content"] for m in reversed(api_messages) if m["role"] == "user"), ""
+        )
+        chosen_model = _pick_model(token, mode, last_user_text)
+        logger.info("Мульти-модель (стриминг): режим «%s» → модель %s", mode, chosen_model)
 
         final_text = None
         for _ in range(max_rounds if max_rounds else REACT_MAX_STEPS):
             text, fcall, stopped = _stream_chat(
-                token, api_messages, AVAILABLE_FUNCTIONS, temperature, on_delta
+                token, api_messages, AVAILABLE_FUNCTIONS, temperature, on_delta,
+                model=chosen_model,
             )
+            models_used.add(_last_used_model or chosen_model)
             if stopped and text:
                 # Пользователь нажал «Стоп» — отдаём то, что успело накопиться.
                 # Комиссию не запускаем: пользователь сам оборвал генерацию.
+                _add_model_chips(tools_used, models_used)
                 _log_reply(t0, True, chat_id=chat_id)
                 return text, tools_used
             if fcall:
@@ -1123,13 +1226,16 @@ def call_gigachat_with_tools_stream(messages, mode="Авто", max_rounds=None, 
             final_text = text
             break
 
+        _add_model_chips(tools_used, models_used)
         if not final_text:
             # Стриминг не дал текста — надёжный запасной путь без функций
             fallback_text, fallback_tools = call_gigachat_with_tools(messages, mode=mode, chat_id=chat_id)
             merged = tools_used + [t for t in fallback_tools if t not in tools_used]
             return fallback_text, merged
 
-        reviewed = _maybe_review(token, mode, api_messages, final_text, temperature, tools_used)
+        reviewed = _maybe_review(token, mode, api_messages, final_text, temperature,
+                                 tools_used, model=chosen_model)
+        _add_model_chips(tools_used, models_used)
         _log_reply(t0, not reviewed.startswith("❌"), chat_id=chat_id)
         return reviewed, tools_used
     except GigaChatError as e:
