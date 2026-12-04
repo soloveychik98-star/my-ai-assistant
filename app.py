@@ -25,6 +25,7 @@ logger = logging.getLogger("assistant")
 from datetime import datetime, date, timedelta
 from pathlib import Path
 from styles import CSS_STYLE, CSS_EXTRAS, CSS_THEME_DARK
+from styles_pages import CSS_PAGES
 
 import streamlit.components.v1 as components
 
@@ -32,13 +33,10 @@ import streamlit.components.v1 as components
 if "theme" not in st.session_state:
     st.session_state.theme = "Светлая"
 st.markdown(CSS_STYLE, unsafe_allow_html=True)
+st.markdown(CSS_PAGES, unsafe_allow_html=True)
 st.markdown(CSS_EXTRAS, unsafe_allow_html=True)
 if st.session_state.theme == "Тёмная":
     st.markdown(CSS_THEME_DARK, unsafe_allow_html=True)
-
-# Переключатель сайдбара — нативная стрелка Streamlit, оформленная в styles.py
-# (белая плитка слева сверху). Инъекция собственной кнопки показала себя
-# ненадёжной в этой сборке Streamlit, поэтому убрана полностью.
 
 from config import (
     SYSTEM_PROMPT, MODES, TOOL_LABELS,
@@ -47,18 +45,18 @@ from config import (
     AUTH_ENABLED, APP_ACCESS_PASSWORD, MAX_NAME_LEN,
     MAX_LOGIN_ATTEMPTS, LOGIN_WINDOW_SEC,
     TRIM_KEEP_LAST_N,
-    METRICS_ENABLED, METRICS_WINDOW_HOURS, METRICS_TOP_TOOLS,
 )
 from gigachat_api import (
     call_gigachat_with_tools, call_gigachat_with_tools_stream,
     call_gigachat_quick_action, analyze_image, QUICK_ACTIONS,
     maybe_update_chat_summary,
 )
-import metrics_store
 from prompt_shield import PromptShieldEngine
-from file_handlers import extract_text_from_file, transcribe_audio, extract_full_text
-from rag import add_user_document, list_user_documents, delete_user_document
+from file_handlers import extract_text_from_file, transcribe_audio
+from rag import add_user_document
 from tools import _memory_path
+from metrics_page import render as render_metrics_page
+from kb_page import render as render_kb_page
 
 TOOL_LABELS.setdefault("quick", ("⚡", "Уточнение"))
 TOOL_LABELS.setdefault("generate_image", ("🎨", "Картинка"))
@@ -95,8 +93,6 @@ def polish_answer(text: str) -> str:
         "", text, flags=re.IGNORECASE,
     )
     text = re.sub(r"\[\s*\d+(?:\s*,\s*\d+)*\s*\]", "", text)
-    # Висячие палочки после удалённых пометок: «страницам |.» → «страницам.»
-    # Палочку убираем только перед концом предложения — Markdown-таблицы не задеты.
     text = re.sub(r"\s*\|\s*(?=[.!?…])", "", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
@@ -315,7 +311,6 @@ def _start_worker(api_msgs, mode, chat_id):
         ctx = get_script_run_ctx() if get_script_run_ctx else None
     except Exception:
         ctx = None
-    # Снимок сообщений — для смысловой памяти (в фоне, без гонки с UI)
     msgs_snapshot = [dict(m) for m in api_msgs]
 
     def target():
@@ -335,8 +330,6 @@ def _start_worker(api_msgs, mode, chat_id):
         except Exception as e:
             _worker["result"] = f"❌ Ошибка GigaChat: {e}"
             _worker["tools"] = []
-        # Смысловая память: сжимаем диалог в сводку ДО финализации,
-        # чтобы финализация не обогнала запись сводки (гонка с rerun).
         try:
             maybe_update_chat_summary(st.session_state.username, chat_id, msgs_snapshot)
         except Exception:
@@ -407,7 +400,6 @@ def _typing_bubble_html():
 def _assistant_bubble_html(content, tools=None, charts=None):
     chips = []
     for t in (tools or []):
-        # Чип модели может прийти до регистрации в TOOL_LABELS — рисуем напрямую
         if isinstance(t, str) and t.startswith("model:"):
             icon, label = "🧠", t.split(":", 1)[1]
         else:
@@ -472,8 +464,7 @@ def type_answer(answer: str):
 
 
 def _render_speech(text: str):
-    """Озвучивает текст голосом браузера через родительское окно —
-    речь продолжает играть даже когда iframe исчезает после перерисовки."""
+    """Озвучивает текст голосом браузера через родительское окно."""
     js_text = json.dumps(text[:2500])
     js = (
         '<html><body style="margin:0">'
@@ -522,7 +513,6 @@ def start_fresh_chat():
     st.session_state.pending_answer = False
     st.session_state.show_voice = False
     st.session_state.up_nonce += 1
-    # Таблица принадлежала прошлому чату — не переносим её
     _clear_table()
 
 
@@ -538,7 +528,6 @@ def open_chat_by_id(chat_id):
         st.session_state.show_voice = False
         st.session_state.tts_idx = None
         update_chat(st.session_state.username, chat_id, chat["messages"])
-        # Если таблица была загружена в другом чате — она не действует здесь
         if st.session_state.get("_table_chat_id") != chat_id:
             _clear_table()
 
@@ -562,8 +551,6 @@ if "pending_answer" not in st.session_state:
     st.session_state.pending_answer = False
 if "up_nonce" not in st.session_state:
     st.session_state.up_nonce = 0
-if "rag_nonce" not in st.session_state:
-    st.session_state.rag_nonce = 0
 if "last_deleted" not in st.session_state:
     st.session_state.last_deleted = None
 if "show_chats_dialog" not in st.session_state:
@@ -648,6 +635,8 @@ def render_chat_list(chats, key_prefix="side"):
                 with c1:
                     if st.button(chat["title"][:40], key=f"open_{key_prefix}_{chat['id']}", use_container_width=True):
                         open_chat_by_id(chat["id"])
+                        # Если пользователь был на другой странице — ведём его в чат
+                        st.session_state["_nav_target"] = "chat"
                         st.rerun()
                 with c2:
                     if st.button("✕", key=f"del_{key_prefix}_{chat['id']}", help="Удалить чат"):
@@ -667,6 +656,7 @@ def chats_dialog():
     with st.container(key="dlg_new"):
         if st.button("＋  Новый чат", key="dlg_new_btn", use_container_width=True):
             start_fresh_chat()
+            st.session_state["_nav_target"] = "chat"
             st.rerun()
     if st.session_state.last_deleted:
         ld = st.session_state.last_deleted
@@ -709,6 +699,454 @@ if not st.session_state.current_chat_id:
     st.session_state.current_chat_id = cid
     st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
 
+
+# ============================== СТРАНИЦА: ЧАТ ==============================
+def page_chat():
+    """Основная страница: верхняя панель, лента чата, композер, генерация."""
+    # ---------- ВЕРХНЯЯ ПАНЕЛЬ ----------
+    with st.container(key="topnav"):
+        n1, n2 = st.columns([0.5, 0.5], vertical_alignment="center")
+        with n1:
+            with st.container(key="logo_nav_btn"):
+                logo_nav_clicked = st.button("ИИ Ассистент", key="logo_nav_click", help="Начать новый чат")
+        with n2:
+            with st.container(key="nav_meta_wrap"):
+                mode_pill = "Викторина" if st.session_state.quiz_mode else (
+                    f"Стиль: {st.session_state.style_mode}"
+                    if st.session_state.style_mode != "Обычный" else "Режим ИИ"
+                )
+                st.markdown(
+                    f'<div class="nav-meta"><span class="nav-pill">{html.escape(mode_pill)}</span>'
+                    '<span class="nav-model"><span class="nav-dot"></span>GigaChat · онлайн</span></div>',
+                    unsafe_allow_html=True,
+                )
+
+    # ---------- ЛЕНТА ЧАТА ----------
+    visible = [m for m in st.session_state.messages if m["role"] in ("user", "assistant")]
+    reactions_map = get_reactions(st.session_state.current_chat_id) if st.session_state.current_chat_id else {}
+
+    if not visible and not st.session_state.pending_answer:
+        render_message(
+            "assistant",
+            f'<div class="welcome-hi">Привет, {html.escape(st.session_state.username)}</div>'
+            '<div class="welcome-sub">Спросите что угодно — или начните с идеи ниже</div>',
+            welcome=True,
+        )
+        suggestions = [
+            "Как работает нейросеть — просто",
+            "Посчитай: (254 × 89 + 17) ÷ 3",
+            "Стихотворение о программисте",
+            "Начать викторину",
+        ]
+        r1 = st.columns(2)
+        r2 = st.columns(2)
+        clicked = None
+        for i, (col, text) in enumerate(zip([r1[0], r1[1], r2[0], r2[1]], suggestions)):
+            with col:
+                if st.button(text, key=f"sug_{i}", use_container_width=True):
+                    clicked = text
+        if clicked:
+            if _worker["running"]:
+                st.toast("Подождите — ассистент ещё отвечает")
+            else:
+                if clicked == "Начать викторину":
+                    st.session_state.quiz_mode = True
+                    clicked = "Начни викторину. Тему выбери сам, уровень — средний."
+                queue_user_message(clicked)
+            st.rerun()
+
+    for i, m in enumerate(visible):
+        text = m.get("display") or m.get("content", "")
+        if text:
+            render_message(m["role"], text, attachment=m.get("attachment"),
+                           tools=m.get("tools"), charts=m.get("charts"))
+        if (m["role"] == "assistant" and (m.get("content") or "").strip()
+                and not st.session_state.pending_answer):
+            is_last = (i == len(visible) - 1)
+            chat_id = st.session_state.current_chat_id
+            cur = reactions_map.get(i)
+
+            like_label = "👍" if cur != "like" else "👍✓"
+            dislike_label = "👎" if cur != "dislike" else "👎✓"
+
+            with st.container(key=f"actions_row_{i}"):
+                a1, a2, a3, a4, a5, a6, a7, a8 = st.columns(
+                    [0.07, 0.07, 0.17, 0.17, 0.17, 0.17, 0.09, 0.09],
+                    vertical_alignment="center", gap="small",
+                )
+                if not (is_last and not _worker["running"]):
+                    a3 = a4 = a5 = a6 = a7 = a8 = None
+
+                with a1:
+                    if st.button(like_label, key=f"rlike_{chat_id}_{i}", help="Полезно"):
+                        set_reaction(st.session_state.username, chat_id, i,
+                                     None if cur == "like" else "like")
+                        st.rerun()
+                with a2:
+                    if st.button(dislike_label, key=f"rdis_{chat_id}_{i}", help="Не полезно"):
+                        set_reaction(st.session_state.username, chat_id, i,
+                                     None if cur == "dislike" else "dislike")
+                        st.rerun()
+
+                if is_last and not _worker["running"]:
+                    for qcol, action_name in zip((a3, a4, a5, a6), QA_LABELS.keys()):
+                        with qcol:
+                            with st.container(key=f"{QA_KEYS[action_name]}_{i}"):
+                                if st.button(QA_LABELS[action_name], key=f"qa_{chat_id}_{action_name}"):
+                                    with st.spinner("Обрабатываю…"):
+                                        res = call_gigachat_quick_action(
+                                            st.session_state.messages, action_name
+                                        )
+                                    st.session_state.messages.append(
+                                        {"role": "assistant", "content": res, "tools": ["quick"]}
+                                    )
+                                    update_chat(st.session_state.username, chat_id,
+                                                st.session_state.messages)
+                                    st.rerun()
+                    with a7:
+                        if st.button("🔊", key=f"tts_{chat_id}_{i}", help="Озвучить ответ"):
+                            st.session_state.tts_idx = i
+                            st.session_state.tts_playing = True
+                            st.rerun()
+                    with a8:
+                        if st.button("💾", key=f"save_kb_{chat_id}_{i}",
+                                     help="Сохранить ответ в базу знаний"):
+                            doc_text = m.get("content", "")
+                            if doc_text.strip():
+                                res = add_user_document(
+                                    st.session_state.username,
+                                    f"report_{datetime.now().strftime('%Y%m%d_%H%M%S')}",
+                                    doc_text,
+                                )
+                                st.toast(res)
+                            st.rerun()
+
+            if st.session_state.get("tts_idx") == i:
+                _render_speech(m.get("content", ""))
+                st.session_state.tts_idx = None
+
+    if st.session_state.get("tts_playing"):
+        sp1, sp2 = st.columns([0.12, 0.88])
+        with sp1:
+            if st.button("⏹", key="tts_stop_btn", help="Остановить озвучку"):
+                _render_speech_stop()
+                st.session_state.tts_playing = False
+                st.rerun()
+
+    # ---------- ГЕНЕРАЦИЯ ОТВЕТА ----------
+    if st.session_state.pending_answer:
+        st.session_state.pending_answer = False
+        resuming = _worker["running"] or _worker["done"]
+        if not resuming:
+            st.session_state["_pending_charts"] = []
+            if st.session_state.get("_table_chat_id") != st.session_state.current_chat_id:
+                _clear_table()
+
+        img = st.session_state.pop("pending_image", None)
+        if img and img.get("chat_id") == st.session_state.current_chat_id:
+            render_typing()
+            last_user = next((m for m in reversed(st.session_state.messages) if m["role"] == "user"), {})
+            question = last_user.get("display") or "Опиши подробно, что изображено."
+            answer = analyze_image(img["bytes"], img.get("name", "image.jpg"), question)
+            type_answer(answer)
+            charts = st.session_state.pop("_pending_charts", [])
+            msg = {"role": "assistant", "content": answer, "tools": ["analyze_image"]}
+            if charts:
+                msg["charts"] = charts
+            st.session_state.messages.append(msg)
+            update_chat(st.session_state.username, st.session_state.current_chat_id, st.session_state.messages)
+            st.rerun()
+        elif HAS_STREAMING:
+            if not _worker["running"] and not _worker["done"]:
+                api_msgs = _with_mode_extras(
+                    list(st.session_state.messages),
+                    st.session_state.style_mode,
+                    st.session_state.quiz_mode,
+                )
+                _start_worker(api_msgs, st.session_state.thinking_mode,
+                              st.session_state.current_chat_id)
+            poll_generation()
+        else:
+            render_typing()
+            api_msgs = _with_mode_extras(
+                list(st.session_state.messages),
+                st.session_state.style_mode,
+                st.session_state.quiz_mode,
+            )
+            with st.spinner("Ассистент думает..."):
+                answer, tools_used = call_gigachat_with_tools(
+                    api_msgs,
+                    mode=st.session_state.thinking_mode,
+                    chat_id=st.session_state.current_chat_id,
+                )
+            type_answer(answer)
+            charts = st.session_state.pop("_pending_charts", [])
+            msg = {"role": "assistant", "content": answer, "tools": tools_used}
+            if charts:
+                msg["charts"] = charts
+            st.session_state.messages.append(msg)
+            update_chat(st.session_state.username, st.session_state.current_chat_id, st.session_state.messages)
+            st.rerun()
+
+    # ---------- КОМПОЗЕР ----------
+    def _queue_send():
+        """Enter в поле ввода — ставит флаг отправки (колбэк on_change)."""
+        st.session_state.send_now = True
+
+    mic_clicked = False
+    detach, detach_idx = None, None
+
+    _audio_val = st.session_state.get(f"audio_in_{st.session_state.up_nonce}")
+    st.session_state.pending_audio = _audio_val if _audio_val is not None else None
+
+    with st.container(key="composer"):
+
+        # Чипы прикреплённого
+        chips = []
+        pending_files = _normalize_pending_files(st.session_state.pending_files)
+        for fi, f in enumerate(pending_files):
+            chips.append((f"chip_file_{fi}", f"{f.name}  ✕", "file", fi))
+        if st.session_state.pending_audio is not None:
+            chips.append(("chip_audio", "Голосовое готово  ✕", "audio", None))
+        if chips:
+            chip_cols = st.columns(len(chips))
+            for col, (key, label, kind, idx) in zip(chip_cols, chips):
+                with col:
+                    if st.button(label, key=key, help="Открепить"):
+                        detach, detach_idx = kind, idx
+
+        # Рекордер: на всю ширину композера, над рядом кнопок
+        if st.session_state.show_voice and not _worker["running"]:
+            with st.container(key="audio_wrap"):
+                st.audio_input(
+                    "Голосовое",
+                    key=f"audio_in_{st.session_state.up_nonce}",
+                    label_visibility="collapsed",
+                )
+
+        # Порядок: ＋ · поле · Авто · ↑ · 🎙
+        c_plus, c_text, c_mode, c_send, c_mic = st.columns(
+            [0.07, 0.62, 0.11, 0.08, 0.08], vertical_alignment="center", gap="small"
+        )
+
+        with c_plus:
+            with st.container(key="plus_up"):
+                up = st.file_uploader(
+                    "Файлы",
+                    type=["txt", "md", "py", "js", "html", "css", "json", "csv", "xml",
+                          "yaml", "yml", "log", "pdf", "docx", "xlsx", "xls",
+                          "jpg", "jpeg", "png", "webp", "bmp"],
+                    accept_multiple_files=True,
+                    key=f"file_up_{st.session_state.up_nonce}",
+                    label_visibility="collapsed",
+                )
+                if up:
+                    files = list(up)
+                    if len(files) > 5:
+                        st.error("Не более 5 файлов за раз — лишние отброшены")
+                        files = files[:5]
+                    st.session_state.pending_files = files
+                    table_found = False
+                    for f in files:
+                        if (f.name or "").lower().endswith(_TABLE_EXTS):
+                            _store_table_if_any(f)
+                            table_found = True
+                    if not table_found:
+                        _clear_table()
+                else:
+                    st.session_state.pending_files = []
+
+        with c_text:
+            if _worker["running"]:
+                with st.container(key="stop_wrap"):
+                    if st.button("⏹", key="btn_gen_stop", help="Остановить генерацию"):
+                        st.session_state["_stop_requested"] = True
+            elif st.session_state.show_voice:
+                st.text_input(
+                    "Сообщение",
+                    placeholder="Идёт запись голосового…",
+                    disabled=True,
+                    key=f"user_text_voice_{st.session_state.up_nonce}",
+                    label_visibility="collapsed",
+                )
+            else:
+                st.text_input(
+                    "Сообщение",
+                    placeholder="Задайте вопрос…",
+                    key=f"user_text_{st.session_state.up_nonce}",
+                    label_visibility="collapsed",
+                    on_change=_queue_send,
+                )
+
+        with c_mode:
+            with st.container(key="mode_wrap"):
+                with st.popover(st.session_state.thinking_mode, use_container_width=True):
+                    with st.container(key="mode_menu"):
+                        for mi, mname in enumerate(MODES):
+                            active = mname == st.session_state.thinking_mode
+                            item_key = f"mode_on_{mi}" if active else f"mode_{mi}"
+                            with st.container(key=item_key):
+                                if st.button(mname, key=f"pick_mode_{mi}", use_container_width=True):
+                                    st.session_state.thinking_mode = mname
+                                    st.rerun()
+
+        with c_send:
+            with st.container(key="send_wrap"):
+                if _worker["running"]:
+                    st.button("⏹", key="btn_send_disabled", disabled=True)
+                else:
+                    if st.button("↑", key="btn_send", help="Отправить"):
+                        st.session_state.send_now = True
+
+        with c_mic:
+            with st.container(key="mic_wrap"):
+                mic_clicked = st.button(
+                    "🎙", key="btn_mic",
+                    help="Записать голосовое" if not st.session_state.show_voice
+                         else "Убрать рекордер",
+                )
+
+    # ---------- ОБРАБОТКА ----------
+    if logo_nav_clicked:
+        start_fresh_chat()
+        st.toast("Новый чат начат")
+        st.rerun()
+
+    if detach == "file":
+        files = _normalize_pending_files(st.session_state.pending_files)
+        if detach_idx is not None and 0 <= detach_idx < len(files):
+            removed = files.pop(detach_idx)
+            st.session_state.pending_files = files
+            if (removed.name or "").lower().endswith(_TABLE_EXTS):
+                _clear_table()
+        else:
+            st.session_state.pending_files = []
+            _clear_table()
+        st.session_state.up_nonce += 1
+        st.rerun()
+    if detach == "audio":
+        st.session_state.pending_audio = None
+        st.session_state.up_nonce += 1
+        st.rerun()
+
+    if mic_clicked:
+        st.session_state.show_voice = not st.session_state.get("show_voice", False)
+        st.rerun()
+
+    if st.session_state.pop("send_now", False):
+        text = (st.session_state.get(f"user_text_{st.session_state.up_nonce}") or "").strip()
+
+        if not _msg_rate_ok():
+            st.error(f"⚠️ Слишком много сообщений подряд — лимит {RATE_LIMIT_MAX} за "
+                     f"{RATE_LIMIT_WINDOW} сек. Подождите минуту.")
+            st.stop()
+
+        if len(text) > 4000:
+            st.error("⚠️ Сообщение слишком длинное (максимум 4000 символов). Пожалуйста, сократите текст.")
+            st.stop()
+
+        if text:
+            try:
+                report = shield.scan(text)
+                if report.action.name == "BLOCK":
+                    st.error(f"🛡️ Запрос заблокирован системой безопасности: {report.reason}")
+                    st.stop()
+            except Exception:
+                pass
+
+        files_now = _normalize_pending_files(st.session_state.pending_files)
+        if len(files_now) > 5:
+            st.error("⚠️ Не больше 5 файлов за раз. Снимите лишние чипы и отправьте остальное отдельно.")
+            st.stop()
+        if sum(len(f.getvalue()) for f in files_now) > 20 * 1024 * 1024:
+            st.error("⚠️ Суммарный размер файлов больше 20 МБ. Уберите лишние и попробуйте снова.")
+            st.stop()
+
+        audio_up = st.session_state.get(f"audio_in_{st.session_state.up_nonce}")
+        if audio_up is not None:
+            try:
+                audio_bytes = audio_up.getvalue()
+            except Exception:
+                audio_bytes = b""
+            if len(audio_bytes) > 1000:
+                with st.spinner("Распознаю речь…"):
+                    t = transcribe_audio(audio_bytes)
+                if t and not t.startswith(("⚠️", "❌", "Ошибка")):
+                    text = (text + " " + t).strip() if text else t
+                elif not text and not files_now:
+                    st.warning(
+                        (t or "Не удалось распознать речь — попробуйте записать ещё раз.")
+                        + "\n\nЗапись сохранена: нажмите 🎙, чтобы убрать рекордер, "
+                          "или отправьте сообщение текстом."
+                    )
+                    st.stop()
+                else:
+                    st.toast(t or "Голос не распознан — отправляю текст и файлы без него")
+            else:
+                if not text and not files_now:
+                    st.warning("Запись пустая или слишком короткая. Запишите голосовое заново "
+                               "или отправьте сообщение текстом.")
+                    st.stop()
+
+        file_texts = []
+        image_bytes_list = []
+        filenames = []
+
+        for f in files_now:
+            fname = f.name
+            filenames.append(fname)
+            if fname.lower().endswith(_ALLOWED_IMAGE_EXTS):
+                image_bytes_list.append(f.getvalue())
+            else:
+                extracted = extract_text_from_file(f)
+                if extracted and not extracted.startswith(("⚠️", "❌", "Ошибка")):
+                    file_texts.append(f"[Файл: {fname}]\n{extracted}")
+                else:
+                    st.toast(f"Не удалось прочитать {fname}")
+
+        if not text and not file_texts and not image_bytes_list:
+            st.toast("Введите сообщение, прикрепите файлы/фото или запишите голос")
+        elif _worker["running"]:
+            st.toast("Подождите — ассистент ещё отвечает на предыдущий вопрос")
+        else:
+            if image_bytes_list:
+                display = text if text else "Что изображено на фото?"
+                full = display
+                if len(image_bytes_list) > 1:
+                    full = (f"{display}\n\n(Прикреплено изображений: {len(image_bytes_list)} — "
+                            f"анализирую первое: {filenames[0]})")
+                st.session_state.pending_image = {
+                    "chat_id": st.session_state.current_chat_id,
+                    "bytes": image_bytes_list[0],
+                    "name": filenames[0],
+                }
+            else:
+                display = text if text else f"Проанализируй прикреплённые файлы ({len(filenames)})"
+                all_files_text = "\n\n".join(file_texts)
+                if len(all_files_text) > 15000:
+                    all_files_text = all_files_text[:15000] + "\n\n… [файлы обрезаны для экономии контекста]"
+                full = f"{display}\n\n[Содержимое файлов]\n{all_files_text}" if all_files_text else display
+
+            if st.session_state.get("tts_playing"):
+                _render_speech_stop()
+                st.session_state.tts_playing = False
+
+            queue_user_message(display, full=full, attachment=", ".join(filenames))
+            log_event(st.session_state.username, "message", (display or "")[:120])
+            st.session_state.pending_files = []
+            st.session_state.pending_audio = None
+            st.session_state.show_voice = False
+            st.session_state.up_nonce += 1
+            st.rerun()
+
+
+# ============================== СТРАНИЦЫ И НАВИГАЦИЯ ==============================
+page_chat_obj = st.Page(page_chat, title="Чат", icon="💬", default=True)
+page_metrics_obj = st.Page(render_metrics_page, title="Метрики", icon="📊")
+page_kb_obj = st.Page(render_kb_page, title="База знаний", icon="🗂")
+
+nav = st.navigation([page_chat_obj, page_metrics_obj, page_kb_obj])
+
 # ============================== САЙДБАР ==============================
 with st.sidebar:
     with st.container(key="logo_side_btn"):
@@ -716,9 +1154,17 @@ with st.sidebar:
 
     if st.button("＋  Новый чат", key="new_chat", use_container_width=True):
         start_fresh_chat()
+        st.session_state["_nav_target"] = "chat"
         st.rerun()
 
-    # Быстрые переключатели: тема и диалог истории (бывшие кнопки верхней панели)
+    # Разделы-страницы (нативная навигация Streamlit)
+    st.markdown('<div class="sidebar-title">Разделы</div>', unsafe_allow_html=True)
+    with st.container(key="nav_links"):
+        st.page_link(page_chat_obj, label="💬  Чат", use_container_width=True)
+        st.page_link(page_metrics_obj, label="📊  Метрики", use_container_width=True)
+        st.page_link(page_kb_obj, label="🗂  База знаний", use_container_width=True)
+
+    # Быстрые переключатели: тема и диалог истории
     with st.container(key="quick_toggle"):
         st.markdown('<div class="side-ghost">', unsafe_allow_html=True)
         qt1, qt2 = st.columns(2, gap="small")
@@ -795,8 +1241,6 @@ with st.sidebar:
         st.download_button("↧  Скачать Markdown", md_doc,
             file_name=f"chat_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md",
             mime="text/markdown", use_container_width=True)
-    # PDF-экспорт: нужен пакет reportlab (см. requirements.txt).
-    # Генерация дешёвая (шрифт кэшируется на процесс), ошибки не роняют сайдбар.
     try:
         from export_pdf import export_chat_pdf
         _chat_pdf = next(
@@ -817,37 +1261,6 @@ with st.sidebar:
         key="style_pick", label_visibility="collapsed",
     )
     st.session_state.quiz_mode = st.toggle("Режим викторины", key="quiz_toggle")
-
-    st.markdown("<hr>", unsafe_allow_html=True)
-    st.markdown('<div class="sidebar-title">База знаний</div>', unsafe_allow_html=True)
-    with st.container(key="rag_box"):
-        rag_file = st.file_uploader(
-            "Файл в базу знаний",
-            type=["txt", "md", "csv", "json", "py", "log", "pdf", "docx", "xlsx", "xls"],
-            key=f"rag_up_{st.session_state.rag_nonce}",
-            label_visibility="collapsed",
-        )
-        if rag_file is not None:
-            if st.button("➕ Добавить в базу знаний", key="rag_add_btn", use_container_width=True):
-                with st.spinner("Индексирую документ…"):
-                    full = extract_full_text(rag_file)
-                if full.startswith(("⚠️", "❌", "Ошибка")):
-                    st.toast(full)
-                else:
-                    res = add_user_document(st.session_state.username, rag_file.name, full)
-                    st.toast(res)
-                st.session_state.rag_nonce += 1
-                st.rerun()
-        user_docs = list_user_documents(st.session_state.username)
-        if user_docs:
-            for di, d in enumerate(user_docs):
-                dc1, dc2 = st.columns([0.82, 0.18], vertical_alignment="center")
-                dc1.caption(f"📄 {d['name'][:28]} ({d['chunks']})")
-                with dc2:
-                    if st.button("✕", key=f"rag_del_{di}", help="Удалить из базы"):
-                        res = delete_user_document(st.session_state.username, di)
-                        st.toast(res)
-                        st.rerun()
 
     st.markdown("<hr>", unsafe_allow_html=True)
     st.markdown('<div class="sidebar-title">Память ассистента</div>', unsafe_allow_html=True)
@@ -912,41 +1325,6 @@ with st.sidebar:
         pass
 
     st.markdown("<hr>", unsafe_allow_html=True)
-    st.markdown('<div class="sidebar-title">Метрики здоровья</div>', unsafe_allow_html=True)
-    if METRICS_ENABLED:
-        try:
-            stats = metrics_store.get_daily_stats(METRICS_WINDOW_HOURS)
-        except Exception:
-            stats = None
-        if stats and stats["replies"]:
-            st.markdown(
-                f'<div class="memory-count">За {METRICS_WINDOW_HOURS} ч:</div>',
-                unsafe_allow_html=True,
-            )
-            st.markdown(
-                f'<div class="memory-fact">💬 Ответов: <b>{stats["replies"]}</b> · '
-                f'Ошибок: <b>{stats["errors"]}</b></div>',
-                unsafe_allow_html=True,
-            )
-            st.markdown(
-                f'<div class="memory-fact">⏱ Среднее время ответа: '
-                f'<b>{stats["avg_ms"] / 1000:.1f} с</b></div>',
-                unsafe_allow_html=True,
-            )
-            if stats["tools"]:
-                top = ", ".join(
-                    f"{TOOL_LABELS.get(name, ('ƒ', name))[1]} ×{n}"
-                    for name, n in stats["tools"].most_common(METRICS_TOP_TOOLS)
-                )
-                st.markdown(f'<div class="memory-fact">🛠 {html.escape(top)}</div>', unsafe_allow_html=True)
-            if stats["last_reply_at"]:
-                st.caption(f"Последний ответ: {datetime.fromtimestamp(stats['last_reply_at']).strftime('%H:%M')}")
-        else:
-            st.caption(f"Пока нет данных за {METRICS_WINDOW_HOURS} ч. Они появятся после первых ответов.")
-    else:
-        st.caption("Метрики отключены (METRICS_ENABLED = False в config.py)")
-
-    st.markdown("<hr>", unsafe_allow_html=True)
     st.markdown('<div class="sidebar-title">Данные и бэкап</div>', unsafe_allow_html=True)
     if st.button("⬇ Подготовить бэкап", key="backup_prep", use_container_width=True):
         try:
@@ -995,463 +1373,14 @@ if st.session_state.show_chats_dialog:
     st.session_state.show_chats_dialog = False
     chats_dialog()
 
-# ============================== ВЕРХНЯЯ ПАНЕЛЬ ==============================
-# Логотип и пилюля режима. Кнопки «Тема» и «Чаты» переехали в сайдбар.
-with st.container(key="topnav"):
-    n1, n2 = st.columns([0.5, 0.5], vertical_alignment="center")
-    with n1:
-        with st.container(key="logo_nav_btn"):
-            logo_nav_clicked = st.button("ИИ Ассистент", key="logo_nav_click", help="Начать новый чат")
-    with n2:
-        with st.container(key="nav_meta_wrap"):
-            mode_pill = "Викторина" if st.session_state.quiz_mode else (
-                f"Стиль: {st.session_state.style_mode}"
-                if st.session_state.style_mode != "Обычный" else "Режим ИИ"
-            )
-            st.markdown(
-                f'<div class="nav-meta"><span class="nav-pill">{html.escape(mode_pill)}</span>'
-                '<span class="nav-model"><span class="nav-dot"></span>GigaChat · онлайн</span></div>',
-                unsafe_allow_html=True,
-            )
-
-# ============================== ЛЕНТА ЧАТА ==============================
-visible = [m for m in st.session_state.messages if m["role"] in ("user", "assistant")]
-reactions_map = get_reactions(st.session_state.current_chat_id) if st.session_state.current_chat_id else {}
-
-if not visible and not st.session_state.pending_answer:
-    render_message(
-        "assistant",
-        f'<div class="welcome-hi">Привет, {html.escape(st.session_state.username)}</div>'
-        '<div class="welcome-sub">Спросите что угодно — или начните с идеи ниже</div>',
-        welcome=True,
-    )
-    suggestions = [
-        "Как работает нейросеть — просто",
-        "Посчитай: (254 × 89 + 17) ÷ 3",
-        "Стихотворение о программисте",
-        "Начать викторину",
-    ]
-    r1 = st.columns(2)
-    r2 = st.columns(2)
-    clicked = None
-    for i, (col, text) in enumerate(zip([r1[0], r1[1], r2[0], r2[1]], suggestions)):
-        with col:
-            if st.button(text, key=f"sug_{i}", use_container_width=True):
-                clicked = text
-    if clicked:
-        if _worker["running"]:
-            st.toast("Подождите — ассистент ещё отвечает")
-        else:
-            if clicked == "Начать викторину":
-                st.session_state.quiz_mode = True
-                clicked = "Начни викторину. Тему выбери сам, уровень — средний."
-            queue_user_message(clicked)
-        st.rerun()
-
-for i, m in enumerate(visible):
-    text = m.get("display") or m.get("content", "")
-    if text:
-        render_message(m["role"], text, attachment=m.get("attachment"),
-                       tools=m.get("tools"), charts=m.get("charts"))
-    # Действия под ответами ассистента: реакции, быстрые действия, озвучка
-    if (m["role"] == "assistant" and (m.get("content") or "").strip()
-            and not st.session_state.pending_answer):
-        is_last = (i == len(visible) - 1)
-        chat_id = st.session_state.current_chat_id
-        cur = reactions_map.get(i)
-
-        like_label = "👍" if cur != "like" else "👍✓"
-        dislike_label = "👎" if cur != "dislike" else "👎✓"
-
-        with st.container(key=f"actions_row_{i}"):
-            # Ряд выровнен по ширине пузыря ассистента (см. CSS .st-key-actions_row)
-            a1, a2, a3, a4, a5, a6, a7, a8 = st.columns(
-                [0.07, 0.07, 0.17, 0.17, 0.17, 0.17, 0.09, 0.09],
-                vertical_alignment="center", gap="small",
-            )
-            if not (is_last and not _worker["running"]):
-                a3 = a4 = a5 = a6 = a7 = a8 = None
-
-            with a1:
-                if st.button(like_label, key=f"rlike_{chat_id}_{i}", help="Полезно"):
-                    set_reaction(st.session_state.username, chat_id, i,
-                                 None if cur == "like" else "like")
-                    st.rerun()
-            with a2:
-                if st.button(dislike_label, key=f"rdis_{chat_id}_{i}", help="Не полезно"):
-                    set_reaction(st.session_state.username, chat_id, i,
-                                 None if cur == "dislike" else "dislike")
-                    st.rerun()
-
-            if is_last and not _worker["running"]:
-                for qcol, action_name in zip((a3, a4, a5, a6), QA_LABELS.keys()):
-                    with qcol:
-                        with st.container(key=f"{QA_KEYS[action_name]}_{i}"):
-                            if st.button(QA_LABELS[action_name], key=f"qa_{chat_id}_{action_name}"):
-                                with st.spinner("Обрабатываю…"):
-                                    res = call_gigachat_quick_action(
-                                        st.session_state.messages, action_name
-                                    )
-                                st.session_state.messages.append(
-                                    {"role": "assistant", "content": res, "tools": ["quick"]}
-                                )
-                                update_chat(st.session_state.username, chat_id,
-                                            st.session_state.messages)
-                                st.rerun()
-                with a7:
-                    if st.button("🔊", key=f"tts_{chat_id}_{i}", help="Озвучить ответ"):
-                        st.session_state.tts_idx = i
-                        st.session_state.tts_playing = True
-                        st.rerun()
-                with a8:
-                    if st.button("💾", key=f"save_kb_{chat_id}_{i}",
-                                 help="Сохранить ответ в базу знаний"):
-                        doc_text = m.get("content", "")
-                        if doc_text.strip():
-                            res = add_user_document(
-                                st.session_state.username,
-                                f"report_{datetime.now().strftime('%Y%m%d_%H%M%S')}",
-                                doc_text,
-                            )
-                            st.toast(res)
-                        st.rerun()
-
-        if st.session_state.get("tts_idx") == i:
-            _render_speech(m.get("content", ""))
-            st.session_state.tts_idx = None
-
-# Остановка озвучки
-if st.session_state.get("tts_playing"):
-    sp1, sp2 = st.columns([0.12, 0.88])
-    with sp1:
-        if st.button("⏹", key="tts_stop_btn", help="Остановить озвучку"):
-            _render_speech_stop()
-            st.session_state.tts_playing = False
-            st.rerun()
-
-# ===== ГЕНЕРАЦИЯ ОТВЕТА =====
-if st.session_state.pending_answer:
-    st.session_state.pending_answer = False
-    resuming = _worker["running"] or _worker["done"]
-    if not resuming:
-        st.session_state["_pending_charts"] = []
-        # Таблица из другого чата не действует в текущем
-        if st.session_state.get("_table_chat_id") != st.session_state.current_chat_id:
-            _clear_table()
-
-    img = st.session_state.pop("pending_image", None)
-    if img and img.get("chat_id") == st.session_state.current_chat_id:
-        render_typing()
-        last_user = next((m for m in reversed(st.session_state.messages) if m["role"] == "user"), {})
-        question = last_user.get("display") or "Опиши подробно, что изображено."
-        answer = analyze_image(img["bytes"], img.get("name", "image.jpg"), question)
-        type_answer(answer)
-        charts = st.session_state.pop("_pending_charts", [])
-        msg = {"role": "assistant", "content": answer, "tools": ["analyze_image"]}
-        if charts:
-            msg["charts"] = charts
-        st.session_state.messages.append(msg)
-        update_chat(st.session_state.username, st.session_state.current_chat_id, st.session_state.messages)
-        st.rerun()
-    elif HAS_STREAMING:
-        if not _worker["running"] and not _worker["done"]:
-            api_msgs = _with_mode_extras(
-                list(st.session_state.messages),
-                st.session_state.style_mode,
-                st.session_state.quiz_mode,
-            )
-            _start_worker(api_msgs, st.session_state.thinking_mode,
-                          st.session_state.current_chat_id)
-        poll_generation()
-    else:
-        render_typing()
-        api_msgs = _with_mode_extras(
-            list(st.session_state.messages),
-            st.session_state.style_mode,
-            st.session_state.quiz_mode,
-        )
-        with st.spinner("Ассистент думает..."):
-            answer, tools_used = call_gigachat_with_tools(
-                api_msgs,
-                mode=st.session_state.thinking_mode,
-                chat_id=st.session_state.current_chat_id,
-            )
-        type_answer(answer)
-        charts = st.session_state.pop("_pending_charts", [])
-        msg = {"role": "assistant", "content": answer, "tools": tools_used}
-        if charts:
-            msg["charts"] = charts
-        st.session_state.messages.append(msg)
-        update_chat(st.session_state.username, st.session_state.current_chat_id, st.session_state.messages)
-        st.rerun()
-
-# ============================== КОМПОЗЕР ==============================
-def _queue_send():
-    """Enter в поле ввода — ставит флаг отправки (колбэк on_change)."""
-    st.session_state.send_now = True
-
-
-# Значения по умолчанию для рендеров без нажатий (иначе NameError в обработке ниже)
-mic_clicked = False
-detach, detach_idx = None, None
-
-# Рекордер живёт в session_state под ключом audio_in_{nonce}:
-# синхронизируем его в pending_audio, чтобы чип и обработка видели запись
-_audio_val = st.session_state.get(f"audio_in_{st.session_state.up_nonce}")
-st.session_state.pending_audio = _audio_val if _audio_val is not None else None
-
-with st.container(key="composer"):
-
-    # ---------- Чипы прикреплённого ----------
-    chips = []
-    pending_files = _normalize_pending_files(st.session_state.pending_files)
-    for fi, f in enumerate(pending_files):
-        chips.append((f"chip_file_{fi}", f"{f.name}  ✕", "file", fi))
-    if st.session_state.pending_audio is not None:
-        chips.append(("chip_audio", "Голосовое готово  ✕", "audio", None))
-    if chips:
-        chip_cols = st.columns(len(chips))
-        for col, (key, label, kind, idx) in zip(chip_cols, chips):
-            with col:
-                if st.button(label, key=key, help="Открепить"):
-                    detach, detach_idx = kind, idx
-
-    # ---------- Рекордер: на всю ширину композера, над рядом кнопок ----------
-    if st.session_state.show_voice and not _worker["running"]:
-        with st.container(key="audio_wrap"):
-            st.audio_input(
-                "Голосовое",
-                key=f"audio_in_{st.session_state.up_nonce}",
-                label_visibility="collapsed",
-            )
-
-    # Порядок: ＋ · поле · Авто · ↑ · 🎙
-    c_plus, c_text, c_mode, c_send, c_mic = st.columns(
-        [0.07, 0.62, 0.11, 0.08, 0.08], vertical_alignment="center", gap="small"
-    )
-
-    with c_plus:
-        with st.container(key="plus_up"):
-            # Загрузчик спрятан под круглый «＋»: клик по нему открывает проводник
-            # напрямую, без промежуточной панели. Список файлов показывают чипы выше.
-            up = st.file_uploader(
-                "Файлы",
-                type=["txt", "md", "py", "js", "html", "css", "json", "csv", "xml",
-                      "yaml", "yml", "log", "pdf", "docx", "xlsx", "xls",
-                      "jpg", "jpeg", "png", "webp", "bmp"],
-                accept_multiple_files=True,
-                key=f"file_up_{st.session_state.up_nonce}",
-                label_visibility="collapsed",
-            )
-            if up:
-                files = list(up)
-                if len(files) > 5:
-                    st.error("Не более 5 файлов за раз — лишние отброшены")
-                    files = files[:5]
-                st.session_state.pending_files = files
-                # Таблица для analyze_data: если среди файлов есть таблица —
-                # берём последнюю (одна таблица на чат — так работает analyze_data)
-                table_found = False
-                for f in files:
-                    if (f.name or "").lower().endswith(_TABLE_EXTS):
-                        _store_table_if_any(f)
-                        table_found = True
-                if not table_found:
-                    _clear_table()
-            else:
-                st.session_state.pending_files = []
-
-    with c_text:
-        if _worker["running"]:
-            with st.container(key="stop_wrap"):
-                if st.button("⏹", key="btn_gen_stop", help="Остановить генерацию"):
-                    st.session_state["_stop_requested"] = True
-        elif st.session_state.show_voice:
-            # Рекордер показан выше на всю ширину; здесь — неактивная строка-указатель
-            st.text_input(
-                "Сообщение",
-                placeholder="Идёт запись голосового…",
-                disabled=True,
-                key=f"user_text_voice_{st.session_state.up_nonce}",
-                label_visibility="collapsed",
-            )
-        else:
-            st.text_input(
-                "Сообщение",
-                placeholder="Задайте вопрос…",
-                key=f"user_text_{st.session_state.up_nonce}",
-                label_visibility="collapsed",
-                on_change=_queue_send,
-            )
-
-    with c_mode:
-        with st.container(key="mode_wrap"):
-            with st.popover(st.session_state.thinking_mode, use_container_width=True):
-                with st.container(key="mode_menu"):
-                    for mi, mname in enumerate(MODES):
-                        active = mname == st.session_state.thinking_mode
-                        item_key = f"mode_on_{mi}" if active else f"mode_{mi}"
-                        with st.container(key=item_key):
-                            if st.button(mname, key=f"pick_mode_{mi}", use_container_width=True):
-                                st.session_state.thinking_mode = mname
-                                st.rerun()
-
-    with c_send:
-        with st.container(key="send_wrap"):
-            if _worker["running"]:
-                st.button("⏹", key="btn_send_disabled", disabled=True)
-            else:
-                if st.button("↑", key="btn_send", help="Отправить"):
-                    st.session_state.send_now = True
-
-    with c_mic:
-        with st.container(key="mic_wrap"):
-            mic_clicked = st.button(
-                "🎙", key="btn_mic",
-                help="Записать голосовое" if not st.session_state.show_voice
-                     else "Убрать рекордер",
-            )
-
-# ============================== ОБРАБОТКА ==============================
-if logo_nav_clicked or logo_side_clicked:
+if logo_side_clicked:
     start_fresh_chat()
+    st.session_state["_nav_target"] = "chat"
     st.toast("Новый чат начат")
     st.rerun()
 
-if detach == "file":
-    files = _normalize_pending_files(st.session_state.pending_files)
-    if detach_idx is not None and 0 <= detach_idx < len(files):
-        removed = files.pop(detach_idx)
-        st.session_state.pending_files = files
-        if (removed.name or "").lower().endswith(_TABLE_EXTS):
-            _clear_table()
-    else:
-        st.session_state.pending_files = []
-        _clear_table()
-    st.session_state.up_nonce += 1
-    st.rerun()
-if detach == "audio":
-    # Снятие голосового: nonce сбрасывает и виджет рекордера, и запись
-    st.session_state.pending_audio = None
-    st.session_state.up_nonce += 1
-    st.rerun()
+# Если чат открыли из истории, находясь на другой странице — возвращаем в чат
+if st.session_state.pop("_nav_target", None) == "chat":
+    st.switch_page(page_chat_obj)
 
-if mic_clicked:
-    st.session_state.show_voice = not st.session_state.get("show_voice", False)
-    st.rerun()
-
-if st.session_state.pop("send_now", False):
-    text = (st.session_state.get(f"user_text_{st.session_state.up_nonce}") or "").strip()
-
-    # Лимит частоты сообщений на пользователя
-    if not _msg_rate_ok():
-        st.error(f"⚠️ Слишком много сообщений подряд — лимит {RATE_LIMIT_MAX} за "
-                 f"{RATE_LIMIT_WINDOW} сек. Подождите минуту.")
-        st.stop()
-
-    # Ограничение длины сообщения для экономии токенов
-    if len(text) > 4000:
-        st.error("⚠️ Сообщение слишком длинное (максимум 4000 символов). Пожалуйста, сократите текст.")
-        st.stop()
-
-    if text:
-        try:
-            report = shield.scan(text)
-            if report.action.name == "BLOCK":
-                st.error(f"🛡️ Запрос заблокирован системой безопасности: {report.reason}")
-                st.stop()
-        except Exception:
-            pass
-
-    # Файлы: лимиты количества и размера
-    files_now = _normalize_pending_files(st.session_state.pending_files)
-    if len(files_now) > 5:
-        st.error("⚠️ Не больше 5 файлов за раз. Снимите лишние чипы и отправьте остальное отдельно.")
-        st.stop()
-    if sum(len(f.getvalue()) for f in files_now) > 20 * 1024 * 1024:
-        st.error("⚠️ Суммарный размер файлов больше 20 МБ. Уберите лишние и попробуйте снова.")
-        st.stop()
-
-    # Голосовое: запись берём прямо из рекордера в композере.
-    # Если распознать не удалось — НЕ затираем состояние: запись сохранена в
-    # рекордере, пользователь может повторить попытку или отправить текст/файлы.
-    audio_up = st.session_state.get(f"audio_in_{st.session_state.up_nonce}")
-    if audio_up is not None:
-        try:
-            audio_bytes = audio_up.getvalue()
-        except Exception:
-            audio_bytes = b""
-        if len(audio_bytes) > 1000:
-            with st.spinner("Распознаю речь…"):
-                t = transcribe_audio(audio_bytes)
-            if t and not t.startswith(("⚠️", "❌", "Ошибка")):
-                # Успех: добавляем распознанный текст к набранному
-                text = (text + " " + t).strip() if text else t
-            elif not text and not files_now:
-                # Нечего отправлять без голоса — показываем ошибку и оставляем запись
-                st.warning(
-                    (t or "Не удалось распознать речь — попробуйте записать ещё раз.")
-                    + "\n\nЗапись сохранена: нажмите 🎙, чтобы убрать рекордер, "
-                      "или отправьте сообщение текстом."
-                )
-                st.stop()
-            else:
-                st.toast(t or "Голос не распознан — отправляю текст и файлы без него")
-        else:
-            # Пустая/слишком короткая запись — не блокируем, но и не отправляем тишину
-            if not text and not files_now:
-                st.warning("Запись пустая или слишком короткая. Запишите голосовое заново "
-                           "или отправьте сообщение текстом.")
-                st.stop()
-
-    file_texts = []
-    image_bytes_list = []
-    filenames = []
-
-    for f in files_now:
-        fname = f.name
-        filenames.append(fname)
-        if fname.lower().endswith(_ALLOWED_IMAGE_EXTS):
-            image_bytes_list.append(f.getvalue())
-        else:
-            extracted = extract_text_from_file(f)
-            if extracted and not extracted.startswith(("⚠️", "❌", "Ошибка")):
-                file_texts.append(f"[Файл: {fname}]\n{extracted}")
-            else:
-                st.toast(f"Не удалось прочитать {fname}")
-
-    if not text and not file_texts and not image_bytes_list:
-        st.toast("Введите сообщение, прикрепите файлы/фото или запишите голос")
-    elif _worker["running"]:
-        st.toast("Подождите — ассистент ещё отвечает на предыдущий вопрос")
-    else:
-        if image_bytes_list:
-            display = text if text else "Что изображено на фото?"
-            full = display
-            if len(image_bytes_list) > 1:
-                full = (f"{display}\n\n(Прикреплено изображений: {len(image_bytes_list)} — "
-                        f"анализирую первое: {filenames[0]})")
-            st.session_state.pending_image = {
-                "chat_id": st.session_state.current_chat_id,
-                "bytes": image_bytes_list[0],
-                "name": filenames[0],
-            }
-        else:
-            display = text if text else f"Проанализируй прикреплённые файлы ({len(filenames)})"
-            all_files_text = "\n\n".join(file_texts)
-            if len(all_files_text) > 15000:
-                all_files_text = all_files_text[:15000] + "\n\n… [файлы обрезаны для экономии контекста]"
-            full = f"{display}\n\n[Содержимое файлов]\n{all_files_text}" if all_files_text else display
-
-        if st.session_state.get("tts_playing"):
-            _render_speech_stop()
-            st.session_state.tts_playing = False
-
-        queue_user_message(display, full=full, attachment=", ".join(filenames))
-        log_event(st.session_state.username, "message", (display or "")[:120])
-        st.session_state.pending_files = []
-        st.session_state.pending_audio = None
-        st.session_state.show_voice = False
-        # Сброс nonce обновляет ключи виджетов: поле ввода, загрузчик и рекордер чистятся
-        st.session_state.up_nonce += 1
-        st.rerun()
+nav.run()
