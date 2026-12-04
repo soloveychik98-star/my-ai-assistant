@@ -26,6 +26,16 @@ from datetime import datetime, date, timedelta
 from pathlib import Path
 from styles import CSS_STYLE, CSS_EXTRAS, CSS_THEME_DARK
 from styles_pages import CSS_PAGES, CSS_PAGES_DARK
+from config import (
+    SYSTEM_PROMPT, MODES, TOOL_LABELS,
+    STYLE_MODES, STYLE_EXTRA, QUIZ_EXTRA,
+    RATE_LIMIT_ENABLED, RATE_LIMIT_MAX, RATE_LIMIT_WINDOW,
+    AUTH_ENABLED, APP_ACCESS_PASSWORD, MAX_NAME_LEN,
+    MAX_LOGIN_ATTEMPTS, LOGIN_WINDOW_SEC,
+    TRIM_KEEP_LAST_N,
+    GIGACHAT_AUTH_KEY, OAUTH_URL, API_URL, CA_BUNDLE, FALLBACK_MODEL,
+    AUTO_TITLE_ENABLED, AUTO_TITLE_MAX_CHARS, AUTO_TITLE_PROMPT,
+)
 
 import streamlit.components.v1 as components
 
@@ -150,6 +160,115 @@ LOGO_SVG = (
     "<path fill='url(#lg)' d='M12 1.5l2.6 6.9 6.9 2.6-6.9 2.6L12 20.5l-2.6-6.9-6.9-2.6 6.9-2.6z'/>"
     "<circle cx='19.5' cy='4.5' r='1.6' fill='#f59e0b'/></svg>"
 )
+
+# ============================== УМНЫЕ ЗАГОЛОВКИ ==============================
+_title_state = {"token": None, "expires": 0.0}
+
+
+def _get_title_token():
+    """Токен GigaChat для служебных вызовов (кэш на 25 минут)."""
+    import uuid
+    now = time.time()
+    if _title_state["token"] and _title_state["expires"] > now + 30:
+        return _title_state["token"]
+    if not GIGACHAT_AUTH_KEY:
+        return None
+    for scope in ("GIGACHAT_API_PERS", "GIGACHAT_API_B2B"):
+        try:
+            import requests
+            resp = requests.post(
+                OAUTH_URL,
+                headers={
+                    "Authorization": f"Basic {GIGACHAT_AUTH_KEY}",
+                    "RqUID": str(uuid.uuid4()),
+                    "Content-Type": "application/x-www-form-urlencoded",
+                    "Accept": "application/json",
+                },
+                data={"scope": scope},
+                verify=CA_BUNDLE if CA_BUNDLE else True,
+                timeout=10,
+            )
+            if resp.ok:
+                token = resp.json().get("access_token")
+                if token:
+                    _title_state["token"] = token
+                    _title_state["expires"] = now + 1500
+                    return token
+        except Exception:
+            continue
+    return None
+
+
+def _plain_completion(prompt, max_tokens=40):
+    """Прямой короткий вызов модели без инструментов и без записи в метрики."""
+    import requests
+    token = _get_title_token()
+    if not token:
+        return None
+    resp = requests.post(
+        API_URL,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
+        json={
+            "model": FALLBACK_MODEL,
+            "messages": [
+                {"role": "system",
+                 "content": "Ты пишешь только заголовки. Отвечай одной строкой."},
+                {"role": "user", "content": prompt},
+            ],
+            "temperature": 0.3,
+            "max_tokens": max_tokens,
+        },
+        verify=CA_BUNDLE if CA_BUNDLE else True,
+        timeout=15,
+    )
+    resp.raise_for_status()
+    return (resp.json()["choices"][0]["message"]["content"] or "").strip()
+
+
+def suggest_chat_title(user_text, assistant_text):
+    """Короткий осмысленный заголовок чата. None при любой неудаче."""
+    prompt = AUTO_TITLE_PROMPT.format(
+        q=(user_text or "")[:800], a=(assistant_text or "")[:800])
+    try:
+        title = _plain_completion(prompt)
+    except Exception:
+        return None
+    if not title:
+        return None
+    title = title.strip().strip('"').strip("«»").strip().rstrip(".").strip()
+    if 3 <= len(title) <= AUTO_TITLE_MAX_CHARS and not title.endswith("…"):
+        return title
+    return None
+
+
+def _maybe_autotitle(username, chat_id, msgs_snapshot, answer):
+    """Заменяет авто-заголовок («обрезанное сообщение…») на осмысленный."""
+    if not AUTO_TITLE_ENABLED or not chat_id:
+        return
+    try:
+        from chat_storage import rename_chat
+    except Exception:
+        return  # в chat_storage нет rename_chat — заголовок останется как есть
+    try:
+        chat = next(
+            (c for c in get_user_chats(username) if c["id"] == chat_id), None)
+        if not chat:
+            return
+        title = chat.get("title") or ""
+        if not title.endswith("…"):
+            return  # заголовок уже переименован вручную или это не авто-титул
+        user_text = next(
+            (m.get("display") or m.get("content", "")
+             for m in reversed(msgs_snapshot) if m["role"] == "user"), "")
+        new_title = suggest_chat_title(user_text, answer)
+        if new_title:
+            rename_chat(username, chat_id, new_title)
+    except Exception:
+        pass
 
 # ============================== ХРАНИЛИЩЕ ==============================
 from chat_storage import (
@@ -365,6 +484,14 @@ def _start_worker(api_msgs, mode, chat_id):
     msgs_snapshot = [dict(m) for m in api_msgs]
 
     def target():
+        try:
+            _maybe_autotitle(st.session_state.username, chat_id, msgs_snapshot, answer)
+        except Exception:
+            pass
+        try:
+            maybe_update_chat_summary(st.session_state.username, chat_id, msgs_snapshot)
+        except Exception:
+            pass
         try:
             if add_script_run_ctx and ctx is not None:
                 add_script_run_ctx(ctx=ctx, current_thread=threading.current_thread())
