@@ -143,6 +143,7 @@ def create_new_chat(user, title="Новый чат"):
 # Файлы-таблицы (для инструмента analyze_data): хранятся в сессии
 # и привязаны к конкретному чату.
 _TABLE_EXTS = (".csv", ".xlsx", ".xls")
+_ALLOWED_IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".bmp")
 
 
 def _clear_table():
@@ -535,9 +536,6 @@ if "messages" not in st.session_state:
     st.session_state.messages = []
 if "pending_files" not in st.session_state:
     st.session_state.pending_files = []
-# Ключ show_attach обязан существовать до композера — иначе KeyError (баг со скрина)
-if "show_attach" not in st.session_state:
-    st.session_state.show_attach = False
 if "pending_audio" not in st.session_state:
     st.session_state.pending_audio = None
 if "show_voice" not in st.session_state:
@@ -946,7 +944,7 @@ with st.sidebar:
             st.rerun()
         st.markdown('</div>', unsafe_allow_html=True)
 
-# ============================== ВЕРХНЯ ПАНЕЛЬ ==============================
+# ============================== ВЕРХНЯЯ ПАНЕЛЬ ==============================
 with st.container(key="topnav"):
     n1, n2, n3 = st.columns([0.46, 0.32, 0.22], vertical_alignment="center")
     with n1:
@@ -1036,10 +1034,9 @@ for i, m in enumerate(visible):
         dislike_label = "👎" if cur != "dislike" else "👎✓"
 
         if is_last and not _worker["running"]:
-            # Хвостовая пустая колонка прижимает все кнопки к левому краю —
-            # лента действий не растягивается по всей ширине экрана
-            a1, a2, a3, a4, a5, a6, a7, a8, a_sp = st.columns(
-                [0.05, 0.05, 0.10, 0.10, 0.10, 0.07, 0.06, 0.06, 0.41],
+            # Ряд действий — от края до края ширины ленты: без хвостовой распорки
+            a1, a2, a3, a4, a5, a6, a7, a8 = st.columns(
+                [0.05, 0.05, 0.16, 0.16, 0.16, 0.16, 0.05, 0.05],
                 vertical_alignment="center", gap="small",
             )
         else:
@@ -1165,58 +1162,12 @@ def _queue_send():
     st.session_state.send_now = True
 
 
-mic_clicked = False
-detach, detach_idx = None, None
+# Рекордер живёт в session_state под ключом audio_in_{nonce}:
+# синхронизируем его в pending_audio, чтобы чип и обработка видели запись
+_audio_val = st.session_state.get(f"audio_in_{st.session_state.up_nonce}")
+st.session_state.pending_audio = _audio_val if _audio_val is not None else None
+
 with st.container(key="composer"):
-
-    # ---------- Панель прикрепления файлов (открывается кнопкой ＋) ----------
-    if st.session_state.show_attach:
-        with st.container(key="attach_box"):
-            h1, h2 = st.columns([0.8, 0.2], vertical_alignment="center")
-            with h1:
-                st.markdown('<div class="panel-head"><span class="pdot" style="background:#6d5efc;"></span>Прикрепить файлы</div>', unsafe_allow_html=True)
-            with h2:
-                st.markdown('<div class="panel-close">', unsafe_allow_html=True)
-                if st.button("Свернуть", key="close_attach_btn", use_container_width=True):
-                    st.session_state.show_attach = False
-                    st.rerun()
-                st.markdown('</div>', unsafe_allow_html=True)
-
-            up_multi = st.file_uploader(
-                "Файлы",
-                type=["txt", "md", "py", "js", "html", "css", "json", "csv", "xml",
-                      "yaml", "yml", "log", "pdf", "docx", "xlsx", "xls",
-                      "jpg", "jpeg", "png", "webp", "bmp"],
-                accept_multiple_files=True,
-                # Уникальный ключ: раньше дублировал file_up_{nonce} — Streamlit падал
-                key=f"attach_up_{st.session_state.up_nonce}",
-                label_visibility="collapsed",
-            )
-            if up_multi:
-                files = list(up_multi)
-                if len(files) > 5:
-                    st.error("Можно прикрепить не более 5 файлов — лишние отброшены")
-                    files = files[:5]
-                total_size = sum(len(f.getvalue()) for f in files)
-                if total_size > 20 * 1024 * 1024:
-                    st.error("Суммарный размер файлов больше 20 МБ — уберите лишние")
-                    st.session_state.pending_files = files
-                else:
-                    st.session_state.pending_files = files
-                    # Таблица для analyze_data: если среди файлов есть таблица —
-                    # берём последнюю (одна таблица на чат — так работает analyze_data)
-                    table_found = False
-                    for f in files:
-                        if (f.name or "").lower().endswith(_TABLE_EXTS):
-                            _store_table_if_any(f)
-                            table_found = True
-                    if not table_found:
-                        _clear_table()
-                st.caption(f"Прикреплено: {len(st.session_state.pending_files)} · "
-                           f"{sum(len(f.getvalue()) for f in st.session_state.pending_files) / (1024 * 1024):.1f} МБ")
-            else:
-                st.session_state.pending_files = []
-                st.caption("Можно выбрать до 5 файлов (PDF · Word · Excel · TXT · код · фото) — до 20 МБ")
 
     # ---------- Чипы прикреплённого ----------
     chips = []
@@ -1232,25 +1183,56 @@ with st.container(key="composer"):
                 if st.button(label, key=key, help="Открепить"):
                     detach, detach_idx = kind, idx
 
-    # Порядок: ＋ · поле · Авто · ↑ · 🎙 — правый кластер прижат правее
+    # Порядок: ＋ · поле/рекордер · Авто · ↑ · 🎙
     c_plus, c_text, c_mode, c_send, c_mic = st.columns(
         [0.07, 0.62, 0.11, 0.08, 0.08], vertical_alignment="center", gap="small"
     )
 
     with c_plus:
         with st.container(key="plus_up"):
-            # Кнопка открывает/закрывает панель прикрепления —
-            # второй загрузчик здесь убран: дублировал ключ виджета
-            if st.button("＋", key="btn_attach",
-                         help="Прикрепить файлы" if not st.session_state.show_attach else "Скрыть панель файлов"):
-                st.session_state.show_attach = not st.session_state.show_attach
-                st.rerun()
+            # Загрузчик спрятан под круглый «＋»: клик открывает проводник напрямую,
+            # без промежуточной панели. Список выбранных файлов показывают чипы выше.
+            up = st.file_uploader(
+                "Файлы",
+                type=["txt", "md", "py", "js", "html", "css", "json", "csv", "xml",
+                      "yaml", "yml", "log", "pdf", "docx", "xlsx", "xls",
+                      "jpg", "jpeg", "png", "webp", "bmp"],
+                accept_multiple_files=True,
+                key=f"file_up_{st.session_state.up_nonce}",
+                label_visibility="collapsed",
+            )
+            if up:
+                files = list(up)
+                if len(files) > 5:
+                    st.error("Не более 5 файлов за раз — лишние отброшены")
+                    files = files[:5]
+                st.session_state.pending_files = files
+                # Таблица для analyze_data: если среди файлов есть таблица —
+                # берём последнюю (одна таблица на чат — так работает analyze_data)
+                table_found = False
+                for f in files:
+                    if (f.name or "").lower().endswith(_TABLE_EXTS):
+                        _store_table_if_any(f)
+                        table_found = True
+                if not table_found:
+                    _clear_table()
+            else:
+                st.session_state.pending_files = []
 
     with c_text:
         if _worker["running"]:
             with st.container(key="stop_wrap"):
                 if st.button("⏹", key="btn_gen_stop", help="Остановить генерацию"):
                     st.session_state["_stop_requested"] = True
+        elif st.session_state.show_voice:
+            # Рекордер в строке композера — на месте поля ввода, без отдельного окна.
+            # Браузер требует жеста именно на виджете записи, поэтому: 🎙 → рекордер → клик записи.
+            with st.container(key="audio_wrap"):
+                st.audio_input(
+                    "Голосовое",
+                    key=f"audio_in_{st.session_state.up_nonce}",
+                    label_visibility="collapsed",
+                )
         else:
             st.text_input(
                 "Сообщение",
@@ -1282,7 +1264,11 @@ with st.container(key="composer"):
 
     with c_mic:
         with st.container(key="mic_wrap"):
-            mic_clicked = st.button("🎙", key="btn_mic", help="Записать голосовое")
+            mic_clicked = st.button(
+                "🎙", key="btn_mic",
+                help="Записать голосовое" if not st.session_state.show_voice
+                     else "Убрать рекордер",
+            )
 
 # ============================== ОБРАБОТКА ==============================
 if logo_nav_clicked or logo_side_clicked:
@@ -1291,7 +1277,6 @@ if logo_nav_clicked or logo_side_clicked:
     st.rerun()
 
 if detach == "file":
-    # Убираем один файл по индексу (или все, если индекс не передан)
     files = _normalize_pending_files(st.session_state.pending_files)
     if detach_idx is not None and 0 <= detach_idx < len(files):
         removed = files.pop(detach_idx)
@@ -1304,6 +1289,7 @@ if detach == "file":
     st.session_state.up_nonce += 1
     st.rerun()
 if detach == "audio":
+    # Снятие голосового: nonce сбрасывает и виджет рекордера, и запись
     st.session_state.pending_audio = None
     st.session_state.up_nonce += 1
     st.rerun()
@@ -1335,8 +1321,19 @@ if st.session_state.pop("send_now", False):
         except Exception:
             pass
 
-    if st.session_state.pending_audio is not None:
-        audio_bytes = st.session_state.pending_audio.getvalue()
+    # Файлы: лимиты количества и размера
+    files_now = _normalize_pending_files(st.session_state.pending_files)
+    if len(files_now) > 5:
+        st.error("⚠️ Не больше 5 файлов за раз. Снимите лишние чипы и отправьте остальное отдельно.")
+        st.stop()
+    if sum(len(f.getvalue()) for f in files_now) > 20 * 1024 * 1024:
+        st.error("⚠️ Суммарный размер файлов больше 20 МБ. Уберите лишние и попробуйте снова.")
+        st.stop()
+
+    # Голосовое: запись берём прямо из рекордера в композере
+    audio_up = st.session_state.get(f"audio_in_{st.session_state.up_nonce}")
+    if audio_up is not None:
+        audio_bytes = audio_up.getvalue()
         if len(audio_bytes) > 1000:
             with st.spinner("Распознаю речь…"):
                 t = transcribe_audio(audio_bytes)
@@ -1349,10 +1346,10 @@ if st.session_state.pop("send_now", False):
     image_bytes_list = []
     filenames = []
 
-    for f in _normalize_pending_files(st.session_state.pending_files):
+    for f in files_now:
         fname = f.name
         filenames.append(fname)
-        if fname.lower().endswith((".jpg", ".jpeg", ".png", ".webp", ".bmp")):
+        if fname.lower().endswith(_ALLOWED_IMAGE_EXTS):
             image_bytes_list.append(f.getvalue())
         else:
             extracted = extract_text_from_file(f)
@@ -1393,5 +1390,6 @@ if st.session_state.pop("send_now", False):
         st.session_state.pending_files = []
         st.session_state.pending_audio = None
         st.session_state.show_voice = False
+        # Сброс nonce обновляет ключи виджетов: поле ввода, загрузчик и рекордер чистятся
         st.session_state.up_nonce += 1
         st.rerun()
