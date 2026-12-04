@@ -1346,17 +1346,37 @@ if st.session_state.pop("send_now", False):
         st.error("⚠️ Суммарный размер файлов больше 20 МБ. Уберите лишние и попробуйте снова.")
         st.stop()
 
-    # Голосовое: запись берём прямо из рекордера в композере
+    # Голосовое: запись берём прямо из рекордера в композере.
+    # Если распознать не удалось — НЕ затираем состояние: запись сохранена в
+    # рекордере, пользователь может повторить попытку или отправить текст/файлы.
     audio_up = st.session_state.get(f"audio_in_{st.session_state.up_nonce}")
     if audio_up is not None:
-        audio_bytes = audio_up.getvalue()
+        try:
+            audio_bytes = audio_up.getvalue()
+        except Exception:
+            audio_bytes = b""
         if len(audio_bytes) > 1000:
             with st.spinner("Распознаю речь…"):
                 t = transcribe_audio(audio_bytes)
-            if t and not t.startswith("⚠️"):
+            if t and not t.startswith(("⚠️", "❌", "Ошибка")):
+                # Успех: добавляем распознанный текст к набранному
                 text = (text + " " + t).strip() if text else t
+            elif not text and not files_now:
+                # Нечего отправлять без голоса — показываем ошибку и оставляем запись
+                st.warning(
+                    (t or "Не удалось распознать речь — попробуйте записать ещё раз.")
+                    + "\n\nЗапись сохранена: нажмите 🎙, чтобы убрать рекордер, "
+                      "или отправьте сообщение текстом."
+                )
+                st.stop()
             else:
-                st.toast(t or "Не удалось распознать голос")
+                st.toast(t or "Голос не распознан — отправляю текст и файлы без него")
+        else:
+            # Пустая/слишком короткая запись — не блокируем, но и не отправляем тишину
+            if not text and not files_now:
+                st.warning("Запись пустая или слишком короткая. Запишите голосовое заново "
+                           "или отправьте сообщение текстом.")
+                st.stop()
 
     file_texts = []
     image_bytes_list = []
