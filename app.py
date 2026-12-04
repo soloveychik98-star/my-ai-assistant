@@ -59,6 +59,14 @@ from tools import _memory_path
 TOOL_LABELS.setdefault("quick", ("⚡", "Уточнение"))
 TOOL_LABELS.setdefault("generate_image", ("🎨", "Картинка"))
 
+# Kandinsky: саморегистрирующийся генератор картинок. Если файла kandinsky.py
+# нет или ключи не настроены — приложение продолжит работать как раньше.
+try:
+    from kandinsky import register_kandinsky
+    register_kandinsky()
+except Exception as e:
+    logger.info("Kandinsky недоступен: %s", e)
+
 warnings.filterwarnings("ignore")
 
 shield = None
@@ -767,6 +775,20 @@ with st.sidebar:
         st.download_button("↧  Скачать Markdown", md_doc,
             file_name=f"chat_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md",
             mime="text/markdown", use_container_width=True)
+    # PDF-экспорт: нужен пакет reportlab (см. requirements.txt).
+    # Генерация дешёвая (шрифт кэшируется на процесс), ошибки не роняют сайдбар.
+    try:
+        from export_pdf import export_chat_pdf
+        _chat_pdf = next(
+            (c for c in get_user_chats(st.session_state.username)
+             if c["id"] == st.session_state.current_chat_id), None)
+        _pdf_bytes = export_chat_pdf(_chat_pdf) if _chat_pdf else None
+        if _pdf_bytes:
+            st.download_button("↧  Скачать PDF", _pdf_bytes,
+                file_name=f"chat_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
+                mime="application/pdf", use_container_width=True)
+    except Exception as e:
+        logger.warning("PDF-экспорт недоступен: %s", e)
 
     st.markdown("<hr>", unsafe_allow_html=True)
     st.markdown('<div class="sidebar-title">Настройки ответов</div>', unsafe_allow_html=True)
