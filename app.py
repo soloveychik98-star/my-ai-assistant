@@ -36,6 +36,57 @@ st.markdown(CSS_EXTRAS, unsafe_allow_html=True)
 if st.session_state.theme == "Тёмная":
     st.markdown(CSS_THEME_DARK, unsafe_allow_html=True)
 
+
+def _render_sidebar_opener():
+    """План Б: своя плавающая кнопка раскрытия сайдбара.
+    Не зависит от версии Streamlit и его внутренних testid: по клику пытается
+    кликнуть штатный контрол, а если его нет в DOM — отправляет клавишу '[',
+    встроенный хоткей раскрытия сайдбара. Прячется, когда сайдбар открыт."""
+    js = (
+        '<html><body style="margin:0">'
+        "<script>try{"
+        "var P=window.parent||window,D=P.document;"
+        "if(!D.getElementById('ai-sb-opener')){"
+        "var b=D.createElement('button');b.id='ai-sb-opener';"
+        "b.innerHTML='☰';"
+        "b.style.cssText='position:fixed;top:10px;left:10px;z-index:2147483000;"
+        "width:40px;height:40px;min-height:40px;border-radius:12px;"
+        "border:1px solid #e9e6f2;background:#ffffff;color:#1c1b22;"
+        "font-size:20px;line-height:1;cursor:pointer;"
+        "box-shadow:0 2px 10px rgba(28,27,34,.16);';"
+        "b.onmouseenter=function(){b.style.background='#ece9ff';};"
+        "b.onmouseleave=function(){"
+        "var bg=(D.defaultView||D).getComputedStyle(D.body).backgroundColor.replace(/ /g,'');"
+        "if(bg.indexOf('#14131a')>=0||bg.indexOf('rgb(20,19,26)')>=0){"
+        "b.style.background='#1e1c26';b.style.color='#ece9f4';b.style.borderColor='#2e2b3a';"
+        "}else{"
+        "b.style.background='#ffffff';b.style.color='#1c1b22';b.style.borderColor='#e9e6f2';"
+        "}};"
+        "b.onclick=function(){"
+        "var c=D.querySelector('[data-testid=\"stSidebarCollapsedControl\"],[data-testid=\"collapsedControl\"]');"
+        "if(c){c.click();}"
+        "var sb=D.querySelector('section[data-testid=\"stSidebar\"]');"
+        "if(!sb||parseFloat(getComputedStyle(sb).width)<10||getComputedStyle(sb).visibility==='hidden'){"
+        "var ev=new KeyboardEvent('keydown',{key:'[',code:'BracketLeft',bubbles:true,cancelable:true});"
+        "(D.activeElement||D.body).dispatchEvent(ev);"
+        "var ev2=new KeyboardEvent('keyup',{key:'[',code:'BracketLeft',bubbles:true,cancelable:true});"
+        "(D.activeElement||D.body).dispatchEvent(ev2);"
+        "}"
+        "};"
+        "D.body.appendChild(b);"
+        "setInterval(function(){"
+        "var sb=D.querySelector('section[data-testid=\"stSidebar\"]');"
+        "var open=sb&&parseFloat(getComputedStyle(sb).width)>10&&getComputedStyle(sb).visibility!=='hidden';"
+        "b.style.display=open?'none':'block';"
+        "},400);"
+        "}"
+        "}catch(e){}</script></body></html>"
+    )
+    components.html(js, height=0)
+
+
+_render_sidebar_opener()
+
 from config import (
     SYSTEM_PROMPT, MODES, TOOL_LABELS,
     STYLE_MODES, STYLE_EXTRA, QUIZ_EXTRA,
