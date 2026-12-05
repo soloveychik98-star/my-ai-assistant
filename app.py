@@ -140,7 +140,7 @@ _BRACE_RE = r"\s*\|\s*(?=[.!?…])"
 _URL_RE = r"(?<![(\x5b])https?://[^\s<>\"'\x29]+"
 
 def _strip_stray_brackets(text: str) -> str:
-    out, in_code = , False
+    out, in_code = None, False
     for line in text.split("\n"):
         if line.strip().startswith("```"):
             in_code = not in_code
