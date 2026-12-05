@@ -25,6 +25,7 @@ import json
 import time
 import base64
 import socket
+import logging
 import threading
 import ipaddress
 import requests
@@ -36,6 +37,8 @@ from simpleeval import simple_eval
 
 import matplotlib
 matplotlib.use("Agg")  # без экрана — рендер в память (важно для сервера)
+
+logger = logging.getLogger("assistant")
 
 from config import (
     RATE_LIMIT_ENABLED, RATE_LIMIT_TOOLS_MAX, RATE_LIMIT_TOOLS_WINDOW,
@@ -185,6 +188,7 @@ def _safe_path(path) -> str:
 # =====================  ИНСТРУМЕНТЫ  ========================
 # ============================================================
 def calculate(expression: str) -> str:
+    """Вычисляет математическое выражение безопасно (simpleeval)."""
     try:
         expr = str(expression or "").strip()[:500]
         if not expr:
@@ -309,7 +313,7 @@ def web_search(query: str) -> str:
         lines.append(
             "Используй эти данные для ответа. Оформляй ответ красиво: заголовки, списки, "
             "при сравнении нескольких объектов — Markdown-таблица, важные цифры жирным. "
-            "В конце добавь блок «Источники:» со списком ссылок. Не вставляй в текст "
+            "В конце добавь блок «Источники:» со списком ссылК. Не вставляй в текст "
             "технические пометки вида [sources=...] или номера источников в квадратных скобках."
         )
         return "\n".join(lines)[:4000]
@@ -324,8 +328,11 @@ def web_search(query: str) -> str:
         errors.append("ddgs: библиотека не установлена")
 
     if have_ddgs:
+        # Только реально существующие бэкенды ddgs: google удалён из списка
+        # (ddgs честно пишет «backends do not exist» — попытки тратились впустую)
         for variant in variants:
-            for backend in ("auto", "duckduckgo", "brave", "google", "yahoo"):
+            for backend in ("auto", "duckduckgo", "yahoo", "wikipedia",
+                            "grokipedia", "startpage", "brave", "mojeek"):
                 try:
                     with DDGS(timeout=timeout) as ddgs:
                         results = list(ddgs.text(
@@ -337,7 +344,7 @@ def web_search(query: str) -> str:
                     continue
                 if results:
                     logger.info("web_search: %s результатов (backend=%s, запрос=%r)",
-                                len(results), backend, variant)
+                                len(results), variant, backend)
                     return _format(results)
         results = []
 
@@ -358,6 +365,7 @@ def web_search(query: str) -> str:
     return ("Поиск не дал результатов — поисковые системы недоступны с этого сервера ("
             + detail + "). Честно скажи пользователю, что не смог получить данные, "
             "и предложи попробовать позже или переформулировать запрос. Не выдумывай факты.")
+
 
 def get_weather(city: str) -> str:
     """Текущая погода через бесплатный API Open-Meteo (без ключей)."""
@@ -938,7 +946,7 @@ def save_reminder(text: str, when: str) -> str:
                 "около минуты и повторить.")
     t = " ".join(str(text or "").split())[:300]
     if not t:
-        return ("⚠️ Не указан текст напоминания. Уточни у пользователя, о чём напомнить, "
+        return ("⚠️ Не указан текст напоминания. Уточни у пользователя, о чем напомнить, "
                 "и вызови инструмент снова.")
     w = str(when or "").strip()
     if not w:
@@ -1059,11 +1067,11 @@ def read_url(url: str) -> str:
             data += chunk
             if len(data) > _READ_URL_MAX_BYTES:
                 break
+        # Кодировку читаем ДО закрытия соединения (resp.encoding может быть недоступен после close)
+        charset = resp.encoding or "utf-8"
     finally:
         resp.close()
 
-    # Кодировка: из заголовков, с запасными вариантами
-    charset = resp.encoding or "utf-8"
     try:
         text = data.decode(charset, errors="replace")
     except (LookupError, UnicodeDecodeError):
