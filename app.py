@@ -50,15 +50,13 @@ if st.session_state.theme == "Тёмная":
     st.markdown(CSS_PAGES_DARK, unsafe_allow_html=True)
 
 # ---------- Страховка от дублей виджетов ----------
-# Гонка полного рерана и фрагмента-поллинга рисует вторые копии композера
-# и рекордера. CSS прячет дубликаты (второй и последующие элементы с тем
-# же st-key), корневые фиксы — в poll_generation (холостые тики молчат)
-# и в _finalize_worker (одноразовый замок от двойного срабатывания).
+# CSS прячет дубликаты (второй и последующие элементы с тем же st-key);
+# корневые фиксы: клики по «стоп» внутри фрагмента, холостые тики молчат,
+# у _finalize_worker есть одноразовый замок.
 st.markdown(
     "<style>"
     ".st-key-composer ~ .st-key-composer,"
     ".st-key-audio_wrap ~ .st-key-audio_wrap,"
-    ".st-key-stop_wrap ~ .st-key-stop_wrap,"
     ".st-key-send_wrap ~ .st-key-send_wrap,"
     ".st-key-mic_wrap ~ .st-key-mic_wrap,"
     ".st-key-mode_wrap ~ .st-key-mode_wrap"
@@ -89,8 +87,6 @@ TOOL_LABELS.setdefault("generate_image", ("🎨", "Картинка"))
 TOOL_LABELS.setdefault("analyze_image", ("🖼️", "Анализ фото"))
 TOOL_LABELS.setdefault("stop", ("⏹", "Остановлено"))
 
-# Kandinsky: саморегистрирующийся генератор картинок. Если файла kandinsky.py
-# нет или ключи не настроены — приложение продолжит работать как раньше.
 try:
     from kandinsky import register_kandinsky
     register_kandinsky()
@@ -101,8 +97,7 @@ warnings.filterwarnings("ignore")
 
 @st.cache_resource(show_spinner=False)
 def _build_shield():
-    """PromptShield строится один раз на весь процесс. Раньше движок грузился
-    заново при каждом реране страницы — отсюда расход памяти и OOM."""
+    """PromptShield строится один раз на весь процесс."""
     if not _SHIELD_AVAILABLE:
         return None
     for kwargs in (
@@ -122,8 +117,6 @@ if shield is None:
     logger.info("Prompt Shield не подключён — сканирование сообщений отключено.")
 
 # ============================== ОФОРМЛЕНИЕ ОТВЕТА ==============================
-# В регулярках \x5b и \x5d — это "[" и "]" в hex-записи: так копирование
-# из чата не превращает код в формулы.
 _SRC_RE = (
     r"\x5b\s*(?:sources?|ref(?:erences?)?"
     r"|источники?|цитаты?)\s*=\s*[^\x5d]*\x5d"
@@ -172,8 +165,6 @@ def _autolink_urls(text: str) -> str:
         text,
     )
 
-# SVG-иконки собраны из коротких кусков: длинную строку перенос в чате
-# разрывает на середине литерала — отсюда SyntaxError при деплое.
 SPARKLE_SVG = (
     "<svg width='15' height='15' viewBox='0 0 24 24' "
     "fill='white' xmlns='http://www.w3.org/2000/svg'>"
@@ -216,9 +207,7 @@ setTimeout(_stScrollBottom, 800);
 
 
 def _scroll_to_bottom():
-    """Прокручивает ленту чата к нижнему краю. Вызывается один раз на
-    изменение набора сообщений — не на каждый реран. Три запуска с задержкой:
-    первые два догоняют быстро, третий — медленный рендер тяжёлых сообщений."""
+    """Прокручивает ленту чата к нижнему краю."""
     components.html(_SCROLL_JS, height=0)
 
 
@@ -261,7 +250,7 @@ def _get_title_token():
 
 
 def _plain_completion(prompt, max_tokens=40):
-    """Прямой короткий вызов модели без инструментов и без записи в метрики."""
+    """Прямой короткий вызов модели без инструментов."""
     import requests
     token = _get_title_token()
     if not token:
@@ -313,7 +302,7 @@ def _maybe_autotitle(username, chat_id, msgs_snapshot, answer):
     try:
         from chat_storage import rename_chat
     except Exception:
-        return  # в chat_storage нет rename_chat — заголовок останется как есть
+        return
     try:
         chat = next(
             (c for c in get_user_chats(username) if c["id"] == chat_id), None)
@@ -321,7 +310,7 @@ def _maybe_autotitle(username, chat_id, msgs_snapshot, answer):
             return
         title = chat.get("title") or ""
         if not title.endswith("…"):
-            return  # заголовок уже переименован вручную или это не авто-титул
+            return
         user_text = next(
             (m.get("display") or m.get("content", "")
              for m in reversed(msgs_snapshot) if m["role"] == "user"), "")
@@ -361,7 +350,6 @@ def create_new_chat(user, title="Новый чат"):
 
 
 def _chat_is_empty(chat):
-    """True, если в чате нет ни одного пользовательского сообщения."""
     return not any(
         m.get("role") in ("user", "assistant")
         for m in (chat.get("messages") or [])
@@ -369,7 +357,6 @@ def _chat_is_empty(chat):
 
 
 def purge_empty_chats():
-    """Разовая чистка: удаляет пустые чаты, накопленные старыми версиями."""
     try:
         ids = [c["id"] for c in get_user_chats(st.session_state.username)
                if _chat_is_empty(c)]
@@ -379,21 +366,17 @@ def purge_empty_chats():
         pass
 
 
-# Файлы-таблицы (для инструмента analyze_data): хранятся в сессии
-# и привязаны к конкретному чату.
 _TABLE_EXTS = (".csv", ".xlsx", ".xls")
 _ALLOWED_IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".bmp")
 
 
 def _clear_table():
-    """Убирает загруженную таблицу из сессии."""
     st.session_state.pop("_table_bytes", None)
     st.session_state.pop("_table_name", None)
     st.session_state.pop("_table_chat_id", None)
 
 
 def _store_table_if_any(fileobj):
-    """Если файл — таблица, сохраняет её байты для analyze_data."""
     name = (fileobj.name or "").lower()
     if name.endswith(_TABLE_EXTS):
         st.session_state._table_bytes = fileobj.getvalue()
@@ -402,7 +385,6 @@ def _store_table_if_any(fileobj):
 
 
 def _normalize_pending_files(value) -> list:
-    """Приводит pending_files к списку: None → [], одиночный файл → [файл]."""
     if not value:
         return []
     if isinstance(value, list):
@@ -430,7 +412,6 @@ def export_json(user, chat_id):
 
 
 def export_md(user, chat_id):
-    """Экспорт чата в Markdown: с заголовками, таблицами и кодом как есть."""
     chat = next((c for c in get_user_chats(user) if c["id"] == chat_id), None)
     if not chat:
         return ""
@@ -471,9 +452,7 @@ def chat_group(updated_iso):
     return "Ранее"
 
 
-# ============================== ЛИМИТ СООБЩЕНИЙ ==============================
 def _msg_rate_ok() -> bool:
-    """True, если пользователь укладывается в лимит сообщений за окно."""
     if not RATE_LIMIT_ENABLED:
         return True
     now = time.time()
@@ -487,7 +466,6 @@ def _msg_rate_ok() -> bool:
     return True
 
 
-# ============================== ВОЗМОЖНОСТИ ОКРУЖЕНИЯ ==============================
 try:
     from streamlit.runtime.scriptrunner import (
         add_script_run_ctx, get_script_run_ctx)
@@ -516,11 +494,6 @@ QA_KEYS = {
 }
 
 # ============================== ФОНОВЫЙ ПОТОК ГЕНЕРАЦИИ ==============================
-# Состояние генерации живёт в st.session_state.worker_state: оно переживает
-# перезапуски скрипта и принадлежит конкретной сессии, а не всему процессу.
-# В фоновый поток передаётся ссылка на тот же словарь (w) — поток меняет
-# только его ключи и не трогает st.session_state напрямую. Ключ "stop" —
-# канал «стоп-кнопка → поток»: главный скрипт ставит True, поток снимает.
 _WORKER_DEFAULTS = {
     "partial": "", "done": False, "running": False, "stop": False,
     "result": None, "tools": [], "chat_id": None,
@@ -528,8 +501,7 @@ _WORKER_DEFAULTS = {
 
 
 class _StopRequested(Exception):
-    """Внутренний сигнал: пользователь нажал «стоп». Поднимается в колбэке
-    on_delta — обрывает стрим внутри call_gigachat_with_tools_stream."""
+    """Сигнал: пользователь нажал «стоп». Обрывает стрим в on_delta."""
 
 
 def _get_worker() -> dict:
@@ -539,8 +511,6 @@ def _get_worker() -> dict:
 
 
 def _with_mode_extras(messages, style_mode="Обычный", quiz_mode=False):
-    """Вшивает стиль ответа и правила квиза в копию истории
-    (в последнее сообщение пользователя)."""
     out = [dict(m) for m in messages]
     extras = [STYLE_EXTRA.get(style_mode, "")]
     if quiz_mode:
@@ -563,14 +533,9 @@ def _start_worker(api_msgs, mode, chat_id):
         ctx = get_script_run_ctx() if get_script_run_ctx else None
     except Exception:
         ctx = None
-    # Всё нужное потоку фиксируем до его старта: st.session_state из
-    # чужого потока читать небезопасно.
     username = st.session_state.username
     msgs_snapshot = [dict(m) for m in api_msgs]
 
-    # Диагностика файлового бага: доказываем логом, что содержимое файлов
-    # реально уходит в API-сообщения. Если в логе «файлы в промпте=True»,
-    # а модель всё равно отказывается — рывок внутри gigachat_api.
     try:
         _blob = "".join(str(m.get("content", "")) for m in api_msgs)
         logger.info(
@@ -582,20 +547,17 @@ def _start_worker(api_msgs, mode, chat_id):
         pass
 
     def _on_delta(t):
-        # Пользователь нажал «стоп» — обрываем стрим исключением. Частичный
-        # текст уже в w["partial"] — он и станет ответом.
         if w.get("stop"):
             raise _StopRequested()
         w["partial"] = t
 
     def target():
-        # Потоку нужен контекст скрипта — иначе служебные вызовы (заголовок,
-        # сводка) падают с «missing ScriptRunContext».
         if add_script_run_ctx and ctx:
             try:
                 add_script_run_ctx(ctx)
             except Exception:
                 pass
+        stopped = False
         try:
             answer, tools = call_gigachat_with_tools_stream(
                 api_msgs, mode=mode,
@@ -603,20 +565,29 @@ def _start_worker(api_msgs, mode, chat_id):
                 on_delta=_on_delta,
             )
         except _StopRequested:
-            answer, tools = None, []
+            answer, tools, stopped = None, [], True
         except Exception as e:
             answer, tools = f"❌ Ошибка GigaChat: {type(e).__name__}: {e}", []
-        # Страховка: если gigachat_api глотает чужие исключения, стрим вернётся
-        # обычным путём — тогда флаг проверяем здесь и всё равно останавливаем.
-        if answer is None or w.get("stop"):
+        # Стоп засчитывается ТОЛЬКО по флагу. Раньше None от API тоже
+        # считался «остановлено» — из-за этого обычные ответы получали
+        # метку «Генерация остановлена» без единого нажатия.
+        if w.get("stop"):
+            stopped = True
+        if stopped:
             partial = (w.get("partial") or "").strip()
             answer = (partial + "\n\n⏹ Генерация остановлена.") if partial \
                 else "⏹ Генерация остановлена."
             tools = ["stop"]
+        elif not answer:
+            logger.error(
+                "app: модель вернула пустой ответ (None/пусто) — "
+                "улика против gigachat_api, не путать со стопом")
+            answer = ("❌ Модель вернула пустой ответ. Проверьте логи деплоя "
+                      "— строки «app: модель вернула пустой ответ».")
+            tools = []
         w["stop"] = False
         w["result"] = answer
         w["tools"] = tools
-        # Авто-заголовок и сводка — строго после генерации, когда answer готов.
         try:
             _maybe_autotitle(username, chat_id, msgs_snapshot, answer)
         except Exception:
@@ -635,9 +606,6 @@ def _finalize_worker():
     w = _get_worker()
     if not w.get("done"):
         return
-    # Одноразовый замок: полный реран и тик фрагмента могут увидеть done=True
-    # одновременно — без замка сообщение записывается и перерисовывается
-    # дважды (отсюда дубли композера на экране).
     if st.session_state.get("_finalizing"):
         return
     st.session_state["_finalizing"] = True
@@ -668,14 +636,11 @@ def _finalize_worker():
 
 
 if HAS_STREAMING:
-    # Поллинг раз в секунду вместо 0,4: поведение то же, но меньше перерисовок
-    # (меньше нагрузка на память и ниже шанс гонок рендера — дублей композера).
+    # Кнопка «стоп» живёт внутри фрагмента: клик перерисовывает только
+    # фрагмент, а не всё приложение — гонка «клик × тик» исчезает.
     @st.fragment(run_every=1.0)
     def poll_generation():
         w = _get_worker()
-        # Холостой тик: фрагмент продолжает срабатывать и после завершения
-        # генерации, пока DOM не заменится. Раньше он рисовал вторую заглушку
-        # «думает…» — из-за этого дублировались композер и рекордер.
         if not w["running"] and not w["done"]:
             return
         if w["running"]:
@@ -686,11 +651,9 @@ if HAS_STREAMING:
                              unsafe_allow_html=True)
             else:
                 box.markdown(_typing_bubble_html(), unsafe_allow_html=True)
+            if st.button("⏹ Остановить генерацию", key="btn_stop_frag"):
+                st.session_state.worker_state["stop"] = True
         if w["done"]:
-            # Финальный ответ рисует полный реран из истории сообщений —
-            # здесь не дублируем, чтобы не ловить гонку с полным рераном.
-            # Раньше финализация вызывалась только при непустом result:
-            # пустой ответ навсегда подвешивал воркер в done=True.
             _finalize_worker()
 else:
     def poll_generation():
@@ -766,7 +729,6 @@ def render_typing():
 
 
 def type_answer(answer: str):
-    """Печатная машинка — для коротких локальных ответов (анализ фото)."""
     if not answer:
         return
     words = answer.split(" ")
@@ -780,7 +742,6 @@ def type_answer(answer: str):
 
 
 def _render_speech(text: str):
-    """Озвучивает текст голосом браузера через родительское окно."""
     js_text = json.dumps(text[:2500])
     js = (
         '<html><body style="margin:0">'
@@ -807,7 +768,6 @@ def _render_speech_stop():
 
 
 def queue_user_message(display, full=None, attachment=None):
-    # Ленивое создание чата: реальный чат появляется только с первым сообщением
     if not st.session_state.current_chat_id:
         title = display[:42] + ("…" if len(display) > 42 else "")
         st.session_state.current_chat_id = create_new_chat(
@@ -826,7 +786,6 @@ def queue_user_message(display, full=None, attachment=None):
 
 
 def start_fresh_chat():
-    """«Новый чат» без создания записи: чат родится с первым сообщением."""
     st.session_state.current_chat_id = None
     st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
     st.session_state.pending_files = []
@@ -888,11 +847,10 @@ if "tts_playing" not in st.session_state:
 if "worker_state" not in st.session_state:
     st.session_state.worker_state = dict(_WORKER_DEFAULTS)
 
-# Если генерация идёт в фоне — держим окно генерации открытым
 if st.session_state.worker_state["running"] and not st.session_state.pending_answer:
     st.session_state.pending_answer = True
 
-# ============================== ВХОД ПО ПАРОЛЮ (если включён) ==============================
+# ============================== ВХОД ПО ПАРОЛЮ ==============================
 if AUTH_ENABLED:
     if not APP_ACCESS_PASSWORD:
         st.warning(
@@ -976,11 +934,10 @@ def render_chat_list(chats, key_prefix="side"):
             with st.container(key=row_key):
                 c1, c2 = st.columns([0.86, 0.14], vertical_alignment="center")
                 with c1:
-                    btn = st.button(
-                        chat["title"][:40],
-                        key=f"open_{key_prefix}_{chat['id']}",
-                        use_container_width=True)
-                    if btn:
+                    if st.button(
+                            chat["title"][:40],
+                            key=f"open_{key_prefix}_{chat['id']}",
+                            use_container_width=True):
                         open_chat_by_id(chat["id"])
                         st.session_state["_nav_target"] = "chat"
                         st.rerun()
@@ -1012,10 +969,8 @@ def chats_dialog():
     if st.session_state.last_deleted:
         ld = st.session_state.last_deleted
         with st.container(key="undo_del_dlg"):
-            undo = st.button(
-                f"↩ Восстановить «{ld['chat']['title'][:22]}»",
-                key="dlg_undo", use_container_width=True)
-            if undo:
+            if st.button(f"↩ Восстановить «{ld['chat']['title'][:22]}»",
+                         key="dlg_undo", use_container_width=True):
                 restore_chat(st.session_state.username,
                              ld["chat"], ld["index"])
                 st.session_state.last_deleted = None
@@ -1056,7 +1011,6 @@ if not st.session_state.username:
             st.rerun()
     st.stop()
 
-# ---------- Ленивый старт: не создаём чат, а открываем последний содержательный ----------
 if not st.session_state.current_chat_id:
     if "empties_purged" not in st.session_state:
         st.session_state.empties_purged = True
@@ -1074,7 +1028,6 @@ if not st.session_state.current_chat_id:
 def page_chat():
     """Основная страница: верхняя панель, лента чата, композер, генерация."""
     w = _get_worker()
-    # ---------- ВЕРХНЯЯ ПАНЕЛЬ ----------
     with st.container(key="topnav"):
         n1, n2 = st.columns([0.5, 0.5], vertical_alignment="center")
         with n1:
@@ -1097,7 +1050,6 @@ def page_chat():
                     unsafe_allow_html=True,
                 )
 
-    # ---------- ЛЕНТА ЧАТА ----------
     visible = [m for m in st.session_state.messages
                if m["role"] in ("user", "assistant")]
     reactions_map = (get_reactions(st.session_state.current_chat_id)
@@ -1179,10 +1131,8 @@ def page_chat():
                         with qcol:
                             with st.container(
                                     key=f"{QA_KEYS[action_name]}_{i}"):
-                                qa = st.button(
-                                    QA_LABELS[action_name],
-                                    key=f"qa_{chat_id}_{action_name}")
-                                if qa:
+                                if st.button(QA_LABELS[action_name],
+                                             key=f"qa_{chat_id}_{action_name}"):
                                     with st.spinner("Обрабатываю…"):
                                         res = call_gigachat_quick_action(
                                             st.session_state.messages,
@@ -1272,8 +1222,6 @@ def page_chat():
                 _scroll_to_bottom()
             poll_generation()
         else:
-            # Живой стриминг без фрагментов: колбэк рисует ответ в контейнер
-            # по мере прихода кусочков, без блокирующего «думает…» целиком.
             api_msgs = _with_mode_extras(
                 list(st.session_state.messages),
                 st.session_state.style_mode,
@@ -1299,6 +1247,10 @@ def page_chat():
             except Exception as e:
                 answer = f"❌ Ошибка GigaChat: {type(e).__name__}: {e}"
                 tools_used = []
+            if not answer:
+                logger.error(
+                    "app: модель вернула пустой ответ (ветка без фрагментов)")
+                answer = "❌ Модель вернула пустой ответ — смотрите логи деплоя."
             charts = st.session_state.pop("_pending_charts", [])
             stream_box.markdown(
                 _assistant_bubble_html(answer, tools=tools_used,
@@ -1316,9 +1268,6 @@ def page_chat():
             st.rerun()
 
     # ---------- ПРОКРУТКА ВНИЗ ----------
-    # Срабатывает один раз на изменение набора сообщений: новое сообщение,
-    # финал генерации, открытие чата. Три отложенных запуска внутри JS —
-    # чтобы догнать и быстрый, и медленный рендер.
     _scroll_key = (st.session_state.current_chat_id,
                    len(st.session_state.messages))
     if st.session_state.get("_scroll_mark") != _scroll_key:
@@ -1327,7 +1276,6 @@ def page_chat():
 
     # ---------- КОМПОЗЕР ----------
     def _queue_send():
-        """Enter в поле ввода — ставит флаг отправки (колбэк on_change)."""
         st.session_state.send_now = True
 
     mic_clicked = False
@@ -1340,7 +1288,6 @@ def page_chat():
 
     with st.container(key="composer"):
 
-        # Чипы прикреплённого
         chips = []
         pending_files = _normalize_pending_files(
             st.session_state.pending_files)
@@ -1355,7 +1302,6 @@ def page_chat():
                     if st.button(label, key=key, help="Открепить"):
                         detach, detach_idx = kind, idx
 
-        # Рекордер: на всю ширину композера, над рядом кнопок
         if st.session_state.show_voice and not w["running"]:
             with st.container(key="audio_wrap"):
                 st.audio_input(
@@ -1364,7 +1310,6 @@ def page_chat():
                     label_visibility="collapsed",
                 )
 
-        # Порядок: ＋ · поле · Авто · ↑ · 🎙
         c_plus, c_text, c_mode, c_send, c_mic = st.columns(
             [0.07, 0.62, 0.11, 0.08, 0.08],
             vertical_alignment="center", gap="small"
@@ -1400,12 +1345,17 @@ def page_chat():
                     st.session_state.pending_files = []
 
         with c_text:
+            # Во время генерации поле просто гаснет — кнопка «стоп» теперь
+            # внутри фрагмента (см. poll_generation), здесь её нет:
+            # клик по ней больше не рождает полный реран поверх тика.
             if w["running"]:
-                with st.container(key="stop_wrap"):
-                    if st.button("⏹", key="btn_gen_stop",
-                                 help="Остановить генерацию"):
-                        st.session_state.worker_state["stop"] = True
-                        st.rerun()
+                st.text_input(
+                    "Сообщение",
+                    placeholder="Ассистент отвечает…",
+                    disabled=True,
+                    key=f"user_text_run_{st.session_state.up_nonce}",
+                    label_visibility="collapsed",
+                )
             elif st.session_state.show_voice:
                 st.text_input(
                     "Сообщение",
@@ -1430,12 +1380,12 @@ def page_chat():
                     with st.container(key="mode_menu"):
                         for mi, mname in enumerate(MODES):
                             active = (mname == st.session_state.thinking_mode)
-                            item_key = f"mode_on_{mi}" if active else f"mode_{mi}"
+                            item_key = (f"mode_on_{mi}" if active
+                                        else f"mode_{mi}")
                             with st.container(key=item_key):
-                                pick = st.button(
-                                    mname, key=f"pick_mode_{mi}",
-                                    use_container_width=True)
-                                if pick:
+                                if st.button(
+                                        mname, key=f"pick_mode_{mi}",
+                                        use_container_width=True):
                                     st.session_state.thinking_mode = mname
                                     st.rerun()
 
@@ -1657,7 +1607,6 @@ with st.sidebar:
         st.session_state["_nav_target"] = "chat"
         st.rerun()
 
-    # Разделы-страницы (нативная навигация Streamlit)
     st.markdown('<div class="sidebar-title">Разделы</div>',
                 unsafe_allow_html=True)
     with st.container(key="nav_links"):
@@ -1667,7 +1616,6 @@ with st.sidebar:
         st.page_link(page_kb_obj, label="База знаний",
                      use_container_width=True)
 
-    # Быстрые переключатели: тема и диалог истории
     with st.container(key="quick_toggle"):
         st.markdown('<div class="side-ghost">', unsafe_allow_html=True)
         qt1, qt2 = st.columns(2, gap="small")
@@ -1691,10 +1639,8 @@ with st.sidebar:
 
     if st.session_state.last_deleted:
         ld = st.session_state.last_deleted
-        undo_side = st.button(
-            f"↩ Восстановить «{ld['chat']['title'][:22]}»",
-            key="undo_del", use_container_width=True)
-        if undo_side:
+        if st.button(f"↩ Восстановить «{ld['chat']['title'][:22]}»",
+                     key="undo_del", use_container_width=True):
             restore_chat(st.session_state.username, ld["chat"], ld["index"])
             st.session_state.last_deleted = None
             st.toast("Чат восстановлен")
@@ -1716,7 +1662,6 @@ with st.sidebar:
 
     st.markdown("<hr>", unsafe_allow_html=True)
 
-    # ---------- Компактный блок инструментов: три поповера ----------
     no_chat = not st.session_state.current_chat_id
     t1, t2, t3 = st.columns(3, gap="small")
 
@@ -1853,24 +1798,21 @@ with st.sidebar:
                 if not no_chat:
                     cid_now = st.session_state.current_chat_id
                     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-                    txt = export_txt(
-                        st.session_state.username, cid_now)
+                    txt = export_txt(st.session_state.username, cid_now)
                     if txt:
                         st.download_button(
                             "↧ Скачать TXT", txt,
                             file_name=f"chat_{stamp}.txt",
                             mime="text/plain",
                             use_container_width=True, key="dl_txt")
-                    js = export_json(
-                        st.session_state.username, cid_now)
+                    js = export_json(st.session_state.username, cid_now)
                     if js and js != "{}":
                         st.download_button(
                             "↧ Скачать JSON", js,
                             file_name=f"chat_{stamp}.json",
                             mime="application/json",
                             use_container_width=True, key="dl_json")
-                    md_doc = export_md(
-                        st.session_state.username, cid_now)
+                    md_doc = export_md(st.session_state.username, cid_now)
                     if md_doc:
                         st.download_button(
                             "↧ Скачать Markdown", md_doc,
@@ -1892,8 +1834,7 @@ with st.sidebar:
                                 mime="application/pdf",
                                 use_container_width=True, key="dl_pdf")
                     except Exception as e:
-                        logger.warning(
-                            "PDF-экспорт недоступен: %s", e)
+                        logger.warning("PDF-экспорт недоступен: %s", e)
                 else:
                     st.caption(
                         "Чат ещё не создан — отправьте первое сообщение.")
@@ -1910,8 +1851,7 @@ with st.sidebar:
                     st.download_button(
                         "⬇ Скачать бэкап (ZIP)",
                         st.session_state.backup_bytes,
-                        file_name="assistant_backup_"
-                                  + stamp + ".zip",
+                        file_name=f"assistant_backup_{stamp}.zip",
                         mime="application/zip",
                         use_container_width=True, key="dl_bkp")
                 restore_file = st.file_uploader(
@@ -1926,7 +1866,6 @@ with st.sidebar:
                         st.session_state.backup_bytes = None
                         st.rerun()
 
-    # ---------- Профиль ----------
     st.markdown(
         '<div class="user-card">'
         f'<div class="user-avatar">'
@@ -1953,7 +1892,6 @@ with st.sidebar:
             st.rerun()
         st.markdown('</div>', unsafe_allow_html=True)
 
-    # Открываем диалог истории, если его вызвали из сайдбара
     if st.session_state.show_chats_dialog:
         st.session_state.show_chats_dialog = False
         chats_dialog()
@@ -1964,7 +1902,6 @@ with st.sidebar:
         st.toast("Новый чат начат")
         st.rerun()
 
-# Если чат открыли из истории, находясь на другой странице — возвращаем в чат
 if st.session_state.pop("_nav_target", None) == "chat":
     st.switch_page(page_chat_obj)
 
