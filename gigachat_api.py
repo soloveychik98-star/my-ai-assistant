@@ -1258,9 +1258,13 @@ def call_gigachat_with_tools_stream(messages, mode="Авто", max_rounds=None, 
 
 
 def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
-    """Анализ изображения. Только vision-модель принимает attachments:
-    обычные текстовые модели отвечают 422 «Invalid attachments».
-    Выбираем vision-модель из доступных, с запасным вариантом по имени."""
+    """Анализ изображения через vision-модель GigaChat.
+
+    Формат: файл грузится в /files, его ID передаётся в поле attachments
+    (родной формат GigaChat; массив частей image_url даёт 400 invalid JSON).
+    Список моделей берётся С ТОГО ЖЕ ХОСТА, что и запрос анализа — иначе имена
+    могут не совпадать (отсюда были 404 «No such model»). Если имя не принято —
+    перебираем кандидатов по порядку."""
     t0 = time.time()
     try:
         if not image_bytes:
@@ -1284,20 +1288,33 @@ def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
         if not file_id:
             return "❌ GigaChat не вернул ID загруженного файла."
 
-        # Vision-модель: предпочтительные имена, затем любая с «vision» в названии,
-        # затем прямой вариант — если список моделей недоступен.
-        available = get_available_models(token) or []
-        preferred = ("GigaChat-2-Vision", "GigaChat-Vision", "GigaChat-Vision-Pro")
-        vision_model = next(
-            (m for m in preferred if m in available),
-            next((m for m in available if "vision" in m.lower()), "GigaChat-Vision"),
-        )
-        logger.info("Анализ изображения: модель %s", vision_model)
+        # Модели — с того же хоста, что и ANALYZE_CHAT_URL
+        available = []
+        try:
+            r = requests.get(
+                "https://gigachat.devices.sberbank.ru/api/v1/models",
+                headers={"Accept": "application/json",
+                         "Authorization": "Bearer " + token,
+                         "RqUID": str(uuid.uuid4())},
+                verify=CA_BUNDLE, timeout=15,
+            )
+            if r.status_code == 200:
+                available = [m["id"] for m in r.json().get("data", [])
+                             if m.get("id") and "embed" not in m["id"].lower()]
+        except Exception:
+            pass
+        if not available:
+            available = get_available_models(token) or []
+        logger.info("Доступные модели ключа: %s", ", ".join(available) or "список пуст")
 
-        # GigaChat ожидает vision-запрос в своём формате: строка content
-        # + attachments. Массив частей (OpenAI-стиль) даёт 400 invalid JSON.
+        # Кандидаты: vision из списка → известные имена → мощные модели из списка
+        candidates = [m for m in available if "vision" in m.lower()]
+        for fb in ("GigaChat-2-Vision", "GigaChat-Vision", "GigaChat-Vision-Pro"):
+            if fb not in candidates:
+                candidates.append(fb)
+        candidates += [m for m in available if "max" in m.lower()]
+
         payload = {
-            "model": vision_model,
             "messages": [
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": question, "attachments": [file_id]},
@@ -1305,21 +1322,35 @@ def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
             "temperature": 0.5,
             "max_tokens": 1500,
         }
+        headers = {
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "Authorization": "Bearer " + token,
+            "RqUID": str(uuid.uuid4()),
+            "User-Agent": "Mozilla/5.0",
+        }
 
-        r = _post_with_retries(
-            ANALYZE_CHAT_URL,
-            headers={
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-                "Authorization": "Bearer " + token,
-                "RqUID": str(uuid.uuid4()),
-                "User-Agent": "Mozilla/5.0",
-            },
-            payload=payload, verify=CA_BUNDLE, timeout=120,
-        )
-        result = r.json()["choices"][0]["message"].get("content", "") or "❌ Пустой ответ."
-        _log_reply(t0, not result.startswith("❌"))
-        return result
+        last_err = ""
+        for model_name in candidates:
+            payload["model"] = model_name
+            logger.info("Анализ изображения: пробую модель %s", model_name)
+            try:
+                r = _post_with_retries(
+                    ANALYZE_CHAT_URL, headers=headers, payload=payload,
+                    verify=CA_BUNDLE, timeout=120,
+                )
+            except GigaChatError as e:
+                last_err = f"{model_name}: {e}"
+                logger.warning("Анализ изображения: модель %s отклонена — %s", model_name, e)
+                continue  # 404/422 на этом имени — пробуем следующее
+            result = r.json()["choices"][0]["message"].get("content", "") or "❌ Пустой ответ."
+            logger.info("Анализ изображения: успех на модели %s", model_name)
+            _log_reply(t0, not result.startswith("❌"))
+            return result
+
+        _log_reply(t0, False, "no_vision_model")
+        return ("❌ Ни одна модель не приняла картинку. Пришли мне из логов строку "
+                f"«Доступные модели ключа: …» — по ней выберем нужную. Последняя ошибка: {last_err}")
     except GigaChatError as e:
         _log_reply(t0, False, e.code)
         return f"❌ Ошибка анализа изображения [{e.code}]: {e}"
@@ -1327,4 +1358,3 @@ def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
         _log_reply(t0, False, str(e)[:200])
         st.toast(f"⚠️ Ошибка анализа изображения: {str(e)[:120]}", icon="🖼️")
         return "❌ Ошибка анализа изображения: " + str(e)
-
