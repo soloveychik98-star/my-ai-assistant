@@ -230,7 +230,8 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 
 /* Композер центрируется по той же оси, что и колонка контента. */
 .st-key-composer {
-    position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+    position: sticky; bottom: 12px;
+    margin: 0 auto;
     width: min(760px, calc(100vw - 24px));
     background: var(--surface); border: 1px solid var(--line); border-radius: 26px;
     padding: 10px 12px; z-index: 1000;
