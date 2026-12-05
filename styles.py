@@ -14,7 +14,7 @@ CSS_STYLE = """
     background-attachment: fixed !important;
 }
 header[data-testid="stHeader"] { background: transparent !important; height: auto !important; }
-.block-container { max-width: 920px; padding-top: .4rem; padding-bottom: 190px !important; }
+.block-container { max-width: 920px; padding-top: .4rem; padding-bottom: 24px !important; }
 /* Переключатель сайдбара — нативная стрелка Streamlit (единственный контрол,
    который в этой сборке реально управляет сайдбаром). Тулбар НЕ прячем —
    стрелка живёт внутри него. Всё лишнее из тулбара гасим точечно. */
