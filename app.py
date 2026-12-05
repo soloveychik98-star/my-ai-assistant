@@ -1246,16 +1246,18 @@ def page_chat():
                     unsafe_allow_html=True,
                 )
 
-            try:
-            answer, tools = call_gigachat_with_tools_stream(
-                api_msgs, mode=mode,
-                chat_id=chat_id,
-                on_delta=_on_delta,
-                should_stop=lambda: bool(w.get("stop")),
-            )
-            except Exception as e:
-                answer = f"❌ Ошибка GigaChat: {type(e).__name__}: {e}"
-                tools_used = []
+try:
+    answer, tools = call_gigachat_with_tools_stream(
+        api_msgs,
+        mode=mode,
+        chat_id=chat_id,
+        on_delta=_on_delta,
+        should_stop=lambda: bool(w.get("stop")),
+    )
+except Exception as e:
+    logger.exception("Ошибка стрима GigaChat: %s", e)
+    answer, tools = "", 
+
             if not answer:
                 logger.error(
                     "app: модель вернула пустой ответ (ветка без фрагментов)")
