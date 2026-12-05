@@ -85,7 +85,10 @@ def _embedder():
             v = self._model.encode([str(text)], show_progress_bar=False)[0]
             return v.tolist()
 
+    logger.info("Загружаю модель эмбеддингов (один раз на процесс)…")
+    t0 = time.time()
     model = SentenceTransformer(EMBED_MODEL_NAME, device="cpu")
+    logger.info("Модель эмбеддингов готова за %.1f сек", time.time() - t0)
     return LocalEmbeddings(model)
 
 
@@ -426,6 +429,8 @@ def _search_collection(vs, query: str, k: int, default_source: str):
     try:
         results = vs.similarity_search_with_score(query, k=k)
     except Exception:
+        return out
+    if not results:
         return out
     for res in results:
         doc = res[0]
