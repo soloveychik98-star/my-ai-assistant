@@ -14,7 +14,7 @@ CSS_STYLE = """
     background-attachment: fixed !important;
 }
 header[data-testid="stHeader"] { background: transparent !important; height: auto !important; }
-.block-container { max-width: 920px; padding-top: .4rem; padding-bottom: 24px !important; }
+.block-container { max-width: 920px; padding-top: .4rem; padding-bottom: 190px !important; }
 /* Переключатель сайдбара — нативная стрелка Streamlit (единственный контрол,
    который в этой сборке реально управляет сайдбаром). Тулбар НЕ прячем —
    стрелка живёт внутри него. Всё лишнее из тулбара гасим точечно. */
@@ -228,10 +228,9 @@ section[data-testid="stSidebar"] hr { border-color: var(--line) !important; marg
 .typing span:nth-child(3) { animation-delay: .36s; }
 @keyframes blink { 0%, 70%, 100% { opacity: .25; } 35% { opacity: 1; transform: translateY(-3px); } }
 
-/* Композер центрируется по той же оси, что и колонка контента. */
+/* Композер: фиксированно прижат к низу экрана, как было изначально. */
 .st-key-composer {
-    position: sticky; bottom: 12px;
-    margin: 0 auto;
+    position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
     width: min(760px, calc(100vw - 24px));
     background: var(--surface); border: 1px solid var(--line); border-radius: 26px;
     padding: 10px 12px; z-index: 1000;
