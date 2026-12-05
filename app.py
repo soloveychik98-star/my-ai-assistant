@@ -61,8 +61,6 @@ except Exception:
     PromptShieldEngine = None
     _SHIELD_AVAILABLE = False
 from file_handlers import extract_text_from_file, transcribe_audio
-        if (fileobj.name or "").lower().endswith(".docx"):
-            return _extract_docx(fileobj.getvalue())
 from rag import add_user_document
 from tools import _memory_path
 from metrics_page import render as render_metrics_page
