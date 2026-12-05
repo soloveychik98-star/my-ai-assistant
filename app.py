@@ -49,10 +49,9 @@ if st.session_state.theme == "Тёмная":
     st.markdown(CSS_THEME_DARK, unsafe_allow_html=True)
     st.markdown(CSS_PAGES_DARK, unsafe_allow_html=True)
 
-# ---------- Страховка от дублей виджетов ----------
+# ---------- Страховка от дублей виджетов + стиль стоп-кнопки ----------
 # CSS прячет дубликаты (второй и последующие элементы с тем же st-key);
-# корневые фиксы: холостые тики фрагмента молчат, у _finalize_worker
-# есть одноразовый замок.
+# стоп-кнопка стилизована под круглую кнопку отправки.
 st.markdown(
     "<style>"
     ".st-key-composer ~ .st-key-composer,"
@@ -61,6 +60,10 @@ st.markdown(
     ".st-key-mic_wrap ~ .st-key-mic_wrap,"
     ".st-key-mode_wrap ~ .st-key-mode_wrap"
     " { display: none !important; }"
+    'div[data-testid="st-key-stop_frag"] button {'
+    "background:#111318; color:#fff; border:none;"
+    "border-radius:9999px; width:44px; height:44px;"
+    "font-size:16px; margin-top:6px; cursor:pointer;}"
     "</style>",
     unsafe_allow_html=True,
 )
@@ -568,9 +571,7 @@ def _start_worker(api_msgs, mode, chat_id):
             answer, tools, stopped = None, [], True
         except Exception as e:
             answer, tools = f"❌ Ошибка GigaChat: {type(e).__name__}: {e}", []
-        # Стоп засчитывается ТОЛЬКО по флагу. Раньше None от API тоже
-        # считался «остановлено» — из-за этого обычные ответы получали
-        # метку «Генерация остановлена» без единого нажатия.
+        # Стоп засчитывается ТОЛЬКО по флагу — пустой ответ модели это не стоп.
         if w.get("stop"):
             stopped = True
         if stopped:
@@ -636,8 +637,9 @@ def _finalize_worker():
 
 
 if HAS_STREAMING:
-    # Поллинг раз в секунду. Холостые тики молчат; кнопку «стоп» здесь нет —
-    # она встроена в кнопку отправки (↑ ⇄ ⏹) в композере.
+    # Поллинг раз в секунду. Стоп-кнопка живёт здесь — фрагмент — потому что
+    # только он честно обновляется каждую секунду во время генерации.
+    # Стилизована под круглую кнопку отправки (CSS вверху файла).
     @st.fragment(run_every=1.0)
     def poll_generation():
         w = _get_worker()
@@ -651,6 +653,15 @@ if HAS_STREAMING:
                              unsafe_allow_html=True)
             else:
                 box.markdown(_typing_bubble_html(), unsafe_allow_html=True)
+            # Лента следует за стримом: скролл вниз на каждом тике.
+            components.html(_SCROLL_JS, height=0)
+            with st.container(key="stop_frag"):
+                sf1, sf2 = st.columns([0.86, 0.14])
+                with sf2:
+                    if st.button("⏹", key="btn_stop_frag",
+                                 help="Остановить генерацию"):
+                        st.session_state.worker_state["stop"] = True
+                        st.rerun()
         if w["done"]:
             _finalize_worker()
 else:
@@ -1343,7 +1354,7 @@ def page_chat():
                     st.session_state.pending_files = []
 
         with c_text:
-            # Поле гаснет во время генерации и записи: ввод недоступен.
+            # Поле гаснет во время генерации и записи.
             if w["running"]:
                 st.text_input(
                     "Сообщение",
@@ -1387,8 +1398,8 @@ def page_chat():
 
         with c_send:
             with st.container(key="send_wrap"):
-                # Одна кнопка: ↑ — отправка, ⏹ — остановка генерации.
-                # Клик по ⏹ ставит флаг, стрим обрывается в on_delta.
+                # Свап ↑ ⇄ ⏹ остаётся: подхватывается при кликах и реранах.
+                # Основной стоп живёт во фрагменте (см. poll_generation).
                 if w["running"]:
                     if st.button("⏹", key="btn_send_stop",
                                  help="Остановить генерацию"):
