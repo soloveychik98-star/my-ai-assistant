@@ -37,6 +37,9 @@ from config import (
     AUTO_TITLE_ENABLED, AUTO_TITLE_MAX_CHARS, AUTO_TITLE_PROMPT,
 )
 
+import requests
+import uuid
+
 import streamlit.components.v1 as components
 
 # ---------- Тема (до CSS, чтобы стиль применился сразу) ----------
@@ -49,10 +52,10 @@ if st.session_state.theme == "Тёмная":
     st.markdown(CSS_THEME_DARK, unsafe_allow_html=True)
     st.markdown(CSS_PAGES_DARK, unsafe_allow_html=True)
 
-# ---------- Страховка от дублей виджетов + композер ----------
+# ---------- Страховка от дублей виджетов + стили композера ----------
 # CSS прячет дубликаты (второй и последующие элементы с тем же st-key);
-# зона загрузки файлов стилизована в круглую кнопку «+»:
-# клик открывает выбор файлов, drag-and-drop работает нативно.
+# «+» — это стилизованная зона загрузки (клик + drag-and-drop),
+# микрофон — круглая призрачная кнопка с мягким свечением.
 st.markdown(
     "<style>"
     ".st-key-composer ~ .st-key-composer,"
@@ -62,7 +65,7 @@ st.markdown(
     ".st-key-mode_wrap ~ .st-key-mode_wrap,"
     ".st-key-plus_up ~ .st-key-plus_up"
     " { display: none !important; }"
-    # --- Круглая кнопка «+» на месте file_uploader ---
+    # --- Круглая кнопка «+» (зона загрузки файлов) ---
     'div[data-testid="st-key-plus_up"] [data-testid="stFileUploaderDropzone"] {'
     "width: 44px !important; height: 44px !important;"
     "min-height: 44px !important; max-width: 44px !important;"
@@ -70,22 +73,60 @@ st.markdown(
     "border-radius: 50% !important;"
     "border: 1.5px solid #e4e1ec !important;"
     "background: #f6f4fb !important; overflow: hidden; position: relative;"
-    "transition: background .15s ease;}"
+    "transition: all .18s ease;"
+    "box-shadow: 0 2px 8px rgba(0,0,0,.04);}"
     'div[data-testid="st-key-plus_up"] [data-testid="stFileUploaderDropzone"]:hover {'
-    "background: #ece9f7 !important; border-color: #c9c2ec !important;}"
+    "background: #ece9f7 !important; border-color: #c9c2ec !important;"
+    "transform: scale(1.06);}"
     'div[data-testid="st-key-plus_up"] [data-testid="stFileUploaderDropzone"] > * {'
     "display: none !important;}"
     'div[data-testid="st-key-plus_up"] [data-testid="stFileUploaderDropzone"]::after {'
     'content: "+"; position: absolute; top: 50%; left: 50%;'
     "transform: translate(-50%, -50%); font-size: 22px;"
     "color: #6d5efc; font-weight: 600; line-height: 1; pointer-events: none;}"
-    # --- Чипы файлов над композером ---
+    # --- Микрофон: круглая призрачная кнопка ---
+    'div[data-testid="st-key-mic_wrap"] button {'
+    "width: 40px; height: 40px; border-radius: 9999px;"
+    "background: #f3f1fa; color: #6d5efc;"
+    "border: 1.5px solid #e4e1ec;"
+    "font-size: 16px; line-height: 1; padding: 0;"
+    "box-shadow: 0 0 0 0 rgba(109, 94, 252, .18);"
+    "transition: all .2s ease;}"
+    'div[data-testid="st-key-mic_wrap"] button:hover {'
+    "background: #e9e5f8; border-color: #c9c2ec;"
+    "transform: scale(1.06);"
+    "box-shadow: 0 0 0 6px rgba(109, 94, 252, .08);}"
+    'div[data-testid="st-key-mic_wrap"] button:active {'
+    "transform: scale(.96);}"
+    # --- Кнопка отправки/стопа ---
+    'div[data-testid="st-key-send_wrap"] button {'
+    "width: 44px; height: 44px; border-radius: 9999px;"
+    "font-size: 17px; padding: 0;}"
+    # --- Чипы файлов ---
     'div[data-testid="st-key-composer"] button[kind="secondary"],'
     'div[data-testid="st-key-composer"] button[kind="secondarySecondary"] {'
-    "border-radius: 9999px; font-size: 12px; padding: 2px 10px;}"
+    "border-radius: 9999px; font-size: 12px; padding: 2px 10px;"
+    "margin-right: 6px; margin-bottom: 6px;}"
     "</style>",
     unsafe_allow_html=True,
 )
+
+# Пульсация микрофона во время записи — динамический блок, включается
+# только пока рекордер открыт (state show_voice).
+if st.session_state.get("show_voice"):
+    st.markdown(
+        "<style>"
+        "@keyframes micPulse {"
+        "0% { box-shadow: 0 0 0 0 rgba(109,94,252,.35); }"
+        "70% { box-shadow: 0 0 0 10px rgba(109,94,252,0); }"
+        "100% { box-shadow: 0 0 0 0 rgba(109,94,252,0); }}"
+        'div[data-testid="st-key-mic_wrap"] button {'
+        "animation: micPulse 1.4s infinite;"
+        "background: #ece6ff !important;"
+        "border-color: #6d5efc !important; color: #4a3fd4 !important;}"
+        "</style>",
+        unsafe_allow_html=True,
+    )
 
 from gigachat_api import (
     call_gigachat_with_tools, call_gigachat_with_tools_stream,
@@ -683,8 +724,7 @@ def _finalize_worker():
 
 if HAS_STREAMING:
     # Поллинг раз в секунду: пузырь со стримом и скролл за текстом.
-    # Стоп-кнопки здесь больше нет — она живёт в композере на месте
-    # стрелки отправки (свап ↑ ⇄ ⏹), как в мессенджерах.
+    # Стоп — в композере на месте стрелки (свап ↑ ⇄ ⏹), как в мессенджерах.
     @st.fragment(run_every=1.0)
     def poll_generation():
         w = _get_worker()
@@ -1076,39 +1116,27 @@ if not st.session_state.current_chat_id:
 
 
 # ============================== ФАЙЛЫ: ОБЩИЙ СПИСОК ==============================
-# Файлы живут в двух карманах: «ручном» (_manual_files, сохраняется при
-# откреплении чипа) и в самом загрузчике. Это чинит баг, когда открепление
+# Файлы живут в двух карманах: «ручном» (_manual_files — остаток после
+# открепления чипа) и в самом загрузчике. Это чинит баг, когда открепление
 # одного файла сбрасывало загрузчик и стирало ВСЕ файлы.
-
-def _file_key(f) -> tuple:
-    try:
-        return (f.name or "", len(f.getvalue()))
-    except Exception:
-        return (f.name or "", -1)
-
 
 def _pending_snapshot() -> list:
     """Единый список ожидающих файлов: сначала загрузчик, затем ручной карман."""
     up = st.session_state.get(f"file_up_{st.session_state.up_nonce}")
     up_files = list(up) if up else []
-    manual = st.session_state.get("_manual_files") or []
     if up_files:
-        # Загрузчик главный — ручной карман сбрасываем (он был «переездом»)
         st.session_state._manual_files = []
-        manual = []
         return up_files
-    return manual
+    return list(st.session_state.get("_manual_files") or [])
 
 
 def _detach_file(idx: int):
-    """Открепляет файл по индексу из объединённого списка, не теряя остальные."""
+    """Открепляет файл по индексу, не теряя остальные."""
     up = st.session_state.get(f"file_up_{st.session_state.up_nonce}")
     up_files = list(up) if up else []
     manual = st.session_state.get("_manual_files") or []
     if up_files:
-        remainder = up_files[:idx] + up_files[idx + 1:]
-        # Остаток переносим в ручной карман, загрузчик сбрасываем
-        st.session_state._manual_files = remainder
+        st.session_state._manual_files = up_files[:idx] + up_files[idx + 1:]
         st.session_state.up_nonce += 1
     else:
         if 0 <= idx < len(manual):
@@ -1116,36 +1144,43 @@ def _detach_file(idx: int):
 
 
 # ============================== КОМПОЗЕР (ФРАГМЕНТ) ==============================
+def _queue_send():
+    """Enter в поле ввода: ставит флаг и вызывает полный реран для отправки."""
+    st.session_state.send_now = True
+    _full_rerun()
+
+
 def _composer_inner():
-    """Тело композера. В фрагменте перерисовывается при любом клике внутри —
-    поэтому чипы файлов, рекордер и свап ↑⇄⏹ отзываются мгновенно."""
+    """Тело композера. Фрагмент перерисовывается при любом взаимодействии
+    внутри — чипы файлов, рекордер и свап ↑⇄⏹ отзываются мгновенно."""
     w = _get_worker()
     running = w["running"]
 
+    # Состояние голосового: чип «Голосовое готово» появляется сразу,
+    # как только рекордер содержит запись.
+    audio_val = st.session_state.get(f"audio_in_{st.session_state.up_nonce}")
+    st.session_state.pending_audio = (
+        audio_val if audio_val is not None else None)
+
     files_now = _pending_snapshot()
 
-    # ---------- Чипы файлов (мгновенно после выбора/перетаскивания) ----------
+    # ---------- Чипы файлов и голосового ----------
     detach_idx = None
-    if files_now:
-        chip_cols = st.columns(len(files_now) + (1 if st.session_state.pending_audio is not None else 0),
-                               gap="small")
+    has_audio_chip = st.session_state.pending_audio is not None
+    if files_now or has_audio_chip:
+        total_chips = len(files_now) + (1 if has_audio_chip else 0)
+        chip_cols = st.columns(total_chips, gap="small")
         for fi, f in enumerate(files_now):
             with chip_cols[fi]:
-                if st.button(f"{f.name[:24]} ✕", key=f"chip_file_{fi}",
+                if st.button(f"{(f.name or '?')[:24]} ✕", key=f"chip_file_{fi}",
                              help="Открепить файл"):
                     detach_idx = fi
-        ai = len(files_now)
-        if st.session_state.pending_audio is not None:
-            with chip_cols[ai]:
+        if has_audio_chip:
+            with chip_cols[len(files_now)]:
                 if st.button("Голосовое готово ✕", key="chip_audio",
                              help="Открепить голосовое"):
-                    st.session_state.pending_audio = None
                     st.session_state.show_voice = False
-    elif st.session_state.pending_audio is not None:
-        if st.button("Голосовое готово ✕", key="chip_audio",
-                     help="Открепить голосовое"):
-            st.session_state.pending_audio = None
-            st.session_state.show_voice = False
+                    st.session_state.pending_audio = None
 
     # ---------- Рекордер (появляется мгновенно по клику 🎙) ----------
     if st.session_state.show_voice and not running:
@@ -1163,8 +1198,8 @@ def _composer_inner():
 
     with c_plus:
         with st.container(key="plus_up"):
-            # Нативная зона загрузки: клик = выбор файлов,
-            # перетаскивание с рабочего стола = то же самое.
+            # Нативная зона загрузки, стилизованная в «+»: клик открывает
+            # выбор файлов, перетаскивание с рабочего стола кладёт их туда же.
             st.file_uploader(
                 "Файлы",
                 type=["txt", "md", "py", "js", "html", "css", "json",
@@ -1208,8 +1243,7 @@ def _composer_inner():
                 placeholder="Задайте вопрос…",
                 key=f"user_text_{st.session_state.up_nonce}",
                 label_visibility="collapsed",
-                on_change=lambda: st.session_state.__dict__.update(
-                    {"send_now": True}),
+                on_change=_queue_send,
             )
 
     with c_mode:
@@ -1248,11 +1282,9 @@ def _composer_inner():
                 st.session_state.show_voice = not st.session_state.get(
                     "show_voice", False)
 
-    # ---------- Локальные действия: чипы ----------
+    # ---------- Локальные действия ----------
     if detach_idx is not None:
         _detach_file(detach_idx)
-        # Загрузчик сбросился — синхронизируем общий карман
-        st.session_state.pending_files = _pending_snapshot()
 
 
 if HAS_STREAMING:
@@ -1262,9 +1294,6 @@ if HAS_STREAMING:
 else:
     def composer_fragment():
         _composer_inner()
-        # Вне фрагмента локальные действия требуют полного рерана
-        if st.session_state.pop("_local_rerun", False):
-            st.rerun()
 
 
 # ============================== СТРАНИЦА: ЧАТ ==============================
@@ -1517,7 +1546,7 @@ def page_chat():
         st.session_state._scroll_mark = _scroll_key
         _scroll_to_bottom()
 
-    # ---------- КОМПОЗЕР (фрагмент: мгновенные чипы, свап, рекордер) ----------
+    # ---------- КОМПОЗЕР (фрагмент) ----------
     composer_fragment()
 
     # ---------- ОБРАБОТКА ОТПРАВКИ (полный контекст) ----------
