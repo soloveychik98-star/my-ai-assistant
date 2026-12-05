@@ -79,19 +79,25 @@ except Exception as e:
 
 warnings.filterwarnings("ignore")
 
-shield = None
-if _SHIELD_AVAILABLE:
-    for _kwargs in (
+@st.cache_resource(show_spinner=False)
+def _build_shield():
+    """PromptShield строится один раз на весь процесс. Раньше движок грузился
+    заново при каждом реране страницы — отсюда расход памяти и OOM."""
+    if not _SHIELD_AVAILABLE:
+        return None
+    for kwargs in (
         {"db_dir": Path(tempfile.gettempdir())},
         {"db_path": str(Path(tempfile.gettempdir()) / "prompt_shield.db")},
         {},
     ):
         try:
-            shield = PromptShieldEngine(**_kwargs)
-            break
+            return PromptShieldEngine(**kwargs)
         except Exception:
             continue
+    return None
 
+
+shield = _build_shield()
 if shield is None:
     logger.info("Prompt Shield не подключён — сканирование сообщений отключено.")
 
