@@ -1294,19 +1294,13 @@ def analyze_image(image_bytes: bytes, filename: str, question: str) -> str:
         )
         logger.info("Анализ изображения: модель %s", vision_model)
 
-        # Официальный формат vision-запроса: картинка передаётся частью
-        # image_url со значением = ID загруженного файла.
+        # GigaChat ожидает vision-запрос в своём формате: строка content
+        # + attachments. Массив частей (OpenAI-стиль) даёт 400 invalid JSON.
         payload = {
             "model": vision_model,
             "messages": [
                 {"role": "system", "content": SYSTEM_PROMPT},
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": question},
-                        {"type": "image_url", "image_url": file_id},
-                    ],
-                },
+                {"role": "user", "content": question, "attachments": [file_id]},
             ],
             "temperature": 0.5,
             "max_tokens": 1500,
