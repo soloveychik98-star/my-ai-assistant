@@ -177,7 +177,7 @@ def extract_text_from_file(uploaded_file, max_chars: int = 8000) -> str:
         declared = getattr(uploaded_file, "type", "") or ""
         err = _precheck(name, data, declared, MAX_FILE_SIZE_MB)
         if err:
-            log_event(_current_user(), "file_upload", f"БЛОК: {name}")
+            log_event(_current_user(), "file_upload", f"БЛОК: {name} ({err})")
             return err
 
         ext = _ext_of(name)
@@ -223,7 +223,7 @@ def extract_text_from_file(uploaded_file, max_chars: int = 8000) -> str:
         log_event(_current_user(), "file_upload", f"OK: {name}")
         return result
     except Exception as e:
-        return f"Ошибка чтения файла: {e}"
+        return f"Ошибка чтения файла: {type(e).__name__}: {e}"
 
 
 def extract_full_text(uploaded_file) -> str:
@@ -235,7 +235,7 @@ def extract_full_text(uploaded_file) -> str:
         declared = getattr(uploaded_file, "type", "") or ""
         err = _precheck(name, data, declared, RAG_MAX_MB)
         if err:
-            log_event(_current_user(), "file_upload", f"RAG БЛОК: {name}")
+            log_event(_current_user(), "file_upload", f"RAG БЛОК: {name} ({err})")
             return err
 
         ext = _ext_of(name)
@@ -275,7 +275,7 @@ def extract_full_text(uploaded_file) -> str:
         log_event(_current_user(), "file_upload", f"RAG OK: {name}")
         return text.strip()
     except Exception as e:
-        return f"Ошибка чтения файла: {e}"
+        return f"Ошибка чтения файла: {type(e).__name__}: {e}"
 
 
 # ============================== ГОЛОС ==============================
