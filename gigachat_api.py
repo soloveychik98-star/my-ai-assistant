@@ -19,6 +19,8 @@
   текущий чат исключается по chat_id; пока сводок нет — запасной путь по первым сообщениям,
 - напоминания пользователя в промпте (chat_storage.get_reminders_context),
 - метрики здоровья: ответы, инструменты, ошибки (metrics_store + METRICS_ENABLED),
+  ошибки записи метрик попадают в лог (диагностика пустой страницы «Метрики»),
+- вызовы web_search логируются с запросом и статусом (диагностика поиска),
 - режим «исследование»: многошаговый обзор темы по запросу (RESEARCH_EXTRA).
 """
 import base64
@@ -85,6 +87,9 @@ _CHAT_ID_KEYS = ("chat_id", "current_chat_id", "active_chat_id", "_current_chat_
 # Модель, которая реально ответила в последнем вызове (для чипа и логов)
 _last_used_model = None
 
+# Флаг: предупреждение о недоступности метрик показывали один раз (без спама)
+_metrics_warned = False
+
 
 class GigaChatError(Exception):
     """Ошибка GigaChat с машиночитаемым кодом (token/network/http_429 и т. п.)."""
@@ -141,7 +146,10 @@ def _resolve_chat_id(chat_id=None):
 
 
 def _log_reply(t0, ok, err="", chat_id=None, username=None):
-    """Записывает метрику ответа. Никогда не поднимает исключений."""
+    """Записывает метрику ответа. Никогда не поднимает исключений.
+    Ошибка записи метрик попадает в лог один раз — так диагностируется
+    пустая страница «Метрики» (пишется ли вообще что-то в базу)."""
+    global _metrics_warned
     if not METRICS_ENABLED:
         return
     try:
@@ -151,8 +159,11 @@ def _log_reply(t0, ok, err="", chat_id=None, username=None):
             username, _resolve_chat_id(chat_id),
             (time.time() - t0) * 1000, ok, err,
         )
-    except Exception:
-        pass
+    except Exception as e:
+        if not _metrics_warned:
+            _metrics_warned = True
+            logger.warning("Метрики: запись ответа падает (%s: %s) — страница «Метрики» будет пустой",
+                           type(e).__name__, e)
 
 
 # ============================== КЭШ КОТИРОВОК ==============================
@@ -431,7 +442,7 @@ def _post_with_retries(url, headers, payload, verify, timeout, max_attempts=3):
         break
 
     if resp is None:
-        raise GigaChatError(f"GigaChat: {last_error}", code="unknown")
+        raise GigaChatError(f"GigaChat: {last_error}", code="network")
     raise GigaChatError(f"GigaChat: {last_error}", code=f"http_{resp.status_code}")
 
 
@@ -512,7 +523,8 @@ def call_api(token, messages, functions=None, temperature=0.7, model=None):
             continue
         break  # прочие ошибки — перебор бессмысленен
 
-    raise GigaChatError(f"REST API error: {last_error}", code="http")
+    code = "network" if resp is None else f"http_{resp.status_code}"
+    raise GigaChatError(f"REST API error: {last_error}", code=code)
 
 
 # ============================== ОБРЕЗКА ФАЙЛОВ И ИСТОРИИ ==============================
@@ -965,8 +977,13 @@ def _add_model_chips(tools_used: list, models_used: set):
 
 def _run_tool(name: str, args: dict):
     """Исполняет инструмент с защитой от кривых аргументов и огромных результатов.
-    Пишет метрику вызова: какой инструмент, за сколько, успех/ошибка."""
+    Пишет метрику вызова: какой инструмент, за сколько, успех/ошибка.
+    web_search логируется подробно: запрос и статус — это наша главная
+    точка диагностики поиска."""
     t0 = time.time()
+    is_search = name == "web_search"
+    if is_search:
+        logger.info("web_search: запрос «%s»", str(args.get("query", ""))[:120])
     ok = True
     if name in FUNCTION_MAP:
         fn = FUNCTION_MAP[name]
@@ -990,6 +1007,14 @@ def _run_tool(name: str, args: dict):
         ok = False
     if ok and isinstance(result, str) and result.startswith(("❌", "⚠️")):
         ok = False
+    if is_search:
+        text_head = re.sub(r"\s+", " ", str(result))[:160]
+        logger.info("web_search: %s (%.1f сек) — %s",
+                    "OK" if ok else "нет результатов/ошибка",
+                    time.time() - t0, text_head)
+    else:
+        logger.info("Инструмент %s: %s (%.1f сек)", name,
+                    "OK" if ok else "ошибка", time.time() - t0)
     if METRICS_ENABLED:
         try:
             metrics_store.log_tool(
@@ -997,8 +1022,11 @@ def _run_tool(name: str, args: dict):
                 _resolve_chat_id(None), name,
                 (time.time() - t0) * 1000, ok,
             )
-        except Exception:
-            pass
+        except Exception as e:
+            if not _metrics_warned:
+                globals()["_metrics_warned"] = True
+                logger.warning("Метрики: запись вызова инструмента падает (%s: %s)",
+                               type(e).__name__, e)
     text = str(result)
     if len(text) > TOOL_RESULT_MAX:
         logger.info("Результат инструмента %s обрезан: %s симв.", name, len(text))
