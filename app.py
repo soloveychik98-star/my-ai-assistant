@@ -1247,12 +1247,12 @@ def page_chat():
                 )
 
             try:
-                answer, tools_used = call_gigachat_with_tools_stream(
-                    api_msgs,
-                    mode=st.session_state.thinking_mode,
-                    chat_id=st.session_state.current_chat_id,
-                    on_delta=_on_delta,
-                )
+            answer, tools = call_gigachat_with_tools_stream(
+                api_msgs, mode=mode,
+                chat_id=chat_id,
+                on_delta=_on_delta,
+                should_stop=lambda: bool(w.get("stop")),
+            )
             except Exception as e:
                 answer = f"❌ Ошибка GigaChat: {type(e).__name__}: {e}"
                 tools_used = []
