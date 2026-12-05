@@ -51,8 +51,8 @@ if st.session_state.theme == "Тёмная":
 
 # ---------- Страховка от дублей виджетов ----------
 # CSS прячет дубликаты (второй и последующие элементы с тем же st-key);
-# корневые фиксы: клики по «стоп» внутри фрагмента, холостые тики молчат,
-# у _finalize_worker есть одноразовый замок.
+# корневые фиксы: холостые тики фрагмента молчат, у _finalize_worker
+# есть одноразовый замок.
 st.markdown(
     "<style>"
     ".st-key-composer ~ .st-key-composer,"
@@ -636,8 +636,8 @@ def _finalize_worker():
 
 
 if HAS_STREAMING:
-    # Кнопка «стоп» живёт внутри фрагмента: клик перерисовывает только
-    # фрагмент, а не всё приложение — гонка «клик × тик» исчезает.
+    # Поллинг раз в секунду. Холостые тики молчат; кнопку «стоп» здесь нет —
+    # она встроена в кнопку отправки (↑ ⇄ ⏹) в композере.
     @st.fragment(run_every=1.0)
     def poll_generation():
         w = _get_worker()
@@ -651,8 +651,6 @@ if HAS_STREAMING:
                              unsafe_allow_html=True)
             else:
                 box.markdown(_typing_bubble_html(), unsafe_allow_html=True)
-            if st.button("⏹ Остановить генерацию", key="btn_stop_frag"):
-                st.session_state.worker_state["stop"] = True
         if w["done"]:
             _finalize_worker()
 else:
@@ -1345,9 +1343,7 @@ def page_chat():
                     st.session_state.pending_files = []
 
         with c_text:
-            # Во время генерации поле просто гаснет — кнопка «стоп» теперь
-            # внутри фрагмента (см. poll_generation), здесь её нет:
-            # клик по ней больше не рождает полный реран поверх тика.
+            # Поле гаснет во время генерации и записи: ввод недоступен.
             if w["running"]:
                 st.text_input(
                     "Сообщение",
@@ -1391,8 +1387,13 @@ def page_chat():
 
         with c_send:
             with st.container(key="send_wrap"):
+                # Одна кнопка: ↑ — отправка, ⏹ — остановка генерации.
+                # Клик по ⏹ ставит флаг, стрим обрывается в on_delta.
                 if w["running"]:
-                    st.button("⏹", key="btn_send_disabled", disabled=True)
+                    if st.button("⏹", key="btn_send_stop",
+                                 help="Остановить генерацию"):
+                        st.session_state.worker_state["stop"] = True
+                        st.rerun()
                 else:
                     if st.button("↑", key="btn_send", help="Отправить"):
                         st.session_state.send_now = True
