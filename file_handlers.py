@@ -7,13 +7,20 @@
 - пометки о подозрительных конструкциях (base64-блоки, опасные команды),
 - проверка длительности WAV-аудио (MAX_AUDIO_SECONDS).
 
+Диагностика: каждый вызов чтения, блокировка, пустой результат и ошибка
+логируются через logging (видны в логах деплоя). Пустой результат парсера
+(скан без текстового слоя) возвращает пользователю внятное сообщение вместо
+тихой пустой строки.
+
 Сигнатуры публичных функций сохранены для app.py:
 extract_text_from_file, extract_full_text, transcribe_audio, speak_text.
 """
 
 import io
+import logging
 import os
 import re
+import time
 import wave
 import zipfile
 import tempfile
@@ -22,6 +29,8 @@ from config import (
     MAX_FILE_SIZE_MB, ALLOWED_EXTENSIONS, MAX_FILE_LINES, MAX_AUDIO_SECONDS,
 )
 from chat_storage import log_event
+
+logger = logging.getLogger(__name__)
 
 # ---------- Константы модуля ----------
 RAG_MAX_MB = 20                 # лимит размера для базы знаний (RAG)
@@ -50,6 +59,9 @@ _SUSPICIOUS = [
     ("Invoke-Expression/IEX", re.compile(r"(?i)\b(?:invoke-expression|iex)\b")),
 ]
 
+_EMPTY_TEXT_MSG = ("⚠️ Не удалось извлечь текст из файла: документ пуст или "
+                   "содержит только изображения (скан без текстового слоя).")
+
 
 def _current_user() -> str:
     try:
@@ -57,6 +69,14 @@ def _current_user() -> str:
         return st.session_state.get("username") or "guest"
     except Exception:
         return "guest"
+
+
+def _safe_log_event(user, kind, detail):
+    """Обёртка над chat_storage.log_event: сбой стореджа не должен ломать парсинг."""
+    try:
+        log_event(user, kind, detail)
+    except Exception as e:
+        logger.error("file_handlers: log_event упал: %s: %s", type(e).__name__, e)
 
 
 def _ext_of(name: str) -> str:
@@ -136,12 +156,19 @@ def _precheck(name: str, data: bytes, declared: str, max_mb: int) -> str:
 
 
 def _read_pdf(data: bytes):
+    """Читает PDF. Битая страница не роняет весь документ — даёт пустой кусок."""
     from pypdf import PdfReader
     reader = PdfReader(io.BytesIO(data))
     total = len(reader.pages)
-    pages = reader.pages[:PDF_MAX_PAGES]
-    text = "\n\n".join((p.extract_text() or "") for p in pages)
-    return text, total
+    parts = []
+    for p in reader.pages[:PDF_MAX_PAGES]:
+        try:
+            parts.append(p.extract_text() or "")
+        except Exception as e:
+            logger.error("file_handlers: страница PDF не прочитана: %s: %s",
+                         type(e).__name__, e)
+            parts.append("")
+    return "\n\n".join(parts), total
 
 
 def _read_docx(data: bytes):
@@ -169,15 +196,29 @@ def _read_excel(data: bytes, max_rows: int = None):
     return f"Колонки: {list(df.columns)}\n\n{head}{note}", df.shape[0]
 
 
+def _friendly_error(e: Exception) -> str:
+    """Текст ошибки для пользователя: DOCX-specific случай — по-человечески."""
+    tname = type(e).__name__
+    if tname == "PackageNotFoundError":
+        return ("⚠️ Файл не распознан как DOCX: возможно, это старый формат .doc "
+                "или переименованный другой файл.")
+    return f"Ошибка чтения файла: {tname}: {e}"
+
+
 def extract_text_from_file(uploaded_file, max_chars: int = 8000) -> str:
     """Извлекает текст из файла для отправки модели. Длинные файлы обрезает."""
     name = getattr(uploaded_file, "name", "") or "файл"
     try:
+        t0 = time.perf_counter()
         data = uploaded_file.getvalue()
         declared = getattr(uploaded_file, "type", "") or ""
+        logger.info("file_handlers: чтение файла %r (ext=%s, %d байт, mime=%r)",
+                    name, _ext_of(name), len(data), declared)
+
         err = _precheck(name, data, declared, MAX_FILE_SIZE_MB)
         if err:
-            log_event(_current_user(), "file_upload", f"БЛОК: {name} ({err})")
+            logger.warning("file_handlers: файл %r заблокирован precheck: %s", name, err)
+            _safe_log_event(_current_user(), "file_upload", f"БЛОК: {name} ({err})")
             return err
 
         ext = _ext_of(name)
@@ -201,6 +242,7 @@ def extract_text_from_file(uploaded_file, max_chars: int = 8000) -> str:
                 return "⚠️ Для Excel установите: pip install pandas openpyxl"
 
         if text is None:
+            logger.warning("file_handlers: нет парсера для %r (ext=%s)", name, ext)
             return f"⚠️ Неподдерживаемый формат: {name}"
 
         notes = []
@@ -210,6 +252,14 @@ def extract_text_from_file(uploaded_file, max_chars: int = 8000) -> str:
         notes.extend(_scan_suspicious(text, ext))
 
         text = text.strip()
+        if not text:
+            logger.warning(
+                "file_handlers: ПУСТОЙ текст из %r (%d байт) — скан без текстового слоя?",
+                name, len(data))
+            _safe_log_event(_current_user(), "file_upload",
+                            f"ПУСТО: {name} ({len(data)} байт)")
+            return _EMPTY_TEXT_MSG
+
         if len(text) > max_chars:
             text = text[:max_chars] + "\n\n… [файл обрезан]"
 
@@ -220,10 +270,16 @@ def extract_text_from_file(uploaded_file, max_chars: int = 8000) -> str:
         result = prefix + text
         if notes:
             result += "\n\n⚠️ Замечены подозрительные конструкции: " + ", ".join(notes)
-        log_event(_current_user(), "file_upload", f"OK: {name}")
+
+        logger.info("file_handlers: %r прочитан за %.0f мс, извлечено %d символов",
+                    name, (time.perf_counter() - t0) * 1000, len(result))
+        _safe_log_event(_current_user(), "file_upload",
+                        f"OK: {name} ({len(result)} симв.)")
         return result
     except Exception as e:
-        return f"Ошибка чтения файла: {type(e).__name__}: {e}"
+        logger.error("file_handlers: ошибка чтения %r: %s: %s",
+                     name, type(e).__name__, e)
+        return _friendly_error(e)
 
 
 def extract_full_text(uploaded_file) -> str:
@@ -231,11 +287,17 @@ def extract_full_text(uploaded_file) -> str:
     Без обрезки по символам для чата, но с жёсткими лимитами размера и строк."""
     name = getattr(uploaded_file, "name", "") or "файл"
     try:
+        t0 = time.perf_counter()
         data = uploaded_file.getvalue()
         declared = getattr(uploaded_file, "type", "") or ""
+        logger.info("file_handlers: RAG-чтение файла %r (ext=%s, %d байт, mime=%r)",
+                    name, _ext_of(name), len(data), declared)
+
         err = _precheck(name, data, declared, RAG_MAX_MB)
         if err:
-            log_event(_current_user(), "file_upload", f"RAG БЛОК: {name} ({err})")
+            logger.warning("file_handlers: RAG-файл %r заблокирован precheck: %s",
+                           name, err)
+            _safe_log_event(_current_user(), "file_upload", f"RAG БЛОК: {name} ({err})")
             return err
 
         ext = _ext_of(name)
@@ -260,6 +322,7 @@ def extract_full_text(uploaded_file) -> str:
             except ImportError:
                 return "⚠️ Для Excel установите: pip install pandas openpyxl"
         else:
+            logger.warning("file_handlers: нет парсера для %r (ext=%s)", name, ext)
             return f"⚠️ Неподдерживаемый формат: {name}"
 
         notes = []
@@ -272,10 +335,23 @@ def extract_full_text(uploaded_file) -> str:
             notes.append(f"текст ограничен {RAG_MAX_CHARS} символами")
         if notes:
             text += "\n\n⚠️ Примечания обработки: " + ", ".join(notes)
-        log_event(_current_user(), "file_upload", f"RAG OK: {name}")
-        return text.strip()
+
+        text = text.strip()
+        if not text:
+            logger.warning("file_handlers: RAG ПУСТОЙ текст из %r (%d байт)",
+                           name, len(data))
+            _safe_log_event(_current_user(), "file_upload",
+                            f"RAG ПУСТО: {name} ({len(data)} байт)")
+            return _EMPTY_TEXT_MSG
+
+        logger.info("file_handlers: RAG %r прочитан за %.0f мс, %d символов",
+                    name, (time.perf_counter() - t0) * 1000, len(text))
+        _safe_log_event(_current_user(), "file_upload", f"RAG OK: {name}")
+        return text
     except Exception as e:
-        return f"Ошибка чтения файла: {type(e).__name__}: {e}"
+        logger.error("file_handlers: ошибка RAG-чтения %r: %s: %s",
+                     name, type(e).__name__, e)
+        return _friendly_error(e)
 
 
 # ============================== ГОЛОС ==============================
@@ -308,7 +384,8 @@ def transcribe_audio(audio_bytes: bytes) -> str:
             with sr.AudioFile(path) as src:
                 audio = r.record(src)
             text = r.recognize_google(audio, language="ru-RU")
-            log_event(_current_user(), "tool_call", "transcribe_audio: OK")
+            logger.info("file_handlers: transcribe_audio OK (%d символов)", len(text))
+            _safe_log_event(_current_user(), "tool_call", "transcribe_audio: OK")
             return text
         finally:
             try:
@@ -317,7 +394,8 @@ def transcribe_audio(audio_bytes: bytes) -> str:
                 pass
     except ImportError:
         return "⚠️ Голос недоступен: добавьте SpeechRecognition в requirements.txt"
-    except Exception:
+    except Exception as e:
+        logger.error("file_handlers: transcribe_audio: %s: %s", type(e).__name__, e)
         return "⚠️ Не удалось распознать речь — попробуйте говорить чётче"
 
 
