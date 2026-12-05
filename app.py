@@ -49,19 +49,40 @@ if st.session_state.theme == "Тёмная":
     st.markdown(CSS_THEME_DARK, unsafe_allow_html=True)
     st.markdown(CSS_PAGES_DARK, unsafe_allow_html=True)
 
-# ---------- Страховка от дублей виджетов + стиль стоп-кнопки ----------
+# ---------- Страховка от дублей виджетов + композер ----------
+# CSS прячет дубликаты (второй и последующие элементы с тем же st-key);
+# зона загрузки файлов стилизована в круглую кнопку «+»:
+# клик открывает выбор файлов, drag-and-drop работает нативно.
 st.markdown(
     "<style>"
     ".st-key-composer ~ .st-key-composer,"
     ".st-key-audio_wrap ~ .st-key-audio_wrap,"
     ".st-key-send_wrap ~ .st-key-send_wrap,"
     ".st-key-mic_wrap ~ .st-key-mic_wrap,"
-    ".st-key-mode_wrap ~ .st-key-mode_wrap"
+    ".st-key-mode_wrap ~ .st-key-mode_wrap,"
+    ".st-key-plus_up ~ .st-key-plus_up"
     " { display: none !important; }"
-    'div[data-testid="st-key-stop_frag"] button {'
-    "background:#111318; color:#fff; border:none;"
-    "border-radius:9999px; width:44px; height:44px;"
-    "font-size:16px; margin-top:6px; cursor:pointer;}"
+    # --- Круглая кнопка «+» на месте file_uploader ---
+    'div[data-testid="st-key-plus_up"] [data-testid="stFileUploaderDropzone"] {'
+    "width: 44px !important; height: 44px !important;"
+    "min-height: 44px !important; max-width: 44px !important;"
+    "padding: 0 !important; margin: 0 auto;"
+    "border-radius: 50% !important;"
+    "border: 1.5px solid #e4e1ec !important;"
+    "background: #f6f4fb !important; overflow: hidden; position: relative;"
+    "transition: background .15s ease;}"
+    'div[data-testid="st-key-plus_up"] [data-testid="stFileUploaderDropzone"]:hover {'
+    "background: #ece9f7 !important; border-color: #c9c2ec !important;}"
+    'div[data-testid="st-key-plus_up"] [data-testid="stFileUploaderDropzone"] > * {'
+    "display: none !important;}"
+    'div[data-testid="st-key-plus_up"] [data-testid="stFileUploaderDropzone"]::after {'
+    'content: "+"; position: absolute; top: 50%; left: 50%;'
+    "transform: translate(-50%, -50%); font-size: 22px;"
+    "color: #6d5efc; font-weight: 600; line-height: 1; pointer-events: none;}"
+    # --- Чипы файлов над композером ---
+    'div[data-testid="st-key-composer"] button[kind="secondary"],'
+    'div[data-testid="st-key-composer"] button[kind="secondarySecondary"] {'
+    "border-radius: 9999px; font-size: 12px; padding: 2px 10px;}"
     "</style>",
     unsafe_allow_html=True,
 )
@@ -390,14 +411,6 @@ def _store_table_if_any(fileobj):
         st.session_state._table_chat_id = st.session_state.current_chat_id
 
 
-def _normalize_pending_files(value) -> list:
-    if not value:
-        return []
-    if isinstance(value, list):
-        return list(value)
-    return [value]
-
-
 def export_txt(user, chat_id):
     chat = next((c for c in get_user_chats(user) if c["id"] == chat_id), None)
     if not chat:
@@ -485,6 +498,15 @@ except Exception:
 
 HAS_FRAGMENT = hasattr(st, "fragment")
 HAS_STREAMING = HAS_FRAGMENT and (get_script_run_ctx is not None)
+
+
+def _full_rerun():
+    """Полный реран приложения из фрагмента (или обычный — вне фрагмента)."""
+    try:
+        st.rerun(scope="app")
+    except Exception:
+        st.rerun()
+
 
 QA_LABELS = {
     "Короче": "Короче",
@@ -660,8 +682,9 @@ def _finalize_worker():
 
 
 if HAS_STREAMING:
-    # Поллинг раз в секунду. Стоп-кнопка живёт во фрагменте — он честно
-    # обновляется каждую секунду во время генерации (композер — нет).
+    # Поллинг раз в секунду: пузырь со стримом и скролл за текстом.
+    # Стоп-кнопки здесь больше нет — она живёт в композере на месте
+    # стрелки отправки (свап ↑ ⇄ ⏹), как в мессенджерах.
     @st.fragment(run_every=1.0)
     def poll_generation():
         w = _get_worker()
@@ -677,13 +700,6 @@ if HAS_STREAMING:
                 box.markdown(_typing_bubble_html(), unsafe_allow_html=True)
             # Лента следует за стримом: скролл вниз на каждом тике.
             components.html(_SCROLL_JS, height=0)
-            with st.container(key="stop_frag"):
-                sf1, sf2 = st.columns([0.86, 0.14])
-                with sf2:
-                    if st.button("⏹", key="btn_stop_frag",
-                                 help="Остановить генерацию"):
-                        st.session_state.worker_state["stop"] = True
-                        st.rerun()
         if w["done"]:
             _finalize_worker()
 else:
@@ -820,6 +836,7 @@ def start_fresh_chat():
     st.session_state.current_chat_id = None
     st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
     st.session_state.pending_files = []
+    st.session_state._manual_files = []
     st.session_state.pending_audio = None
     st.session_state.pending_answer = False
     st.session_state.show_voice = False
@@ -836,6 +853,7 @@ def open_chat_by_id(chat_id):
         st.session_state.current_chat_id = chat["id"]
         st.session_state.messages = chat["messages"]
         st.session_state.pending_files = []
+        st.session_state._manual_files = []
         st.session_state.pending_audio = None
         st.session_state.pending_answer = False
         st.session_state.show_voice = False
@@ -853,6 +871,8 @@ if "messages" not in st.session_state:
     st.session_state.messages = []
 if "pending_files" not in st.session_state:
     st.session_state.pending_files = []
+if "_manual_files" not in st.session_state:
+    st.session_state._manual_files = []
 if "pending_audio" not in st.session_state:
     st.session_state.pending_audio = None
 if "show_voice" not in st.session_state:
@@ -1053,6 +1073,198 @@ if not st.session_state.current_chat_id:
         open_chat_by_id(latest["id"])
     else:
         st.session_state.messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+
+
+# ============================== ФАЙЛЫ: ОБЩИЙ СПИСОК ==============================
+# Файлы живут в двух карманах: «ручном» (_manual_files, сохраняется при
+# откреплении чипа) и в самом загрузчике. Это чинит баг, когда открепление
+# одного файла сбрасывало загрузчик и стирало ВСЕ файлы.
+
+def _file_key(f) -> tuple:
+    try:
+        return (f.name or "", len(f.getvalue()))
+    except Exception:
+        return (f.name or "", -1)
+
+
+def _pending_snapshot() -> list:
+    """Единый список ожидающих файлов: сначала загрузчик, затем ручной карман."""
+    up = st.session_state.get(f"file_up_{st.session_state.up_nonce}")
+    up_files = list(up) if up else []
+    manual = st.session_state.get("_manual_files") or []
+    if up_files:
+        # Загрузчик главный — ручной карман сбрасываем (он был «переездом»)
+        st.session_state._manual_files = []
+        manual = []
+        return up_files
+    return manual
+
+
+def _detach_file(idx: int):
+    """Открепляет файл по индексу из объединённого списка, не теряя остальные."""
+    up = st.session_state.get(f"file_up_{st.session_state.up_nonce}")
+    up_files = list(up) if up else []
+    manual = st.session_state.get("_manual_files") or []
+    if up_files:
+        remainder = up_files[:idx] + up_files[idx + 1:]
+        # Остаток переносим в ручной карман, загрузчик сбрасываем
+        st.session_state._manual_files = remainder
+        st.session_state.up_nonce += 1
+    else:
+        if 0 <= idx < len(manual):
+            st.session_state._manual_files = manual[:idx] + manual[idx + 1:]
+
+
+# ============================== КОМПОЗЕР (ФРАГМЕНТ) ==============================
+def _composer_inner():
+    """Тело композера. В фрагменте перерисовывается при любом клике внутри —
+    поэтому чипы файлов, рекордер и свап ↑⇄⏹ отзываются мгновенно."""
+    w = _get_worker()
+    running = w["running"]
+
+    files_now = _pending_snapshot()
+
+    # ---------- Чипы файлов (мгновенно после выбора/перетаскивания) ----------
+    detach_idx = None
+    if files_now:
+        chip_cols = st.columns(len(files_now) + (1 if st.session_state.pending_audio is not None else 0),
+                               gap="small")
+        for fi, f in enumerate(files_now):
+            with chip_cols[fi]:
+                if st.button(f"{f.name[:24]} ✕", key=f"chip_file_{fi}",
+                             help="Открепить файл"):
+                    detach_idx = fi
+        ai = len(files_now)
+        if st.session_state.pending_audio is not None:
+            with chip_cols[ai]:
+                if st.button("Голосовое готово ✕", key="chip_audio",
+                             help="Открепить голосовое"):
+                    st.session_state.pending_audio = None
+                    st.session_state.show_voice = False
+    elif st.session_state.pending_audio is not None:
+        if st.button("Голосовое готово ✕", key="chip_audio",
+                     help="Открепить голосовое"):
+            st.session_state.pending_audio = None
+            st.session_state.show_voice = False
+
+    # ---------- Рекордер (появляется мгновенно по клику 🎙) ----------
+    if st.session_state.show_voice and not running:
+        with st.container(key="audio_wrap"):
+            st.audio_input(
+                "Голосовое",
+                key=f"audio_in_{st.session_state.up_nonce}",
+                label_visibility="collapsed",
+            )
+
+    c_plus, c_text, c_mode, c_send, c_mic = st.columns(
+        [0.07, 0.62, 0.11, 0.08, 0.08],
+        vertical_alignment="center", gap="small"
+    )
+
+    with c_plus:
+        with st.container(key="plus_up"):
+            # Нативная зона загрузки: клик = выбор файлов,
+            # перетаскивание с рабочего стола = то же самое.
+            st.file_uploader(
+                "Файлы",
+                type=["txt", "md", "py", "js", "html", "css", "json",
+                      "csv", "xml", "yaml", "yml", "log", "pdf",
+                      "docx", "xlsx", "xls", "jpg", "jpeg", "png",
+                      "webp", "bmp"],
+                accept_multiple_files=True,
+                key=f"file_up_{st.session_state.up_nonce}",
+                label_visibility="collapsed",
+            )
+            new_up = st.session_state.get(f"file_up_{st.session_state.up_nonce}")
+            if new_up:
+                files = list(new_up)
+                if len(files) > 5:
+                    st.toast("Не более 5 файлов за раз — лишние отброшены")
+                    files = files[:5]
+                for f in files:
+                    if (f.name or "").lower().endswith(_TABLE_EXTS):
+                        _store_table_if_any(f)
+
+    with c_text:
+        if running:
+            st.text_input(
+                "Сообщение",
+                placeholder="Ассистент отвечает…",
+                disabled=True,
+                key=f"user_text_run_{st.session_state.up_nonce}",
+                label_visibility="collapsed",
+            )
+        elif st.session_state.show_voice:
+            st.text_input(
+                "Сообщение",
+                placeholder="Идёт запись голосового…",
+                disabled=True,
+                key=f"user_text_voice_{st.session_state.up_nonce}",
+                label_visibility="collapsed",
+            )
+        else:
+            st.text_input(
+                "Сообщение",
+                placeholder="Задайте вопрос…",
+                key=f"user_text_{st.session_state.up_nonce}",
+                label_visibility="collapsed",
+                on_change=lambda: st.session_state.__dict__.update(
+                    {"send_now": True}),
+            )
+
+    with c_mode:
+        with st.container(key="mode_wrap"):
+            with st.popover(st.session_state.thinking_mode,
+                            use_container_width=True):
+                with st.container(key="mode_menu"):
+                    for mi, mname in enumerate(MODES):
+                        active = (mname == st.session_state.thinking_mode)
+                        item_key = (f"mode_on_{mi}" if active else f"mode_{mi}")
+                        with st.container(key=item_key):
+                            if st.button(
+                                    mname, key=f"pick_mode_{mi}",
+                                    use_container_width=True):
+                                st.session_state.thinking_mode = mname
+
+    with c_send:
+        with st.container(key="send_wrap"):
+            # Свап как в мессенджерах: стрелка — отправка, стоп — остановка.
+            if running:
+                if st.button("⏹", key="btn_send_stop",
+                             help="Остановить генерацию"):
+                    st.session_state.worker_state["stop"] = True
+            else:
+                if st.button("↑", key="btn_send", help="Отправить"):
+                    st.session_state.send_now = True
+                    _full_rerun()
+
+    with c_mic:
+        with st.container(key="mic_wrap"):
+            if st.button(
+                    "🎙", key="btn_mic",
+                    help="Записать голосовое"
+                    if not st.session_state.show_voice
+                    else "Убрать рекордер"):
+                st.session_state.show_voice = not st.session_state.get(
+                    "show_voice", False)
+
+    # ---------- Локальные действия: чипы ----------
+    if detach_idx is not None:
+        _detach_file(detach_idx)
+        # Загрузчик сбросился — синхронизируем общий карман
+        st.session_state.pending_files = _pending_snapshot()
+
+
+if HAS_STREAMING:
+    @st.fragment
+    def composer_fragment():
+        _composer_inner()
+else:
+    def composer_fragment():
+        _composer_inner()
+        # Вне фрагмента локальные действия требуют полного рерана
+        if st.session_state.pop("_local_rerun", False):
+            st.rerun()
 
 
 # ============================== СТРАНИЦА: ЧАТ ==============================
@@ -1305,166 +1517,13 @@ def page_chat():
         st.session_state._scroll_mark = _scroll_key
         _scroll_to_bottom()
 
-    # ---------- КОМПОЗЕР ----------
-    def _queue_send():
-        st.session_state.send_now = True
+    # ---------- КОМПОЗЕР (фрагмент: мгновенные чипы, свап, рекордер) ----------
+    composer_fragment()
 
-    mic_clicked = False
-    detach, detach_idx = None, None
-
-    _audio_val = st.session_state.get(
-        f"audio_in_{st.session_state.up_nonce}")
-    st.session_state.pending_audio = (
-        _audio_val if _audio_val is not None else None)
-
-    with st.container(key="composer"):
-
-        chips = []
-        pending_files = _normalize_pending_files(
-            st.session_state.pending_files)
-        for fi, f in enumerate(pending_files):
-            chips.append((f"chip_file_{fi}", f"{f.name} ✕", "file", fi))
-        if st.session_state.pending_audio is not None:
-            chips.append(("chip_audio", "Голосовое готово ✕", "audio", None))
-        if chips:
-            chip_cols = st.columns(len(chips))
-            for col, (key, label, kind, idx) in zip(chip_cols, chips):
-                with col:
-                    if st.button(label, key=key, help="Открепить"):
-                        detach, detach_idx = kind, idx
-
-        if st.session_state.show_voice and not w["running"]:
-            with st.container(key="audio_wrap"):
-                st.audio_input(
-                    "Голосовое",
-                    key=f"audio_in_{st.session_state.up_nonce}",
-                    label_visibility="collapsed",
-                )
-
-        c_plus, c_text, c_mode, c_send, c_mic = st.columns(
-            [0.07, 0.62, 0.11, 0.08, 0.08],
-            vertical_alignment="center", gap="small"
-        )
-
-        with c_plus:
-            with st.container(key="plus_up"):
-                up = st.file_uploader(
-                    "Файлы",
-                    type=["txt", "md", "py", "js", "html", "css", "json",
-                          "csv", "xml", "yaml", "yml", "log", "pdf",
-                          "docx", "xlsx", "xls", "jpg", "jpeg", "png",
-                          "webp", "bmp"],
-                    accept_multiple_files=True,
-                    key=f"file_up_{st.session_state.up_nonce}",
-                    label_visibility="collapsed",
-                )
-                if up:
-                    files = list(up)
-                    if len(files) > 5:
-                        st.error(
-                            "Не более 5 файлов за раз — лишние отброшены")
-                        files = files[:5]
-                    st.session_state.pending_files = files
-                    table_found = False
-                    for f in files:
-                        if (f.name or "").lower().endswith(_TABLE_EXTS):
-                            _store_table_if_any(f)
-                            table_found = True
-                    if not table_found:
-                        _clear_table()
-                else:
-                    st.session_state.pending_files = []
-
-        with c_text:
-            # Поле гаснет во время генерации и записи.
-            if w["running"]:
-                st.text_input(
-                    "Сообщение",
-                    placeholder="Ассистент отвечает…",
-                    disabled=True,
-                    key=f"user_text_run_{st.session_state.up_nonce}",
-                    label_visibility="collapsed",
-                )
-            elif st.session_state.show_voice:
-                st.text_input(
-                    "Сообщение",
-                    placeholder="Идёт запись голосового…",
-                    disabled=True,
-                    key=f"user_text_voice_{st.session_state.up_nonce}",
-                    label_visibility="collapsed",
-                )
-            else:
-                st.text_input(
-                    "Сообщение",
-                    placeholder="Задайте вопрос…",
-                    key=f"user_text_{st.session_state.up_nonce}",
-                    label_visibility="collapsed",
-                    on_change=_queue_send,
-                )
-
-        with c_mode:
-            with st.container(key="mode_wrap"):
-                with st.popover(st.session_state.thinking_mode,
-                                use_container_width=True):
-                    with st.container(key="mode_menu"):
-                        for mi, mname in enumerate(MODES):
-                            active = (mname == st.session_state.thinking_mode)
-                            item_key = (f"mode_on_{mi}" if active
-                                        else f"mode_{mi}")
-                            with st.container(key=item_key):
-                                if st.button(
-                                        mname, key=f"pick_mode_{mi}",
-                                        use_container_width=True):
-                                    st.session_state.thinking_mode = mname
-                                    st.rerun()
-
-        with c_send:
-            with st.container(key="send_wrap"):
-                # Свап ↑ ⇄ ⏹ как дублирующий путь; основной стоп — во фрагменте.
-                if w["running"]:
-                    if st.button("⏹", key="btn_send_stop",
-                                 help="Остановить генерацию"):
-                        st.session_state.worker_state["stop"] = True
-                        st.rerun()
-                else:
-                    if st.button("↑", key="btn_send", help="Отправить"):
-                        st.session_state.send_now = True
-
-        with c_mic:
-            with st.container(key="mic_wrap"):
-                mic_clicked = st.button(
-                    "🎙", key="btn_mic",
-                    help="Записать голосовое"
-                    if not st.session_state.show_voice
-                    else "Убрать рекордер",
-                )
-
-    # ---------- ОБРАБОТКА ----------
+    # ---------- ОБРАБОТКА ОТПРАВКИ (полный контекст) ----------
     if logo_nav_clicked:
         start_fresh_chat()
         st.toast("Новый чат начат")
-        st.rerun()
-
-    if detach == "file":
-        files = _normalize_pending_files(st.session_state.pending_files)
-        if detach_idx is not None and 0 <= detach_idx < len(files):
-            removed = files.pop(detach_idx)
-            st.session_state.pending_files = files
-            if (removed.name or "").lower().endswith(_TABLE_EXTS):
-                _clear_table()
-        else:
-            st.session_state.pending_files = []
-            _clear_table()
-        st.session_state.up_nonce += 1
-        st.rerun()
-    if detach == "audio":
-        st.session_state.pending_audio = None
-        st.session_state.up_nonce += 1
-        st.rerun()
-
-    if mic_clicked:
-        st.session_state.show_voice = not st.session_state.get(
-            "show_voice", False)
         st.rerun()
 
     if st.session_state.pop("send_now", False):
@@ -1494,8 +1553,7 @@ def page_chat():
             except Exception:
                 pass
 
-        files_now = _normalize_pending_files(
-            st.session_state.pending_files)
+        files_now = _pending_snapshot()
         if len(files_now) > 5:
             st.error(
                 "⚠️ Не больше 5 файлов за раз. Снимите лишние чипы "
@@ -1606,6 +1664,7 @@ def page_chat():
             log_event(st.session_state.username, "message",
                       (display or "")[:120])
             st.session_state.pending_files = []
+            st.session_state._manual_files = []
             st.session_state.pending_audio = None
             st.session_state.show_voice = False
             st.session_state.up_nonce += 1
@@ -1917,6 +1976,7 @@ with st.sidebar:
             st.session_state.current_chat_id = None
             st.session_state.messages = []
             st.session_state.pending_files = []
+            st.session_state._manual_files = []
             st.session_state.pending_audio = None
             st.session_state.pending_answer = False
             st.session_state.last_deleted = None
