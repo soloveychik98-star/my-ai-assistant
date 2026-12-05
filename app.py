@@ -49,6 +49,21 @@ if st.session_state.theme == "Тёмная":
     st.markdown(CSS_THEME_DARK, unsafe_allow_html=True)
     st.markdown(CSS_PAGES_DARK, unsafe_allow_html=True)
 
+# ---------- Страховка от дублей виджетов ----------
+# Гонка полного рерана и фрагмента-поллинга рисует вторые копии композера
+# и рекордера. CSS прячет дубликаты (второй и последующие элементы с тем
+# же st-key), сам корневой фикс — в poll_generation: холостые тики фрагмента
+# больше ничего не рисуют.
+st.markdown(
+    "<style>"
+    ".st-key-composer ~ .st-key-composer,"
+    ".st-key-audio_wrap ~ .st-key-audio_wrap,"
+    ".st-key-stop_wrap ~ .st-key-stop_wrap"
+    " { display: none !important; }"
+    "</style>",
+    unsafe_allow_html=True,
+)
+
 from gigachat_api import (
     call_gigachat_with_tools, call_gigachat_with_tools_stream,
     call_gigachat_quick_action, analyze_image, QUICK_ACTIONS,
@@ -165,6 +180,30 @@ LOGO_SVG = (
     "<path fill='url(#lg)' d='M12 1.5l2.6 6.9 6.9 2.6-6.9 2.6L12 20.5l-2.6-6.9-6.9-2.6 6.9-2.6z'/>"
     "<circle cx='19.5' cy='4.5' r='1.6' fill='#f59e0b'/></svg>"
 )
+
+# ============================== АВТОСКРОЛЛ ==============================
+_SCROLL_JS = """
+<script>
+function _stScrollBottom(){
+  try{
+    var d = window.parent.document;
+    var el = d.querySelector('section[data-testid="stMain"]')
+             || d.querySelector('section.main')
+             || d.querySelector('[data-testid="stAppViewContainer"] .main');
+    if (el) { el.scrollTop = el.scrollHeight; }
+  }catch(e){}
+}
+setTimeout(_stScrollBottom, 50);
+setTimeout(_stScrollBottom, 250);
+</script>
+"""
+
+
+def _scroll_to_bottom():
+    """Прокручивает ленту чата к нижнему краю. Вызывается один раз на
+    изменение набора сообщений — не на каждый реран."""
+    components.html(_SCROLL_JS, height=0)
+
 
 # ============================== УМНЫЕ ЗАГОЛОВКИ ==============================
 _title_state = {"token": None, "expires": 0.0}
@@ -502,6 +541,19 @@ def _start_worker(api_msgs, mode, chat_id):
     username = st.session_state.username
     msgs_snapshot = [dict(m) for m in api_msgs]
 
+    # Диагностика файлового бага: доказываем логом, что содержимое файлов
+    # реально уходит в API-сообщения. Если в логе «файлы в промпте=True»,
+    # а модель всё равно отказывается — рывок внутри gigachat_api.
+    try:
+        _blob = "".join(str(m.get("content", "")) for m in api_msgs)
+        logger.info(
+            "app: старт генерации: сообщений=%d, символов промпта=%d, "
+            "файлы в промпте=%s",
+            len(api_msgs), len(_blob), "[Содержимое файлов]" in _blob,
+        )
+    except Exception:
+        pass
+
     def target():
         # Потоку нужен контекст скрипта — иначе служебные вызовы (заголовок,
         # сводка) падают с «missing ScriptRunContext».
@@ -565,22 +617,24 @@ if HAS_STREAMING:
     @st.fragment(run_every=1.0)
     def poll_generation():
         w = _get_worker()
-        box = st.empty()
+        # Холостой тик: фрагмент продолжает срабатывать и после завершения
+        # генерации, пока DOM не заменится. Раньше он рисовал вторую заглушку
+        # «думает…» — из-за этого дублировались композер и рекордер.
+        if not w["running"] and not w["done"]:
+            return
         if w["running"]:
+            box = st.empty()
             partial = w["partial"]
             if partial:
                 box.markdown(_assistant_bubble_html(partial), unsafe_allow_html=True)
             else:
                 box.markdown(_typing_bubble_html(), unsafe_allow_html=True)
-        else:
-            box.markdown(_typing_bubble_html(), unsafe_allow_html=True)
         if w["done"]:
-            if w["result"]:
-                charts = st.session_state.get("_pending_charts", [])
-                box.markdown(_assistant_bubble_html(w["result"],
-                                                    tools=w["tools"], charts=charts),
-                             unsafe_allow_html=True)
-                _finalize_worker()
+            # Финальный ответ рисует полный реран из истории сообщений —
+            # здесь не дублируем, чтобы не ловить гонку с полным рераном.
+            # Раньше финализация вызывалась только при непустом result:
+            # пустой ответ навсегда подвешивал воркер в done=True.
+            _finalize_worker()
 else:
     def poll_generation():
         pass
@@ -1079,6 +1133,7 @@ def page_chat():
                 )
                 _start_worker(api_msgs, st.session_state.thinking_mode,
                               st.session_state.current_chat_id)
+                _scroll_to_bottom()
             poll_generation()
         else:
             # Живой стриминг без фрагментов: колбэк рисует ответ в контейнер
@@ -1118,6 +1173,14 @@ def page_chat():
             st.session_state.messages.append(msg)
             update_chat(st.session_state.username, st.session_state.current_chat_id, st.session_state.messages)
             st.rerun()
+
+    # ---------- ПРОКРУТКА ВНИЗ ----------
+    # Срабатывает один раз на изменение набора сообщений: новое сообщение,
+    # финал генерации, открытие чата. Раньше при реранах чат уезжал наверх.
+    _scroll_key = (st.session_state.current_chat_id, len(st.session_state.messages))
+    if st.session_state.get("_scroll_mark") != _scroll_key:
+        st.session_state._scroll_mark = _scroll_key
+        _scroll_to_bottom()
 
     # ---------- КОМПОЗЕР ----------
     def _queue_send():
@@ -1334,6 +1397,16 @@ def page_chat():
                     file_texts.append(f"[Файл: {fname}]\n{extracted}")
                 else:
                     st.toast(f"Не удалось прочитать {fname}")
+
+        try:
+            logger.info(
+                "app: файлы к отправке: текстовых=%d (%d симв.), изображений=%d",
+                len(file_texts),
+                sum(len(t) for t in file_texts),
+                len(image_bytes_list),
+            )
+        except Exception:
+            pass
 
         if not text and not file_texts and not image_bytes_list:
             st.toast("Введите сообщение, прикрепите файлы/фото или запишите голос")
