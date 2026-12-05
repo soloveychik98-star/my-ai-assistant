@@ -68,6 +68,7 @@ from kb_page import render as render_kb_page
 
 TOOL_LABELS.setdefault("quick", ("⚡", "Уточнение"))
 TOOL_LABELS.setdefault("generate_image", ("🎨", "Картинка"))
+TOOL_LABELS.setdefault("analyze_image", ("🖼️", "Анализ фото"))
 
 # Kandinsky: саморегистрирующийся генератор картинок. Если файла kandinsky.py
 # нет или ключи не настроены — приложение продолжит работать как раньше.
@@ -502,6 +503,13 @@ def _start_worker(api_msgs, mode, chat_id):
     msgs_snapshot = [dict(m) for m in api_msgs]
 
     def target():
+        # Потоку нужен контекст скрипта — иначе служебные вызовы (заголовок,
+        # сводка) падают с «missing ScriptRunContext».
+        if add_script_run_ctx and ctx:
+            try:
+                add_script_run_ctx(ctx)
+            except Exception:
+                pass
         try:
             answer, tools = call_gigachat_with_tools_stream(
                 api_msgs, mode=mode,
@@ -552,7 +560,9 @@ def _finalize_worker():
 
 
 if HAS_STREAMING:
-    @st.fragment(run_every=0.4)
+    # Поллинг раз в секунду вместо 0,4: поведение то же, но меньше перерисовок
+    # (меньше нагрузка на память и ниже шанс гонок рендера — дублей композера).
+    @st.fragment(run_every=1.0)
     def poll_generation():
         w = _get_worker()
         box = st.empty()
