@@ -13,6 +13,7 @@
     --success: #16a34a;
 }
 
+/* Фон страницы */
 .stApp {
     background:
         radial-gradient(900px 600px at 12% -8%, rgba(109, 94, 252, .14), transparent 60%),
@@ -22,18 +23,20 @@
     background-attachment: fixed !important;
 }
 
+/* Хедер */
 header[data-testid="stHeader"] {
     background: transparent !important;
     height: auto !important;
 }
 
+/* Контейнер контента */
 .block-container {
     max-width: 920px;
     padding-top: .4rem;
     padding-bottom: 190px !important;
 }
 
-/* Переключатель сайдбара */
+/* Скрытые элементы Streamlit по умолчанию */
 [data-testid="stDecoration"],
 [data-testid="stStatusWidget"],
 [data-testid="stDeployButton"],
@@ -41,12 +44,14 @@ header[data-testid="stHeader"] {
     display: none !important;
 }
 
+/* Тулбар */
 [data-testid="stToolbar"] {
     display: flex !important;
     visibility: visible !important;
     background: transparent !important;
 }
 
+/* Кнопка сворачивания сайдбара */
 [data-testid="stSidebarCollapsedControl"],
 [data-testid="collapsedControl"] {
     position: fixed !important;
@@ -178,6 +183,7 @@ section[data-testid="stSidebar"] hr {
     letter-spacing: -.3px;
 }
 
+/* Иконка-градиент для кнопок */
 .st-key-logo_side_btn button p::before,
 .st-key-logo_nav_btn button p::before {
     content: "";
@@ -191,6 +197,7 @@ section[data-testid="stSidebar"] hr {
     mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%3E%3Cpath%20d='M12%201.5l2.6%206.9%206.9%202.6-6.9%202.6L12%2020.5l-2.6-6.9-6.9-2.6%206.9-2.6z'/%3E%3C/svg%3E") no-repeat center / contain;
 }
 
+/* Точка активности */
 .st-key-logo_side_btn button p::after,
 .st-key-logo_nav_btn button p::after {
     content: "";
@@ -231,7 +238,7 @@ section[data-testid="stSidebar"] hr {
     font-size: 13px !important;
 }
 
-/* Элементы чата */
+/* Элементы чата (карточки) */
 [class*="st-key-chatrow_"] [data-testid="stHorizontalBlock"] {
     gap: 4px;
     align-items: center;
@@ -266,6 +273,7 @@ section[data-testid="stSidebar"] hr {
     box-shadow: inset 3px 0 0 var(--violet);
 }
 
+/* Кнопка удаления чата */
 [class*="st-key-del_"] button {
     opacity: 0;
     padding: 4px 6px !important;
@@ -637,437 +645,6 @@ section[data-testid="stSidebar"] .stDownloadButton button:hover {
     min-height: 66px;
     white-space: normal !important;
     position: relative;
-    box-shadow: 0 2px 8px rgba(28, 27, 34, .04);
-    transition: transform .16s ease, box-shadow .16s ease;
+    box-shadow: 0 2px 8px rgba(28, 27, 34, .05);
 }
-
-[class*="st-key-sug_"] button:hover {
-    transform: translateY(-2px);
-    border-color: rgba(109, 94, 252, .45) !important;
-    box-shadow: 0 10px 24px rgba(109, 94, 252, .14);
-}
-
-[class*="st-key-sug_"] button::before {
-    content: "";
-    position: absolute;
-    left: 16px;
-    top: 50%;
-    transform: translateY(-50%);
-    width: 10px;
-    height: 10px;
-    border-radius: 3px;
-    background: linear-gradient(135deg, var(--violet), var(--magenta));
-}
-
-[class*="st-key-sug_"] button p {
-    font-size: 13.5px !important;
-    color: var(--ink);
-    line-height: 1.35;
-}
-
-/* Индикатор набора текста */
-.typing {
-    display: inline-flex;
-    gap: 5px;
-    padding: 4px 2px;
-}
-
-.typing span {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: #8b87a0;
-    animation: blink 1.2s infinite;
-}
-
-.typing span:nth-child(2) {
-    animation-delay: .18s;
-}
-
-.typing span:nth-child(3) {
-    animation-delay: .36s;
-}
-
-@keyframes blink {
-    0%, 70%, 100% {
-        opacity: .25;
-    }
-    35% {
-        opacity: 1;
-        transform: translateY(-3px);
-    }
-}
-
-/* Композер (панель ввода) */
-.st-key-composer {
-    position: fixed;
-    bottom: 18px;
-    left: 50%;
-    transform: translateX(-50%);
-    width: min(760px, calc(100vw - 24px));
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: 26px;
-    padding: 10px 12px;
-    z-index: 1000;
-    box-shadow: 0 10px 34px rgba(28, 27, 34, .12), 0 2px 8px rgba(28, 27, 34, .06);
-}
-
-.st-key-composer:focus-within {
-    border-color: rgba(109, 94, 252, .55);
-    box-shadow: 0 14px 40px rgba(109, 94, 252, .18);
-}
-
-.st-key-composer [data-testid="stVerticalBlock"] {
-    gap: 0 !important;
-}
-
-.st-key-composer [data-testid="stElementContainer"] {
-    margin: 0 !important;
-}
-
-.st-key-composer [data-testid="stHorizontalBlock"] {
-    align-items: center !important;
-    gap: 8px !important;
-}
-
-.st-key-composer [data-testid="stColumn"] > div {
-    width: 100%;
-    min-width: 0 !important;
-}
-
-.st-key-composer [data-testid="stTextInputRootElement"] {
-    border: none !important;
-    background: transparent !important;
-    box-shadow: none !important;
-    height: 42px !important;
-    display: flex !important;
-    align-items: center !important;
-    width: 100% !important;
-    min-width: 0 !important;
-}
-
-.st-key-composer [data-testid="stTextInput"] input {
-    font-size: 15px !important;
-    color: var(--ink);
-    height: 40px !important;
-    width: 100% !important;
-}
-
-.st-key-composer [data-testid="stTextInput"] input::placeholder {
-    color: #9a97a8;
-}
-
-/* Кнопка загрузки файла */
-.st-key-plus_up [data-testid="stFileUploader"] {
-    margin: 0 !important;
-}
-
-.st-key-plus_up [data-testid="stFileUploaderFileList"] {
-    display: none !important;
-}
-
-.st-key-plus_up [data-testid="stFileUploaderDropzone"] {
-    position: relative !important;
-    width: 42px !important;
-    height: 42px !important;
-    min-height: 42px !important;
-    max-height: 42px !important;
-    padding: 0 !important;
-    border-radius: 50% !important;
-    background: #f2f0f7 !important;
-    border: none !important;
-    box-shadow: none !important;
-    font-size: 0 !important;
-    line-height: 0 !important;
-    color: transparent !important;
-    overflow: hidden !important;
-    cursor: pointer !important;
-}
-
-.st-key-plus_up [data-testid="stFileUploaderDropzone"] * {
-    display: none !important;
-    margin: 0 !important;
-    padding: 0 !important;
-}
-
-.st-key-plus_up [data-testid="stFileUploaderDropzone"]::before {
-    content: "+" !important;
-    position: absolute !important;
-    top: 50% !important;
-    left: 50% !important;
-    transform: translate(-50%, -50%) !important;
-    font-size: 24px !important;
-    font-weight: 500 !important;
-    line-height: 1 !important;
-    color: #3c3a46 !important;
-    pointer-events: none !important;
-    z-index: 2;
-}
-
-.st-key-plus_up [data-testid="stFileUploaderDropzone"]:hover {
-    background: #e9e6f2 !important;
-}
-
-/* Голосовой рекордер */
-.st-key-audio_wrap {
-    margin: 2px 0 6px 0;
-}
-
-.st-key-audio_wrap [data-testid="stAudioInput"] {
-    background: #faf9ff !important;
-    border: 1.5px dashed #cfc9e8 !important;
-    border-radius: 12px !important;
-    padding: 4px 8px !important;
-    width: 100% !important;
-    min-height: 0 !important;
-}
-
-.st-key-audio_wrap [data-testid="stAudioInput"] small {
-    display: none !important;
-}
-
-/* Кнопки в композере (микрофон, отправка, стоп) */
-.st-key-mic_wrap button,
-.st-key-send_wrap button,
-.st-key-stop_wrap button {
-    width: 42px !important;
-    height: 42px !important;
-    min-height: 42px !important;
-    max-height: 42px !important;
-    padding: 0 !important;
-    border-radius: 50% !important;
-    border: none !important;
-    display: flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    margin: 0 auto !important;
-    position: relative !important;
-    cursor: pointer !important;
-}
-
-.st-key-mic_wrap button p,
-.st-key-send_wrap button p,
-.st-key-stop_wrap button p {
-    display: none !important;
-}
-
-.st-key-mic_wrap button::before,
-.st-key-send_wrap button::before,
-.st-key-stop_wrap button::before {
-    content: "";
-    width: 18px;
-    height: 18px;
-    background: currentColor;
-    display: block;
-    position: absolute !important;
-    top: 50% !important;
-    left: 50% !important;
-    transform: translate(-50%, -50%) !important;
-    -webkit-mask-repeat: no-repeat;
-    mask-repeat: no-repeat;
-    -webkit-mask-position: center;
-    mask-position: center;
-    -webkit-mask-size: contain;
-    mask-size: contain;
-}
-
-.st-key-mic_wrap button::before {
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%202a3%203%200%200%201%203%203v6a3%203%200%200%201-6%200V5a3%203%200%200%201%203-3z'/%3E%3Cpath%20d='M19%2010v1a7%207%200%200%201-14%200v-1'/%3E%3Cpath%20d='M12%2018v4'/%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%202a3%203%200%200%201%203%203v6a3%203%200%200%201-6%200V5a3%203%200%200%201%203-3z'/%3E%3Cpath%20d='M19%2010v1a7%207%200%200%201-14%200v-1'/%3E%3Cpath%20d='M12%2018v4'/%3E%3C/svg%3E");
-}
-
-.st-key-send_wrap button::before {
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.7'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%2019V5'/%3E%3Cpath%20d='M5%2012l7-7%207%207'/%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.7'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%2019V5'/%3E%3Cpath%20d='M5%2012l7-7%207%207'/%3E%3C/svg%3E");
-}
-
-.st-key-stop_wrap button::before {
-    width: 13px;
-    height: 13px;
-    border-radius: 3px;
-}
-
-.st-key-mic_wrap button {
-    background: #f2f0f7 !important;
-    color: #3c3a46 !important;
-}
-
-.st-key-mic_wrap button:hover {
-    background: #e9e6f2 !important;
-}
-
-.st-key-send_wrap button {
-    background: #17161c !important;
-    color: #fff !important;
-    box-shadow: 0 6px 16px rgba(23, 22, 28, .3);
-}
-
-.st-key-send_wrap button:hover {
-    background: #2c2a36 !important;
-}
-
-.st-key-send_wrap button:disabled {
-    opacity: .4 !important;
-    cursor: not-allowed !important;
-}
-
-.st-key-stop_wrap button {
-    background: var(--danger) !important;
-    color: #fff !important;
-    box-shadow: 0 6px 16px rgba(220, 38, 38, .32);
-}
-
-.st-key-stop_wrap button:hover {
-    background: #b91c1c !important;
-}
-
-/* Кнопка выбора режима */
-.st-key-mode_wrap button {
-    height: 42px !important;
-    width: 100% !important;
-    background: transparent !important;
-    border: none !important;
-    border-radius: 999px !important;
-    padding: 0 10px !important;
-    display: flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    gap: 6px;
-    color: var(--muted) !important;
-    margin: 0 !important;
-}
-
-.st-key-mode_wrap button:hover {
-    background: #f2f0f7 !important;
-    color: var(--ink) !important;
-}
-
-.st-key-mode_wrap button p {
-    font-size: 13px !important;
-    font-weight: 600 !important;
-    display: block !important;
-}
-
-.st-key-mode_wrap button svg {
-    display: none !important;
-}
-
-div[data-baseweb="popover"] > div {
-    border-radius: 14px !important;
-    border: 1px solid var(--line) !important;
-    box-shadow: 0 12px 30px rgba(28, 27, 34, .14) !important;
-}
-
-.st-key-mode_menu {
-    padding: 4px;
-}
-
-.st-key-mode_menu [class*="st-key-mode_"] button {
-    width: 100%;
-    background: transparent !important;
-    border: none !important;
-    border-radius: 10px !important;
-    padding: 9px 12px !important;
-    display: flex !important;
-    align-items: center !important;
-    color: var(--ink) !important;
-    min-height: 0 !important;
-}
-
-.st-key-mode_menu [class*="st-key-mode_"] button p {
-    font-size: 13.5px !important;
-    margin-right: auto !important;
-}
-
-.st-key-mode_menu [class*="st-key-mode_"] button:hover {
-    background: #f1eefc !important;
-}
-
-.st-key-mode_menu [class*="st-key-mode_on_"] button {
-    color: #4f46e5 !important;
-    font-weight: 700 !important;
-    background: #ece9ff !important;
-}
-
-.st-key-mode_menu [class*="st-key-mode_on_"] button::after {
-    content: "✓";
-    margin-left: 10px;
-    font-weight: 700;
-}
-
-/* Зона голосовой записи */
-.st-key-voice_box {
-    background: #faf9ff;
-    border: 1px solid var(--line);
-    border-radius: 16px;
-    padding: 12px 14px;
-    margin-bottom: 8px;
-}
-
-.st-key-voice_box [data-testid="stAudioInput"] {
-    background: #fff;
-    border: 1.5px dashed #cfc9e8;
-    border-radius: 12px;
-    padding: 6px 10px;
-}
-
-.voice-ok {
-    color: var(--success);
-    font-size: 12.5px;
-    font-weight: 600;
-    margin-top: 6px;
-}
-
-/* Чипы прикреплённых файлов и аудио */
-[class*="st-key-chip_"] button {
-    background: #f1eefc !important;
-    border: 1px solid rgba(109, 94, 252, .3) !important;
-    color: #4f46e5 !important;
-    border-radius: 999px !important;
-    padding: 5px 12px 5px 30px !important;
-    min-height: 0 !important;
-    font-size: 12px !important;
-    font-weight: 600 !important;
-    position: relative;
-    max-width: 100%;
-    width: auto !important;
-    height: auto !important;
-}
-
-[class*="st-key-chip_"] button p {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    max-width: 240px;
-    font-size: 12px !important;
-    display: block !important;
-}
-
-[class*="st-key-chip_"] button::before {
-    content: "";
-    position: absolute;
-    left: 11px;
-    top: 50%;
-    transform: translateY(-50%);
-    width: 13px;
-    height: 13px;
-    background: currentColor;
-    -webkit-mask-repeat: no-repeat;
-    mask-repeat: no-repeat;
-    -webkit-mask-size: contain;
-    mask-size: contain;
-}
-
-[class*="st-key-chip_file"] button::before {
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M21.44%2011.05l-9.19%209.19a6%206%200%200%201-8.49-8.49l9.19-9.19a4%204%200%200%201%205.66%205.66l-9.2%209.19a2%202%200%200%201-2.83-2.83l8.49-8.48'/%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M21.44%2011.05l-9.19%209.19a6%206%200%200%201-8.49-8.49l9.19-9.19a4%204%200%200%201%205.66%205.66l-9.2%209.19a2%202%200%200%201-2.83-2.83l8.49-8.48'/%3E%3C/svg%3E");
-}
-
-[class*="st-key-chip_audio"] button::before {
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%202a3%203%200%200%201%203%203v6a3%203%200%200%201-6%200V5a3%203%200%200%201%203-3z'/%3E%3Cpath%20d='M19%2010v1a7%207%200%200%201-14%200v-1'/%3E%3Cpath%20d='M12%2018v4'/%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23000'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%202a3%203%200%200%201%203%203v6a3%203%200%200%201-6%200V5a3%203%200%200%201%203-3z'/%3E%3Cpath%20d='M19%2010v1a7%207%200%200%201-14%200v-1'/%3E%3Cpath%20d='M12%2018v4'/%3E%3C/svg%3E");
-}
-
-[class*="st-key-chip_"] button:hover {
-    background:
+</style>
